@@ -66,7 +66,10 @@
       </div>
     </main>
 
-    <footer class="home-foot">{{ $t('本地单机 · 数据保存在本机') }}</footer>
+    <footer class="home-foot">
+      <span>{{ $t('本地单机 · 数据保存在本机') }}</span>
+      <small class="home-foot-qq">{{ $t('QQ群：1136258713') }}</small>
+    </footer>
   </div>
 </template>
 
@@ -338,6 +341,18 @@ const enterCharacterSelection = () => {
   color: var(--ui-fg-4, #a3a3a3);
   font-size: 11.5px;
   text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+/* 群号比版权行再轻一档：是补充信息，不该和品牌行抢注意力 */
+.home-foot-qq {
+  color: var(--ui-fg-4, #a3a3a3);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  user-select: text;
 }
 
 @media (max-width: 480px) {
