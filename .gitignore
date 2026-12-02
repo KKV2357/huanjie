@@ -54,7 +54,7 @@ server/
 
 # 本地产物
 release/
-data/
+/data/
 data-dev/
 .tmp-test/
 .tmp-db/
