@@ -1,0 +1,143 @@
+/**
+ * 手机端适配（竖屏）
+ *
+ * 目标机型：iQOO Z9 Turbo（OriginOS 6 / Android 16），逻辑宽度约 393px，
+ * 有状态栏与底部手势条。这里只处理手机尺寸下必须变的几处：
+ * 安全区、触控目标、输入框字号、多栏塌成单栏。
+ *
+ * 不用 :has() 之类的新语法，也不改结构，避免影响桌面端。
+ */
+
+:root {
+  --sa-top: env(safe-area-inset-top, 0px);
+  --sa-bottom: env(safe-area-inset-bottom, 0px);
+  --sa-left: env(safe-area-inset-left, 0px);
+  --sa-right: env(safe-area-inset-right, 0px);
+}
+
+@media (max-width: 820px) {
+  html,
+  body {
+    /* 去掉安卓点击时的灰色高亮块 */
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+
+  /* ── 安全区：状态栏 ── */
+  .top-bar {
+    padding-top: var(--sa-top);
+    padding-left: max(0.5rem, var(--sa-left));
+    padding-right: max(0.5rem, var(--sa-right));
+  }
+
+  /* ── 安全区：底部手势条 ── */
+  .stage {
+    padding-bottom: var(--sa-bottom);
+  }
+
+  .side-nav,
+  .side-status {
+    padding-bottom: var(--sa-bottom);
+    /* 抽屉贴边时不要让内容压到圆角屏幕上 */
+    padding-left: var(--sa-left);
+    padding-right: var(--sa-right);
+  }
+
+  /* ── 触控目标：手指比鼠标粗，按钮至少 40px ── */
+  .cc-btn,
+  .cc-btn.small {
+    min-height: 40px;
+    padding-left: 0.9rem;
+    padding-right: 0.9rem;
+  }
+
+  .nav-item {
+    min-height: 44px;
+  }
+
+  .gm-switch {
+    transform: scale(1.1);
+    transform-origin: right center;
+  }
+
+  /* 可点的小图标按钮加内边距，避免指甲点偏 */
+  .edge-toggle {
+    min-width: 26px;
+  }
+
+  /* ── 输入框：低于 16px 时安卓会强制放大页面 ── */
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+
+  /* ── 双栏塌成单栏（存档页：存档列表 + 侧栏操作） ── */
+  .save-page .cols {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 0.9rem;
+  }
+
+  /* ── 功能面板占满整屏 ── */
+  .sheet {
+    inset: 0;
+    padding-bottom: var(--sa-bottom);
+  }
+
+  /* 面板内多列网格在窄屏下折行 */
+  .sheet-body {
+    padding-left: max(0.75rem, var(--sa-left));
+    padding-right: max(0.75rem, var(--sa-right));
+  }
+
+  /* ── 阅读区：正文两侧留白收窄，换取更长的行宽 ── */
+  .story,
+  .narrative {
+    padding-left: 0.9rem;
+    padding-right: 0.9rem;
+  }
+
+  /* ── 设置类弹窗（预设导入 / API / 功能设置）：窄屏收紧外边距 ── */
+  .settings-modal-overlay {
+    padding: 8px;
+  }
+
+  .settings-modal-content,
+  .settings-panel-modal,
+  .api-panel-modal,
+  .prompt-modal-content {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .settings-panel-modal {
+    height: calc(var(--app-vh) * 0.92);
+    max-height: calc(var(--app-vh) * 0.92);
+  }
+
+  /* 弹窗内常见的横向排列容器：允许收缩，杜绝横向溢出 */
+  .imp-panel,
+  .imp-head,
+  .imp-body,
+  .wb-panel,
+  .wb-head,
+  .wb-books,
+  .pb-head,
+  .pb-row,
+  .pb-main {
+    min-width: 0;
+  }
+
+  /* 世界书工具条在窄屏换行而不是被裁 */
+  .wb-actions,
+  .wb-books {
+    flex-wrap: wrap;
+  }
+}
+
+/* 横屏时（少数场景，比如看地图）压缩顶栏高度 */
+@media (max-width: 820px) and (orientation: landscape) {
+  .top-bar {
+    min-height: 44px;
+  }
+}

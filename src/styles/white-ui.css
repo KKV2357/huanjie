@@ -1,0 +1,1524 @@
+/**
+ * 幻界 · 界面层「白瓷」
+ *
+ * 设计口径：纯白底 + 1px 细线 + 黑色强调，去掉一切古风装饰
+ *   · 底色一律 #fff，层次只靠「细线 / 极淡灰面 / 极轻投影」三件套；
+ *   · 强调色是近黑（#171717），不再有鎏金、印章红、蓝紫渐变；
+ *   · 圆角统一 6 / 10 / 14 三档，阴影几乎看不见（高级感来自留白，不是发光）；
+ *   · 界面字体换无衬线，正文保留衬线（长文阅读更需要字面呼吸）。
+ *
+ * 为什么不逐个改 83 个组件的 <style>：
+ *   全站颜色都从四套令牌取值 —— --color-*（老基座）、--cc-*（面板）、--gm-*（局内）、
+ *   --q-*（品阶）。只重定义这批变量，换肤就是全站一次生效。
+ *   本文件必须在 huanjie-tokens / creation-theme / game-theme / mobile 之后加载
+ *   （见 main.ts 的 import 顺序），否则会被它们的暗色定义盖回去。
+ *
+ * 为什么覆盖规则要带 :root[data-theme] 前缀：
+ *   组件的 scoped 样式是运行时注入的，出现时间晚于本文件，同等特异性下会赢。
+ *   :root[data-theme] .xxx 的特异性（0,3,0）高于 scoped 的 .xxx[data-v-x]（0,2,0），
+ *   才能稳定压住组件内部写死的古风装饰。
+ */
+
+/* ============================================================
+   一、新令牌（--ui-*）：本层自己的度量
+   ============================================================ */
+:root {
+  --ui-bg: #ffffff;
+  --ui-bg-subtle: #fafafa;
+  --ui-bg-muted: #f4f4f4;
+  --ui-bg-hover: #f0f0f0;
+
+  --ui-line: #ececec;
+  --ui-line-strong: #e0e0e0;
+  --ui-line-dark: #d4d4d4;
+
+  --ui-fg: #0a0a0a;
+  --ui-fg-2: #525252;
+  --ui-fg-3: #7a7a7a;
+  --ui-fg-4: #a3a3a3;
+
+  /* 强调色 = 近黑。白底上最「高级」的强调就是黑按钮 + 黑细线 */
+  --ui-solid: #171717;
+  --ui-solid-hover: #262626;
+  --ui-solid-active: #000000;
+  --ui-on-solid: #ffffff;
+  --ui-accent-rgb: 23, 23, 23;
+  --ui-ring: rgba(23, 23, 23, 0.12);
+
+  --ui-success: #15803d;
+  --ui-success-soft: rgba(21, 128, 61, 0.08);
+  --ui-danger: #b91c1c;
+  --ui-danger-soft: rgba(185, 28, 28, 0.07);
+  --ui-warning: #a16207;
+  --ui-warning-soft: rgba(161, 98, 7, 0.08);
+  --ui-info: #1d4ed8;
+  --ui-info-soft: rgba(29, 78, 216, 0.07);
+
+  --ui-radius-sm: 6px;
+  --ui-radius: 10px;
+  --ui-radius-lg: 14px;
+
+  --ui-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --ui-shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 10px 26px -14px rgba(0, 0, 0, 0.12);
+  --ui-shadow-lg: 0 1px 2px rgba(0, 0, 0, 0.04), 0 28px 64px -32px rgba(0, 0, 0, 0.22);
+
+  --ui-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans SC',
+    'Microsoft YaHei', sans-serif;
+  --ui-font-reading: 'Noto Serif SC', 'Songti SC', 'LXGW WenKai', Georgia, serif;
+
+  --ui-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ============================================================
+   二、旧令牌重映射（浅色 = 本层的唯一基准）
+   ============================================================ */
+:root,
+:root[data-theme='light'] {
+  /* ---- 老基座 --color-* ---- */
+  --color-background: #ffffff;
+  --color-background-rgb: 255, 255, 255;
+  --color-background-transparent: rgba(255, 255, 255, 0.88);
+  --color-surface: #ffffff;
+  --color-surface-rgb: 255, 255, 255;
+  --color-surface-light: #fafafa;
+  --color-surface-hover: #f5f5f5;
+  --color-surface-transparent: rgba(255, 255, 255, 0.88);
+  --color-border: #ececec;
+  --color-border-rgb: 0, 0, 0;
+  --color-border-hover: #d4d4d4;
+  --color-text: #0a0a0a;
+  --color-text-secondary: #525252;
+  --color-text-muted: #7a7a7a;
+  --color-white-soft: #ffffff;
+  --color-primary: #171717;
+  --color-primary-rgb: 23, 23, 23;
+  --color-primary-hover: #262626;
+  --color-primary-active: #000000;
+  --color-primary-light: rgba(23, 23, 23, 0.06);
+  --color-accent: #171717;
+  --color-accent-rgb: 23, 23, 23;
+  --color-accent-hover: #262626;
+  --color-accent-light: rgba(23, 23, 23, 0.06);
+  --color-success: #15803d;
+  --color-success-rgb: 21, 128, 61;
+  --color-success-hover: #166534;
+  --color-danger: #b91c1c;
+  --color-danger-rgb: 185, 28, 28;
+  --color-error: #b91c1c;
+  --color-error-rgb: 185, 28, 28;
+  --color-error-hover: #991b1b;
+  --color-danger-hover: #991b1b;
+  --color-warning: #a16207;
+  --color-warning-rgb: 161, 98, 7;
+  --color-warning-hover: #854d0e;
+  --color-info: #1d4ed8;
+  --color-info-rgb: 29, 78, 216;
+  --color-info-hover: #1e40af;
+  --color-hover: rgba(0, 0, 0, 0.04);
+  --color-code-bg: #f5f5f5;
+
+  --scrollbar-track-color: transparent;
+  --scrollbar-thumb-color: rgba(0, 0, 0, 0.16);
+  --scrollbar-thumb-hover-color: rgba(0, 0, 0, 0.28);
+
+  --vital-health: #dc2626;
+  --vital-lingqi: #2563eb;
+  --vital-spirit: #ca8a04;
+  --vital-lifespan: #7c3aed;
+
+  /* ---- 面板 --cc-* ---- */
+  --cc-calligraphy: var(--ui-font);
+  --cc-shell-bg: #ffffff;
+  --cc-shell-border: #ececec;
+  --cc-shell-shadow: var(--ui-shadow-lg);
+
+  --cc-solid-bg: #ffffff;
+  --cc-surface: #ffffff;
+  --cc-surface-2: #f7f7f7;
+  --cc-surface-hover: #f0f0f0;
+  --cc-inset: #fafafa;
+  --cc-border: #ececec;
+  --cc-border-strong: #e0e0e0;
+  --cc-divider: #f0f0f0;
+
+  --cc-text: #0a0a0a;
+  --cc-text-2: #525252;
+  --cc-text-3: #7a7a7a;
+
+  --cc-accent: #171717;
+  --cc-accent-rgb: 23, 23, 23;
+  --cc-gold: #171717;
+  --cc-gold-rgb: 23, 23, 23;
+  --cc-seal: #171717;
+  --cc-seal-text: #ffffff;
+  --cc-danger: #b91c1c;
+  --cc-danger-rgb: 185, 28, 28;
+  --cc-success: #15803d;
+  --cc-success-rgb: 21, 128, 61;
+  --cc-warning: #a16207;
+  --cc-warning-rgb: 161, 98, 7;
+
+  --cc-primary-bg: #171717;
+  --cc-primary-border: #171717;
+  --cc-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  --cc-selected-bg: #f5f5f5;
+  --cc-glow: none;
+  --cc-watermark: rgba(0, 0, 0, 0.02);
+  --cc-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23525252' d='M6 8.5 2 4.5h8z'/%3E%3C/svg%3E");
+
+  /* 旧组件（角色分工 / 酒馆兼容 / 主面板）里还有几个 --cc-* 别名，原来的主题层被删掉后
+     就没有着落了，会退回组件里写死的暗色兜底值 —— 例如 --cc-input 会退成
+     rgba(0,0,0,.2)，在纯白底上就是一块突兀的深灰。这里补进白瓷体系。 */
+  --cc-panel: #fafafa;
+  --cc-input: #fafafa;
+  --cc-bg-soft: #fafafa;
+  --cc-text-dim: #7a7a7a;
+
+  --font-family-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* ---- 局内 --gm-* ---- */
+  --gm-page-bg: #ffffff;
+  --gm-mountains: none;
+  --gm-paper-bg: #ffffff;
+  --gm-rail: #ffffff;
+  --gm-rail-line: #ececec;
+  --gm-bar: #ffffff;
+  --gm-block: #fafafa;
+  --gm-block-2: #f4f4f4;
+  --gm-block-hover: #f0f0f0;
+  --gm-line: #ececec;
+  --gm-plate: #ffffff;
+
+  --gm-hp: #dc2626;
+  --gm-mp: #2563eb;
+  --gm-sense: #ca8a04;
+  --gm-life: #0d9488;
+  --gm-cultivation: #7c3aed;
+
+  --gm-text-env: #525252;
+  --gm-text-dialogue: #171717;
+  --gm-text-psy: #7a7a7a;
+  --gm-text-quote: #404040;
+
+  /* 品阶八色：白底下要压得住，统一取 600 档，避免彩色噪点 */
+  --q-common: #737373;
+  --q-normal: #171717;
+  --q-fine: #15803d;
+  --q-excellent: #1d4ed8;
+  --q-rare: #7c3aed;
+  --q-epic: #a16207;
+  --q-legend: #c2410c;
+  --q-myth: #b91c1c;
+
+  /* ---- 融合层 --fx-* ---- */
+  --fx-radius-sm: var(--ui-radius-sm);
+  --fx-radius: var(--ui-radius);
+  --fx-radius-lg: var(--ui-radius-lg);
+  --fx-paper-texture: none;
+  --fx-rule: #ececec;
+  --fx-brand: #171717;
+  --fx-brand-rgb: 23, 23, 23;
+}
+
+/* ============================================================
+   三、暗色：同一套几何，只换中性阶
+   ============================================================ */
+:root[data-theme='dark'] {
+  --ui-bg: #0a0a0a;
+  --ui-bg-subtle: #111111;
+  --ui-bg-muted: #171717;
+  --ui-bg-hover: #1f1f1f;
+  --ui-line: #262626;
+  --ui-line-strong: #333333;
+  --ui-line-dark: #404040;
+  --ui-fg: #fafafa;
+  --ui-fg-2: #a3a3a3;
+  --ui-fg-3: #8a8a8a;
+  --ui-fg-4: #6b6b6b;
+  --ui-solid: #fafafa;
+  --ui-solid-hover: #e5e5e5;
+  --ui-solid-active: #ffffff;
+  --ui-on-solid: #0a0a0a;
+  --ui-accent-rgb: 250, 250, 250;
+  --ui-ring: rgba(250, 250, 250, 0.14);
+  --ui-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --ui-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 12px 30px -16px rgba(0, 0, 0, 0.6);
+  --ui-shadow-lg: 0 1px 2px rgba(0, 0, 0, 0.5), 0 32px 68px -32px rgba(0, 0, 0, 0.8);
+
+  --color-background: #0a0a0a;
+  --color-background-rgb: 10, 10, 10;
+  --color-background-transparent: rgba(10, 10, 10, 0.86);
+  --color-surface: #111111;
+  --color-surface-rgb: 17, 17, 17;
+  --color-surface-light: #171717;
+  --color-surface-hover: #1f1f1f;
+  --color-surface-transparent: rgba(17, 17, 17, 0.86);
+  --color-border: #262626;
+  --color-border-rgb: 255, 255, 255;
+  --color-border-hover: #404040;
+  --color-text: #fafafa;
+  --color-text-secondary: #a3a3a3;
+  --color-text-muted: #8a8a8a;
+  --color-white-soft: #fafafa;
+  --color-primary: #fafafa;
+  --color-primary-rgb: 250, 250, 250;
+  --color-primary-hover: #e5e5e5;
+  --color-primary-active: #ffffff;
+  --color-primary-light: rgba(250, 250, 250, 0.08);
+  --color-accent: #fafafa;
+  --color-accent-rgb: 250, 250, 250;
+  --color-accent-hover: #e5e5e5;
+  --color-accent-light: rgba(250, 250, 250, 0.08);
+  --color-success: #4ade80;
+  --color-success-rgb: 74, 222, 128;
+  --color-danger: #f87171;
+  --color-danger-rgb: 248, 113, 113;
+  --color-error: #f87171;
+  --color-error-rgb: 248, 113, 113;
+  --color-warning: #fbbf24;
+  --color-warning-rgb: 251, 191, 36;
+  --color-info: #60a5fa;
+  --color-info-rgb: 96, 165, 250;
+  --color-hover: rgba(255, 255, 255, 0.05);
+  --color-code-bg: #111111;
+  --scrollbar-thumb-color: rgba(255, 255, 255, 0.18);
+  --scrollbar-thumb-hover-color: rgba(255, 255, 255, 0.3);
+
+  --vital-health: #f87171;
+  --vital-lingqi: #60a5fa;
+  --vital-spirit: #fbbf24;
+  --vital-lifespan: #a78bfa;
+
+  --cc-shell-bg: #0a0a0a;
+  --cc-shell-border: #262626;
+  --cc-solid-bg: #111111;
+  --cc-surface: #111111;
+  --cc-surface-2: #1a1a1a;
+  --cc-surface-hover: #222222;
+  --cc-inset: #141414;
+  --cc-border: #262626;
+  --cc-border-strong: #333333;
+  --cc-divider: #1f1f1f;
+  --cc-text: #fafafa;
+  --cc-text-2: #a3a3a3;
+  --cc-text-3: #8a8a8a;
+  --cc-accent: #fafafa;
+  --cc-accent-rgb: 250, 250, 250;
+  --cc-gold: #fafafa;
+  --cc-gold-rgb: 250, 250, 250;
+  --cc-seal: #fafafa;
+  --cc-seal-text: #0a0a0a;
+  --cc-danger: #f87171;
+  --cc-danger-rgb: 248, 113, 113;
+  --cc-success: #4ade80;
+  --cc-success-rgb: 74, 222, 128;
+  --cc-warning: #fbbf24;
+  --cc-warning-rgb: 251, 191, 36;
+  --cc-primary-bg: #fafafa;
+  --cc-primary-border: #fafafa;
+  --cc-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --cc-selected-bg: #1f1f1f;
+  --cc-watermark: rgba(255, 255, 255, 0.03);
+  --cc-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23a3a3a3' d='M6 8.5 2 4.5h8z'/%3E%3C/svg%3E");
+
+  /* 与亮色同一组别名，暗色下换中性阶 */
+  --cc-panel: #111111;
+  --cc-input: #171717;
+  --cc-bg-soft: #141414;
+  --cc-text-dim: #8a8a8a;
+
+  --gm-page-bg: #0a0a0a;
+  --gm-paper-bg: #0a0a0a;
+  --gm-rail: #0a0a0a;
+  --gm-rail-line: #262626;
+  --gm-bar: #0a0a0a;
+  --gm-block: #111111;
+  --gm-block-2: #171717;
+  --gm-block-hover: #1f1f1f;
+  --gm-line: #262626;
+  --gm-plate: #111111;
+  --gm-hp: #f87171;
+  --gm-mp: #60a5fa;
+  --gm-sense: #fbbf24;
+  --gm-life: #2dd4bf;
+  --gm-cultivation: #a78bfa;
+  --gm-text-env: #a3a3a3;
+  --gm-text-dialogue: #fafafa;
+  --gm-text-psy: #8a8a8a;
+  --gm-text-quote: #d4d4d4;
+
+  --q-common: #8a8a8a;
+  --q-normal: #fafafa;
+  --q-fine: #4ade80;
+  --q-excellent: #60a5fa;
+  --q-rare: #a78bfa;
+  --q-epic: #fbbf24;
+  --q-legend: #fb923c;
+  --q-myth: #f87171;
+
+  --fx-rule: #262626;
+  --fx-brand: #fafafa;
+  --fx-brand-rgb: 250, 250, 250;
+}
+
+/* ============================================================
+   四、局部令牌改写点（这些子树原本自己重定义了颜色，要逐一对齐）
+   ============================================================ */
+:root[data-theme] .gm-paper {
+  background: var(--ui-bg);
+  --cc-text: var(--ui-fg);
+  --cc-text-2: var(--ui-fg-2);
+  --cc-text-3: var(--ui-fg-3);
+  --cc-surface: var(--ui-bg);
+  --cc-surface-2: var(--ui-bg-subtle);
+  --cc-surface-hover: var(--ui-bg-hover);
+  --cc-inset: var(--ui-bg-subtle);
+  --cc-border: var(--ui-line);
+  --cc-border-strong: var(--ui-line-strong);
+  --cc-divider: var(--ui-line);
+  --cc-accent: var(--ui-solid);
+  --cc-accent-rgb: var(--ui-accent-rgb, 23, 23, 23);
+  --cc-gold: var(--ui-solid);
+  --cc-gold-rgb: var(--ui-accent-rgb, 23, 23, 23);
+  --cc-selected-bg: var(--ui-bg-muted);
+  --cc-watermark: rgba(0, 0, 0, 0.02);
+  --gm-rail: var(--ui-bg);
+  --gm-rail-line: var(--ui-line);
+  --gm-bar: var(--ui-bg);
+  --gm-block: var(--ui-bg-subtle);
+  --gm-block-2: var(--ui-bg-muted);
+  --gm-block-hover: var(--ui-bg-hover);
+  --gm-line: var(--ui-line);
+}
+
+:root[data-theme] .gm-view {
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  /* 局内外壳用无衬线，读完一行正文再回看界面不会「两套字」 */
+  font-family: var(--ui-font);
+  font-size: 14.5px;
+  --color-background: var(--ui-bg);
+  --color-surface: var(--ui-bg);
+  --color-surface-light: var(--ui-bg-subtle);
+  --color-surface-hover: var(--ui-bg-hover);
+  --color-border: var(--ui-line);
+  --color-border-hover: var(--ui-line-strong);
+  --color-text: var(--ui-fg);
+  --color-text-secondary: var(--ui-fg-2);
+  --color-text-muted: var(--ui-fg-3);
+  --color-primary: var(--ui-solid);
+  --color-accent: var(--ui-solid);
+}
+
+/* 正文纸面：MainGamePanel 的 scoped 样式用 :root[data-theme='light'] .story-scroll[data-v-*]
+   重新定义了整套 --cc-*（纸黄系）。scoped 选择器带 data-v 属性，特异性比这里高一级，
+   所以这一块必须用 !important 才能把「纸黄」换成中性色 —— 这是唯一用 !important 的地方。 */
+:root[data-theme] .story,
+:root[data-theme] .story-scroll {
+  background: var(--ui-bg) !important;
+  --cc-text: var(--ui-fg) !important;
+  --cc-text-2: var(--ui-fg-2) !important;
+  --cc-text-3: var(--ui-fg-3) !important;
+  --cc-surface: var(--ui-bg-subtle) !important;
+  --cc-surface-2: var(--ui-bg-muted) !important;
+  --cc-surface-hover: var(--ui-bg-hover) !important;
+  --cc-inset: var(--ui-bg-subtle) !important;
+  --cc-border: var(--ui-line) !important;
+  --cc-border-strong: var(--ui-line-strong) !important;
+  --cc-divider: var(--ui-line) !important;
+  --cc-accent: var(--ui-solid) !important;
+  --cc-gold: var(--ui-solid) !important;
+  --cc-seal: var(--ui-solid) !important;
+  --cc-seal-text: var(--ui-on-solid) !important;
+  --cc-danger: var(--ui-danger) !important;
+  --cc-success: var(--ui-success) !important;
+  --cc-warning: var(--ui-warning) !important;
+  --cc-watermark: rgba(0, 0, 0, 0.02) !important;
+}
+
+/* ============================================================
+   五、全局细节：滚动条 / 选区 / 焦点
+   ============================================================ */
+:root[data-theme] * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.16) transparent;
+}
+
+:root[data-theme='dark'] * {
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+:root[data-theme] *::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+:root[data-theme] *::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.16);
+  background-clip: content-box;
+}
+
+:root[data-theme='dark'] *::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  background-clip: content-box;
+}
+
+:root[data-theme] *::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.3);
+  background-clip: content-box;
+}
+
+:root[data-theme] ::selection {
+  background: rgba(23, 23, 23, 0.12);
+  color: var(--ui-fg);
+}
+
+:root[data-theme='dark'] ::selection {
+  background: rgba(250, 250, 250, 0.18);
+  color: var(--ui-fg);
+}
+
+:root[data-theme] :is(.gm-view, .creation-container, .cc-modal, .mode-selection-container) :focus-visible {
+  outline: 2px solid var(--ui-solid);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* ============================================================
+   六、字体与字距：去掉古风排版
+   ============================================================ */
+:root {
+  /* 原衬线栈以 SimSun 打头，在 Windows 上会退化成点阵宋体；换成本地已打包的思源宋体 */
+  --font-family-serif: var(--ui-font-reading);
+  --font-family-sans-serif: var(--ui-font);
+}
+
+:root[data-theme] :is(
+    .cc-calli,
+    .gm-calli,
+    .fx-brand-title,
+    .tb-logo,
+    .gm-detail-name,
+    .gm-sec-head h3,
+    .cc-modal-title,
+    .sheet-title,
+    .boot-title
+  ) {
+  font-family: var(--ui-font);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* 所有按钮/标签/签条：中文界面不需要大写间距，那是古风立轴的做法 */
+:root[data-theme] :is(
+    .cc-btn,
+    .gm-chip,
+    .gm-label,
+    .gm-block-title,
+    .gm-row-title,
+    .gm-row-sub,
+    .gm-tabs > button,
+    .gm-seg > button,
+    .gm-quality,
+    .nav-item,
+    .nav-group-title,
+    .tb-btn,
+    .sheet-desc,
+    .sheet-back,
+    .gm-form-name,
+    .gm-form-desc,
+    .cc-input,
+    .cc-modal-title
+  ) {
+  letter-spacing: 0;
+  font-family: var(--ui-font);
+}
+
+:root[data-theme] :is(.gm-label, .nav-group-title) {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: none;
+  color: var(--ui-fg-3);
+}
+
+/* 分组标题后面那条渐隐金线 → 一条实心细线 */
+:root[data-theme] .gm-label::after {
+  background: var(--ui-line);
+}
+
+:root[data-theme] .top-bar::after {
+  background: transparent;
+}
+
+/* 正文：衬线、行高放宽，这是唯一保留「书」气质的区域 */
+:root[data-theme] :is(.prose, .gm-prose, .history-flow .prose, .ne-textarea) {
+  font-family: var(--ui-font-reading);
+}
+
+/* ============================================================
+   七、按钮与输入
+   ============================================================ */
+:root[data-theme] .cc-btn {
+  min-height: 36px;
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  font-size: 13.5px;
+  font-weight: 500;
+  box-shadow: var(--ui-shadow-sm);
+  transition: background 0.16s var(--ui-ease), border-color 0.16s var(--ui-ease), color 0.16s var(--ui-ease);
+}
+
+:root[data-theme] .cc-btn:hover:not(:disabled) {
+  background: var(--ui-bg-subtle);
+  border-color: var(--ui-line-dark);
+  transform: none;
+  filter: none;
+}
+
+:root[data-theme] .cc-btn.primary {
+  border-color: var(--ui-solid);
+  background: var(--ui-solid);
+  color: var(--ui-on-solid);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+:root[data-theme] .cc-btn.primary:hover:not(:disabled) {
+  background: var(--ui-solid-hover);
+  border-color: var(--ui-solid-hover);
+  color: var(--ui-on-solid);
+  filter: none;
+  transform: none;
+}
+
+:root[data-theme] .cc-btn.primary:disabled {
+  background: var(--ui-bg-muted);
+  border-color: var(--ui-line);
+  color: var(--ui-fg-4);
+  filter: none;
+  opacity: 1;
+}
+
+:root[data-theme] .cc-btn.danger {
+  border-color: color-mix(in srgb, var(--ui-danger) 32%, transparent);
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger);
+}
+
+:root[data-theme] .cc-btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ui-fg-2);
+}
+
+:root[data-theme] .cc-btn.ghost:hover:not(:disabled) {
+  background: var(--ui-bg-hover);
+  border-color: transparent;
+  color: var(--ui-fg);
+}
+
+:root[data-theme] .cc-btn.small {
+  min-height: 30px;
+  padding: 0.25rem 0.7rem;
+  font-size: 12.5px;
+}
+
+:root[data-theme] .cc-input,
+:root[data-theme] .gm-search > .cc-input,
+:root[data-theme] :is(.gm-view, .creation-container, .cc-modal) select,
+:root[data-theme] :is(.gm-view, .creation-container, .cc-modal) textarea {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  font-size: 13.5px;
+  box-shadow: none;
+  transition: border-color 0.16s var(--ui-ease), box-shadow 0.16s var(--ui-ease);
+}
+
+:root[data-theme] :is(.cc-input, .gm-view select, .cc-modal select):focus {
+  border-color: var(--ui-solid);
+  box-shadow: 0 0 0 3px var(--ui-ring);
+  outline: none;
+}
+
+:root[data-theme] :is(.cc-input, .gm-view select, .cc-modal select)::placeholder {
+  color: var(--ui-fg-4);
+}
+
+/* 开关：统一成「黑轨 + 白色圆点」
+ * 之前的病灶：白主题下 --cc-gold 被改写成近黑（#171717），而 checked 态的圆点是 background:
+ * var(--cc-gold) —— 黑点落在黑轨上，整只开关糊成一块纯黑胶囊，看不出开关状态。
+ * 这里统一收口（系统设置原来那套重复的 .switch 样式已并入 .gm-switch）：
+ *   · 轨道：关=浅灰面，开=近黑实心（--ui-solid）；
+ *   · 圆点：关=白色 + 投影（浅灰轨上也看得见），开=轨道上的对比色（--ui-on-solid）。 */
+:root[data-theme] .gm-switch span {
+  border-radius: 999px;
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-line-strong);
+}
+
+:root[data-theme] .gm-switch span::after {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(0, 0, 0, 0.04);
+}
+
+:root[data-theme] .gm-switch input:checked + span {
+  border-color: var(--ui-solid);
+  background: var(--ui-solid);
+}
+
+:root[data-theme] .gm-switch input:checked + span::after {
+  background: var(--ui-on-solid);
+  box-shadow: none;
+  transform: translateX(20px);
+}
+
+/* 分段控件：底色灰、选中白块 + 细线（shadcn 的 segmented 观感） */
+:root[data-theme] .gm-seg,
+:root[data-theme] .cc-segmented {
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-subtle);
+}
+
+:root[data-theme] :is(.gm-seg, .cc-segmented) > button {
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+:root[data-theme] :is(.gm-seg, .cc-segmented) > button.active {
+  border: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+/* ============================================================
+   八、面：卡片 / 列表行 / 签条 / 进度
+   ============================================================ */
+:root[data-theme] :is(.gm-block, .gm-detail) {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg-subtle);
+}
+
+:root[data-theme] .gm-block-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-fg);
+}
+
+:root[data-theme] .gm-block-title svg {
+  color: var(--ui-fg-3);
+}
+
+:root[data-theme] .gm-row {
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-subtle);
+}
+
+:root[data-theme] button.gm-row:hover {
+  background: var(--ui-bg-hover);
+}
+
+:root[data-theme] .gm-row.active {
+  border-color: var(--ui-line-dark);
+  background: var(--ui-bg-muted);
+}
+
+:root[data-theme] .gm-row.active::before {
+  width: 2px;
+  border-radius: 2px;
+  background: var(--ui-solid);
+}
+
+:root[data-theme] .gm-row-title {
+  font-size: 14px;
+  color: var(--ui-fg);
+}
+
+:root[data-theme] .gm-row-sub,
+:root[data-theme] .gm-row-end {
+  font-size: 12.5px;
+  color: var(--ui-fg-3);
+}
+
+:root[data-theme] .gm-chip {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-bg);
+  color: var(--ui-fg-2);
+  font-size: 12px;
+}
+
+:root[data-theme] .gm-chip.gold {
+  border-color: var(--ui-line-dark);
+  color: var(--ui-fg);
+}
+
+:root[data-theme] .gm-chip.good {
+  border-color: color-mix(in srgb, var(--ui-success) 28%, transparent);
+  background: var(--ui-success-soft);
+  color: var(--ui-success);
+}
+
+:root[data-theme] .gm-chip.bad {
+  border-color: color-mix(in srgb, var(--ui-danger) 28%, transparent);
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger);
+}
+
+:root[data-theme] .gm-meter-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--ui-bg-muted);
+  overflow: hidden;
+}
+
+:root[data-theme] .gm-tabs {
+  border-bottom: 1px solid var(--ui-line);
+}
+
+:root[data-theme] .gm-tabs > button {
+  padding: 0.5rem 0.85rem 0.6rem;
+  font-size: 13.5px;
+  color: var(--ui-fg-3);
+}
+
+:root[data-theme] .gm-tabs > button.active {
+  color: var(--ui-fg);
+}
+
+:root[data-theme] .gm-tabs > button.active::after {
+  height: 2px;
+  background: var(--ui-solid);
+}
+
+:root[data-theme] .gm-tabs > button em {
+  border-radius: 999px;
+  background: var(--ui-bg-muted);
+  color: var(--ui-fg-2);
+}
+
+:root[data-theme] .gm-empty::before {
+  background: var(--ui-bg-muted);
+  border-color: var(--ui-line);
+}
+
+/* ============================================================
+   九、壳层：顶栏 / 侧栏 / 功能页
+   ============================================================ */
+:root[data-theme] .top-bar {
+  height: 52px;
+  background: var(--ui-bg);
+  border-bottom: 1px solid var(--ui-line);
+}
+
+/* 印章 → 方块 Logo（保留「诸天」二字，去掉朱砂与书法体） */
+:root[data-theme] .fx-seal {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-solid);
+  box-shadow: none;
+  color: var(--ui-on-solid);
+  font-family: var(--ui-font);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+:root[data-theme] .fx-seal i {
+  transform: none;
+}
+
+:root[data-theme] .fx-brand-title {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+:root[data-theme] .fx-brand-sub {
+  font-size: 11px;
+  color: var(--ui-fg-3);
+}
+
+:root[data-theme] .fx-brand-realm {
+  color: var(--ui-fg-3);
+}
+
+/* 中间卷轴：白底细线胶囊 */
+:root[data-theme] .tb-scroll {
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-bg-subtle);
+  padding: 0.2rem 0.75rem;
+}
+
+:root[data-theme] .tb-item {
+  color: var(--ui-fg-2);
+  font-size: 12.5px;
+}
+
+:root[data-theme] .tb-dot {
+  background: var(--ui-line-strong);
+}
+
+:root[data-theme] .beads i {
+  background: var(--ui-line-strong);
+}
+
+:root[data-theme] .beads i.on {
+  background: var(--ui-solid);
+}
+
+:root[data-theme] .tb-btn {
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-fg-3);
+}
+
+:root[data-theme] .tb-btn:hover {
+  background: var(--ui-bg-hover);
+  border-color: transparent;
+  color: var(--ui-fg);
+}
+
+/* 侧栏 */
+:root[data-theme] .side {
+  background: var(--ui-bg);
+}
+
+:root[data-theme] .side-nav {
+  border-right: 1px solid var(--ui-line);
+}
+
+:root[data-theme] .side-status {
+  border-left: 1px solid var(--ui-line);
+}
+
+:root[data-theme] .nav-group-title {
+  padding: 0 0.5rem;
+  margin: 0.75rem 0 0.35rem;
+  color: var(--ui-fg-4);
+}
+
+/* 分组名原是「竖排书脊签」（竖排书写 + 金色细框），改成横排小字分组标题 */
+:root[data-theme] .nav-group {
+  display: block;
+}
+
+:root[data-theme] .nav-group-title {
+  flex-direction: row;
+  margin: 0.9rem 0 0.3rem;
+  padding: 0 0.55rem;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--ui-fg-4);
+}
+
+:root[data-theme] .nav-group:first-child .nav-group-title {
+  margin-top: 0;
+}
+
+:root[data-theme] .nav-group-title span {
+  writing-mode: horizontal-tb;
+  width: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: 0;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+}
+
+:root[data-theme] .nav-group-title::after {
+  display: none;
+}
+
+:root[data-theme] .nav-item {
+  gap: 0.55rem;
+  height: 34px;
+  padding: 0 0.55rem;
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-fg-2);
+  font-size: 13.5px;
+  font-weight: 450;
+  transition: background 0.14s var(--ui-ease), color 0.14s var(--ui-ease);
+}
+
+:root[data-theme] .nav-item:hover {
+  background: var(--ui-bg-subtle);
+  color: var(--ui-fg);
+}
+
+:root[data-theme] .nav-item.active {
+  background: var(--ui-bg-muted);
+  color: var(--ui-fg);
+  font-weight: 550;
+  box-shadow: none;
+}
+
+:root[data-theme] .nav-item.active::before {
+  background: var(--ui-solid);
+}
+
+:root[data-theme] .nav-icon svg {
+  stroke-width: 1.6;
+}
+
+/* 收起/展开的小圆钮：细线 + 白底，无金色填充 */
+:root[data-theme] .edge-toggle,
+:root[data-theme] .edge-toggle.collapsed {
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-bg);
+  color: var(--ui-fg-3);
+  box-shadow: var(--ui-shadow-sm);
+  background-image: none;
+}
+
+:root[data-theme] .edge-toggle:hover,
+:root[data-theme] .edge-toggle.collapsed:hover {
+  border-color: var(--ui-line-dark);
+  background: var(--ui-bg-subtle);
+  color: var(--ui-fg);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+:root[data-theme] .edge-toggle.collapsed::before {
+  display: none;
+}
+
+/* 功能页（sheet） */
+:root[data-theme] .sheet {
+  background: var(--ui-bg);
+}
+
+:root[data-theme] .sheet-head {
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+}
+
+:root[data-theme] .sheet-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+:root[data-theme] .sheet-desc {
+  font-size: 12px;
+  color: var(--ui-fg-3);
+}
+
+:root[data-theme] .sheet-sep {
+  background: var(--ui-line);
+}
+
+:root[data-theme] .sheet-icon {
+  color: var(--ui-fg-3);
+}
+
+/* ============================================================
+   十、正文与回合条
+   ============================================================ */
+:root[data-theme] .story-scroll {
+  padding: 2rem 2.25rem 3rem;
+}
+
+:root[data-theme] .page {
+  gap: 1.5rem;
+}
+
+:root[data-theme] .turn-bar {
+  color: var(--ui-fg-4);
+}
+
+:root[data-theme] .turn-line {
+  background: var(--ui-line);
+}
+
+:root[data-theme] .turn-btn {
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-fg-3);
+  background: transparent;
+}
+
+:root[data-theme] .turn-btn:hover:not(:disabled) {
+  border-color: var(--ui-line);
+  background: var(--ui-bg-subtle);
+  color: var(--ui-fg);
+}
+
+:root[data-theme] .turn-btn em {
+  border-radius: 999px;
+  background: var(--ui-bg-muted);
+  color: var(--ui-fg-2);
+}
+
+:root[data-theme] .gm-seal {
+  border-radius: 4px;
+  background: var(--ui-solid);
+  color: var(--ui-on-solid);
+  font-family: var(--ui-font);
+}
+
+:root[data-theme] .thinking {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg-subtle);
+}
+
+:root[data-theme] .thinking-head {
+  color: var(--ui-fg-2);
+}
+
+:root[data-theme] .history-load-more {
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-bg);
+  color: var(--ui-fg-2);
+}
+
+:root[data-theme] .history-load-more:hover {
+  background: var(--ui-bg-subtle);
+  color: var(--ui-fg);
+}
+
+:root[data-theme] .history-turn-time {
+  color: var(--ui-fg-4);
+}
+
+/* 底部输入区 */
+:root[data-theme] :is(.composer, .input-dock, .action-bar) {
+  border-top: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+}
+
+/* ============================================================
+   十一、弹窗 / 抽屉 / 提示
+   ============================================================ */
+:root[data-theme] .cc-modal-overlay {
+  background: rgba(10, 10, 10, 0.32);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+:root[data-theme] .cc-modal {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg);
+  box-shadow: var(--ui-shadow-lg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme] .cc-modal::before {
+  display: none;
+}
+
+:root[data-theme] .cc-modal-head {
+  border-bottom: 1px solid var(--ui-line);
+}
+
+:root[data-theme] .cc-modal-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+:root[data-theme] .cc-modal-close {
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-fg-3);
+}
+
+:root[data-theme] .cc-modal-close:hover {
+  border-color: var(--ui-line);
+  background: var(--ui-bg-subtle);
+  color: var(--ui-fg);
+}
+
+:root[data-theme] .toast {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  box-shadow: var(--ui-shadow);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme] .toast::before {
+  border-radius: 2px;
+}
+
+/* ============================================================
+   十一、独立页面外壳：登录 / 创角 / 籍册 / 坊市 / 角色管理
+   ------------------------------------------------------------
+   这些页面原先是「毛玻璃卡片浮在仙山云海视频上」，靠 backdrop-filter 找层次。
+   视频撤掉后，同一套写法会变成「白卡浮在白底上」，什么都看不见。
+   改成标准的白卡样式：细线描边 + 极轻投影，层次靠留白和线，不靠模糊。
+   ============================================================ */
+:root[data-theme] :is(
+    .login-container,
+    .account-container,
+    .workshop-container,
+    .creation-container,
+    .mode-selection-container,
+    .character-management-panel.fullscreen
+  ) {
+  background: var(--ui-bg);
+}
+
+:root[data-theme] :is(.login-panel, .account-panel, .workshop-panel, .creation-scroll) {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg);
+  box-shadow: var(--ui-shadow);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* 古籍内框：那圈 inset 的细描边在纯白卡上只会显脏 */
+:root[data-theme] :is(.login-panel, .account-panel, .workshop-panel, .creation-scroll)::before {
+  display: none;
+}
+
+/* 四角回纹与旋转符环：整套装饰取消 */
+:root[data-theme] .frame-corner,
+:root[data-theme] .emblem::before {
+  display: none;
+}
+
+/* 圆形符徽 → 方块 Logo */
+:root[data-theme] .emblem {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-solid);
+  box-shadow: none;
+  color: var(--ui-on-solid);
+  font-family: var(--ui-font);
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+:root[data-theme] :is(.title, .account-title, .workshop-title, .page-title h1) {
+  font-family: var(--ui-font);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-right: 0;
+}
+
+:root[data-theme] :is(.subtitle, .title-block small) {
+  font-size: 12.5px;
+  color: var(--ui-fg-3);
+  letter-spacing: 0;
+}
+
+/* 挂在 App 根上的几个大弹窗（设置 / API / 提示词）：统一白卡 */
+:root[data-theme] .settings-panel-modal,
+:root[data-theme] :is(.settings-modal-content, .prompt-modal-content, .api-panel-modal) {
+  border: 1px solid var(--ui-line);
+  border-color: var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg);
+  box-shadow: var(--ui-shadow-lg);
+}
+
+:root[data-theme] .settings-modal-header {
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+}
+
+:root[data-theme] .settings-modal-header h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+:root[data-theme] .close-btn {
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-fg-3);
+  font-size: 1.15rem;
+}
+
+:root[data-theme] .close-btn:hover {
+  border-color: var(--ui-line);
+  background: var(--ui-bg-subtle);
+  color: var(--ui-fg);
+}
+
+/* 全屏加载遮罩
+ * 原先是 rgba(255,255,255,0.82)：白瓷底下这层半透明让背后的表单能透出来，
+ * 生成开局（要等 1–3 分钟）时满屏都是若隐若现的字，看着像界面没画完。
+ * 改成实色：生成期间页面本身没有需要同时看的东西，遮住反而干净。
+ * 用 --ui-bg-subtle（比页面白底略深一档），让中间那块 .stage-card 还能立起来。 */
+:root[data-theme] .loading-overlay {
+  background: var(--ui-bg-subtle);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* ============================================================
+   十二、正文输入区：唯一一处「黑色实心」的强调
+   ============================================================ */
+:root[data-theme] .composer {
+  border-top: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+  padding-bottom: 0.9rem;
+}
+
+:root[data-theme] .input-box {
+  border: 1px solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg);
+  box-shadow: var(--ui-shadow-sm);
+  transition: border-color 0.16s var(--ui-ease), box-shadow 0.16s var(--ui-ease);
+}
+
+:root[data-theme] .input-row.focused .input-box {
+  border-color: var(--ui-solid);
+  box-shadow: 0 0 0 3px var(--ui-ring);
+}
+
+:root[data-theme] .game-input {
+  padding: 10px 0.85rem;
+  font-size: 15px;
+}
+
+:root[data-theme] .game-input::placeholder {
+  letter-spacing: 0;
+  color: var(--ui-fg-4);
+}
+
+:root[data-theme] .memo-btn {
+  height: 42px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg);
+  color: var(--ui-fg-2);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  letter-spacing: 0;
+}
+
+:root[data-theme] .memo-btn svg {
+  color: var(--ui-fg-3);
+}
+
+:root[data-theme] .memo-btn:hover,
+:root[data-theme] .memo-btn.open {
+  border-color: var(--ui-line-dark);
+  background: var(--ui-bg-subtle);
+  color: var(--ui-fg);
+}
+
+:root[data-theme] .memo-btn em {
+  border-radius: 999px;
+  background: var(--ui-bg-muted);
+  color: var(--ui-fg-2);
+}
+
+/* 落笔键：正方形黑块 + 上箭头 */
+:root[data-theme] .send {
+  width: 42px;
+  padding: 0;
+  border: 1px solid var(--ui-solid);
+  border-radius: var(--ui-radius);
+  background: var(--ui-solid);
+  color: var(--ui-on-solid);
+  font-family: var(--ui-font);
+  letter-spacing: 0;
+}
+
+:root[data-theme] .send:hover:not(:disabled) {
+  border-color: var(--ui-solid-hover);
+  background: var(--ui-solid-hover);
+}
+
+:root[data-theme] .send:disabled {
+  border-color: var(--ui-line);
+  background: var(--ui-bg-muted);
+  color: var(--ui-fg-4);
+}
+
+:root[data-theme] .send.stop {
+  border-color: color-mix(in srgb, var(--ui-danger) 30%, transparent);
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger);
+}
+
+:root[data-theme] .thinking-levels {
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-subtle);
+}
+
+:root[data-theme] .thinking-levels button {
+  border-radius: 4px;
+  letter-spacing: 0;
+  font-size: 12.5px;
+}
+
+:root[data-theme] .thinking-levels button.active {
+  border-color: var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+:root[data-theme] .thinking-control-label {
+  letter-spacing: 0;
+  font-size: 12.5px;
+}
+
+:root[data-theme] .thinking-control-label svg {
+  color: var(--ui-fg-3);
+}
+
+/* 创角页标题：32px 行楷 + 0.18em 字距是「碑帖」写法，桌面端一屏里最扎眼的一处 */
+:root[data-theme] .page-title {
+  font-family: var(--ui-font);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* 设置面板：分组标题前的「闲章」（单字 + 金框）在白底上没有朱砂层次，去掉；
+   左侧目录里的同款小方块保留一个（它是目录的视觉锚点），但改成中性灰块、选中变黑。 */
+:root[data-theme] .sec-seal {
+  display: none;
+}
+
+:root[data-theme] .toc-seal {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-subtle);
+  color: var(--ui-fg-3);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+:root[data-theme] .toc-item.active .toc-seal {
+  border-color: var(--ui-solid);
+  background: var(--ui-solid);
+  color: var(--ui-on-solid);
+}
+
+:root[data-theme] .sec-head {
+  gap: 0;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+:root[data-theme] .sec-head h3 {
+  font-family: var(--ui-font);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ui-fg);
+}
+
+/* 已有自定义弹窗（记忆/API/提示词等）里，落笔键这种圆形强调一律拉直 */
+:root[data-theme] .gm-view .cc-btn,
+:root[data-theme] .sheet .cc-btn {
+  border-radius: var(--ui-radius-sm);
+}
+
+/* ============================================================
+   十三、启动画面
+   ============================================================ */
+:root[data-theme] .boot-card {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg);
+  box-shadow: var(--ui-shadow);
+}
+
+:root[data-theme] .boot-seal {
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-solid);
+  color: var(--ui-on-solid);
+  font-family: var(--ui-font);
+}
+
+/* ============================================================
+   十四、标题刻度：把各页各写各的「立轴大字」收成同一把尺
+   ------------------------------------------------------------
+   功能页的标题原先逐页手写（20 / 26 / 34 / 44 px，还带 0.1~0.2em 字距），
+   于是「背包物品」这个页面标题反而比它下面的「头部」小一号。
+   这里只压字号、字距与字重，不动颜色与留白。
+   四档：页面标题 15 / 卡片标题 15 / 正名 22 / 大数字 26。
+   ============================================================ */
+:root[data-theme] :is(.panel-title, .d-name, .realm-name, .root-name, .cur-name) {
+  font-family: var(--ui-font);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  color: var(--ui-fg);
+}
+
+/* 角色正名是页面的门面，允许比层级标题大一号，但 34px 是招贴，不是界面 */
+:root[data-theme] .id-name {
+  font-family: var(--ui-font);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+
+:root[data-theme] .boot-title {
+  font-family: var(--ui-font);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* 数字是唯一值得放大的东西（家产总额），其余一律归位 */
+:root[data-theme] .wealth-total b {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ui-fg);
+}
+
+:root[data-theme] .gear-count b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ui-fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme] * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

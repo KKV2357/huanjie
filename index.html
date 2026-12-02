@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <script>
+      // IIFE to set the initial theme and prevent FOUC
+      (function() {
+        try {
+          const theme = localStorage.getItem('theme');
+          // 三套主题：light（白昼·宣纸淡墨）/ xianxia（青绿水墨）/ dark（暗夜·夜山松烟）
+          // 首帧只负责先把属性写对，具体令牌由 theme-xianxia.css 与 white-ui.css 提供。
+          // 认不出的值（包括历史遗留的 auto）按 light 处理。
+          const known = theme === 'light' || theme === 'dark' || theme === 'xianxia';
+          const next = known ? theme : 'light';
+          document.documentElement.setAttribute('data-theme', next);
+          // 只有暗夜是暗底，其余两套按 light 画系统控件
+          document.documentElement.style.colorScheme = next === 'dark' ? 'dark' : 'light';
+        } catch (e) {
+          console.warn('Could not set initial theme from localStorage:', e);
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      })();
+    </script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="description" content="幻界 - AI驱动的修仙大世界。本地单机版。" />
+    <meta name="author" content="千夜 (qianye60)" />
+    <!-- [本地化改造] 原 favicon.ico/favicon.png/apple-touch-icon.png 在仓库中不存在，
+         改为内联 SVG 图标，零额外请求、不会 404 -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f2b2d'/%3E%3Ccircle cx='32' cy='31' r='17' fill='none' stroke='%2350d0c4' stroke-width='4'/%3E%3Ccircle cx='32' cy='28' r='4.5' fill='%2350d0c4'/%3E%3Cpath d='M23 43h18' stroke='%2350d0c4' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <title>幻界 - AI驱动的修仙大世界</title>
+    <style>
+      html,
+      body,
+      #app {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        box-sizing: border-box;
+        overflow: auto;
+      }
+    </style>
+    <!-- [本地化改造] 以下外网资源已全部移除，改为本地打包：
+         - unpkg.com 的 Vue / Vue Router / Lodash / jQuery  → 由 webpack 打包进 bundle
+         - cdnjs.cloudflare.com 的 Font Awesome             → 由 main.ts 引入本地 npm 包
+         - fonts.googleapis.com 的 Ma Shan Zheng            → 由 main.ts 引入本地字体
+         - challenges.cloudflare.com 的 Turnstile           → 单机模式无需人机验证，桩函数一并移除
+    -->
+  </head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>

@@ -1,0 +1,1002 @@
+/**
+ * 角色创建（踏入幻界）共享主题
+ * - --cc-* 令牌定义在 styles/huanjie-tokens.css（全局）
+ * - cc-* 通用组件类：列表/详情分栏、列表项、详情面板、按钮、输入、分段选择等
+ * 各步骤组件只保留自身特有的样式，通用外观统一在此维护。
+ */
+
+/* ============================================================
+   令牌
+   ============================================================ */
+.creation-container {
+  color: var(--cc-text);
+}
+
+
+/* ---------- 全局调色板映射 ----------
+   页面内仍使用 --color-* 的子组件（如预设导入/导出弹窗、创意工坊）随之统一到仙侠配色。
+   其他局外页面给根元素加 class="huanjie-scope" 即可复用。 */
+.creation-container,
+.huanjie-scope {
+  --color-background: #111827;
+  --color-surface: #151c2c;
+  --color-surface-light: #1b2336;
+  --color-surface-hover: #212a40;
+  --color-border: rgba(212, 184, 120, 0.22);
+  --color-border-hover: rgba(212, 184, 120, 0.45);
+  --color-text: var(--cc-text);
+  --color-text-secondary: var(--cc-text-2);
+  --color-text-muted: var(--cc-text-3);
+  --color-primary: var(--cc-accent);
+  --color-primary-rgb: var(--cc-accent-rgb);
+  --color-primary-hover: #b3c8ff;
+  --color-accent: var(--cc-gold);
+}
+
+[data-theme='light'] .creation-container,
+[data-theme='light'] .huanjie-scope {
+  --color-background: #e3d8c1;
+  --color-surface: #ebe1cc;
+  --color-surface-light: #e2d6bd;
+  --color-surface-hover: #f2e9d6;
+  --color-border: rgba(140, 105, 50, 0.25);
+  --color-border-hover: rgba(140, 105, 50, 0.45);
+  --color-primary-hover: #1d3160;
+}
+
+/* 青瓷（古典仙侠）：创角与局外弹窗也走浅青纸面，否则会露出基础层的深蓝 */
+[data-theme='xianxia'] .creation-container,
+[data-theme='xianxia'] .huanjie-scope {
+  --color-background: #eef5f3;
+  --color-surface: #f5faf8;
+  --color-surface-light: #e7f0ee;
+  --color-surface-hover: #d3e5e1;
+  --color-border: rgba(47, 125, 117, 0.2);
+  --color-border-hover: rgba(47, 125, 117, 0.42);
+  --color-primary-hover: #37938a;
+}
+
+/* ---------- 滚动条 ---------- */
+.creation-container * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--cc-gold-rgb), 0.35) transparent;
+}
+
+.creation-container ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.creation-container ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.creation-container ::-webkit-scrollbar-thumb {
+  background: rgba(var(--cc-gold-rgb), 0.35);
+  border-radius: 3px;
+}
+
+.creation-container ::-webkit-scrollbar-thumb:hover {
+  background: rgba(var(--cc-gold-rgb), 0.55);
+}
+
+/* ============================================================
+   分栏：列表 + 详情
+   ============================================================ */
+.cc-split {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) 2fr;
+  gap: 1.25rem;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cc-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--cc-surface);
+  border: 1px solid var(--cc-border);
+  border-radius: 10px;
+}
+
+/* 顶部操作 */
+.cc-actions {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--cc-divider);
+  flex-shrink: 0;
+}
+
+.cc-action {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--cc-border-strong);
+  border-radius: 6px;
+  background: var(--cc-surface-2);
+  color: var(--cc-text);
+  font-family: inherit;
+  font-size: 0.85rem;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.cc-action svg {
+  color: var(--cc-gold);
+  flex-shrink: 0;
+}
+
+.cc-action:hover {
+  background: var(--cc-surface-hover);
+  border-color: rgba(var(--cc-gold-rgb), 0.65);
+  color: var(--cc-accent);
+}
+
+/* 列表 */
+.cc-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.5rem;
+}
+
+.cc-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.8rem 0.95rem 0.8rem 1.1rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.25s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cc-item + .cc-item {
+  margin-top: 2px;
+}
+
+.cc-item:hover {
+  background: var(--cc-surface-hover);
+  border-color: var(--cc-border);
+}
+
+.cc-item.selected {
+  background: var(--cc-selected-bg);
+  border-color: rgba(var(--cc-gold-rgb), 0.5);
+  box-shadow: var(--cc-glow);
+}
+
+.cc-item.disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.cc-item.disabled:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+.cc-item-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.cc-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.95rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--cc-text);
+  transition: color 0.2s ease;
+}
+
+.cc-item.selected .cc-item-name {
+  color: var(--cc-accent);
+}
+
+.cc-item-meta {
+  flex-shrink: 0;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--cc-border);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  color: var(--cc-text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cc-item.selected .cc-item-meta {
+  color: var(--cc-gold);
+  border-color: rgba(var(--cc-gold-rgb), 0.45);
+}
+
+/* 选中勾印 */
+.cc-item-check {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--cc-seal);
+  color: var(--cc-seal-text);
+}
+
+.cc-item.selected .cc-item-check {
+  display: inline-flex;
+}
+
+/* 编辑 / 删除 */
+.cc-item-tools {
+  display: flex;
+  gap: 0.25rem;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.cc-item:hover .cc-item-tools,
+.cc-item:focus-within .cc-item-tools {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .cc-item-tools {
+    opacity: 1;
+  }
+}
+
+.cc-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--cc-border);
+  border-radius: 6px;
+  background: var(--cc-surface-2);
+  color: var(--cc-text-2);
+  cursor: pointer;
+  transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+}
+
+.cc-icon-btn:hover {
+  color: var(--cc-accent);
+  border-color: rgba(var(--cc-accent-rgb), 0.45);
+}
+
+.cc-icon-btn.danger:hover {
+  color: var(--cc-danger);
+  background: rgba(var(--cc-danger-rgb), 0.1);
+  border-color: rgba(var(--cc-danger-rgb), 0.45);
+}
+
+/* 分隔线（随机项与列表之间） */
+.cc-divider {
+  position: relative;
+  height: 1px;
+  margin: 0.6rem 0.75rem;
+  background: linear-gradient(90deg, transparent, rgba(var(--cc-gold-rgb), 0.45), transparent);
+}
+
+.cc-divider::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  width: 5px;
+  height: 5px;
+  background: var(--cc-gold);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+/* ============================================================
+   详情面板
+   ============================================================ */
+.cc-detail {
+  padding: 1.5rem 1.75rem;
+}
+
+.cc-detail::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 120px;
+  background: radial-gradient(ellipse at 50% 0%, rgba(var(--cc-accent-rgb), 0.09) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.cc-detail-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.cc-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+
+.cc-detail-title {
+  margin: 0;
+  font-family: var(--cc-calligraphy);
+  font-size: 2.1rem;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  color: var(--cc-text);
+}
+
+.cc-detail-sub {
+  margin: 0.35rem 0 0;
+  font-size: 0.9rem;
+  letter-spacing: 0.12em;
+  color: var(--cc-gold);
+}
+
+.cc-detail-rule {
+  position: relative;
+  flex-shrink: 0;
+  height: 1px;
+  margin: 1rem 0 1.1rem;
+  background: linear-gradient(90deg, rgba(var(--cc-gold-rgb), 0.55), rgba(var(--cc-gold-rgb), 0.08) 70%, transparent);
+}
+
+.cc-detail-rule::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -2px;
+  width: 5px;
+  height: 5px;
+  background: var(--cc-gold);
+  transform: rotate(45deg);
+}
+
+.cc-detail-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 0.5rem;
+}
+
+.cc-detail-body p {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 0.95rem;
+  line-height: 1.95;
+  letter-spacing: 0.02em;
+  color: var(--cc-text-2);
+}
+
+.cc-stat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1rem;
+  flex-shrink: 0;
+}
+
+.cc-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid rgba(var(--cc-gold-rgb), 0.35);
+  border-radius: 6px;
+  background: rgba(var(--cc-gold-rgb), 0.06);
+  font-size: 0.82rem;
+  color: var(--cc-text-2);
+  letter-spacing: 0.06em;
+}
+
+.cc-stat strong {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--cc-gold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 空态：带水印的大字 */
+.cc-placeholder,
+.cc-state {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 1.5rem;
+  text-align: center;
+  font-size: 1rem;
+  letter-spacing: 0.15em;
+  color: var(--cc-text-3);
+}
+
+.cc-placeholder::before {
+  content: '道';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--cc-calligraphy);
+  font-size: clamp(7rem, 22vh, 12rem);
+  line-height: 1;
+  color: var(--cc-watermark);
+  pointer-events: none;
+}
+
+.cc-state.error {
+  color: var(--cc-danger);
+}
+
+/* ============================================================
+   按钮 / 输入 / 分段
+   ============================================================ */
+.cc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 38px;
+  padding: 0.55rem 1.2rem;
+  border: 1px solid var(--cc-border-strong);
+  border-radius: 6px;
+  background: var(--cc-surface-2);
+  color: var(--cc-text);
+  font-family: inherit;
+  font-size: 0.9rem;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, filter 0.2s ease, transform 0.2s ease;
+}
+
+.cc-btn:hover:not(:disabled) {
+  background: var(--cc-surface-hover);
+  border-color: rgba(var(--cc-gold-rgb), 0.65);
+}
+
+.cc-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cc-btn.primary {
+  position: relative;
+  overflow: hidden;
+  border-color: var(--cc-primary-border);
+  background: var(--cc-primary-bg);
+  color: #fff;
+  box-shadow: var(--cc-primary-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.cc-btn.primary:hover:not(:disabled) {
+  /* 通用 .cc-btn:hover 会把背景换成近白的 surface-hover，主按钮字又是白色，亮色下会变成空白块 */
+  background: var(--cc-primary-bg);
+  color: #fff;
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+
+.cc-btn.primary:disabled {
+  /* 天道点透支时「开启幻界」要一眼看出不可点：直接压成灰块 */
+  background: rgba(140, 140, 140, 0.38);
+  border-color: rgba(140, 140, 140, 0.5);
+  color: rgba(255, 255, 255, 0.78);
+  box-shadow: none;
+  filter: grayscale(1);
+  opacity: 0.75;
+}
+
+.cc-btn.small {
+  min-height: 32px;
+  padding: 0.35rem 0.85rem;
+  font-size: 0.82rem;
+}
+
+.cc-btn svg {
+  flex-shrink: 0;
+}
+
+.cc-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--cc-border-strong);
+  border-radius: 6px;
+  background: var(--cc-inset);
+  color: var(--cc-text);
+  font-family: inherit;
+  font-size: 0.9rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.cc-input::placeholder {
+  color: var(--cc-text-3);
+}
+
+.cc-input:focus {
+  outline: none;
+  border-color: var(--cc-accent);
+  box-shadow: 0 0 0 3px rgba(var(--cc-accent-rgb), 0.18);
+}
+
+.cc-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cc-segmented {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--cc-border);
+  border-radius: 8px;
+  background: var(--cc-inset);
+}
+
+.cc-segmented > button,
+.cc-segmented > label {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cc-text-2);
+  font-family: inherit;
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.cc-segmented > button:hover,
+.cc-segmented > label:hover {
+  color: var(--cc-text);
+}
+
+.cc-segmented > .active,
+.cc-segmented > label:has(input:checked) {
+  color: var(--cc-accent);
+  background: var(--cc-surface-hover);
+  border-color: rgba(var(--cc-gold-rgb), 0.5);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.cc-segmented input[type='radio'] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cc-segmented > label:has(input:focus-visible) {
+  box-shadow: 0 0 0 3px rgba(var(--cc-accent-rgb), 0.25);
+}
+
+/* 小节标题 */
+.cc-section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  color: var(--cc-gold);
+}
+
+.cc-section-title::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(var(--cc-gold-rgb), 0.4), transparent);
+}
+
+/* 顶部工具按钮（云端 / 预设 / 清除） */
+.cc-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 32px;
+  padding: 0 0.8rem;
+  border: 1px solid var(--cc-border-strong);
+  border-radius: 6px;
+  background: var(--cc-surface-2);
+  color: var(--cc-text-2);
+  font-family: inherit;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.cc-tool-btn svg {
+  flex-shrink: 0;
+  color: var(--cc-gold);
+}
+
+.cc-tool-btn:hover:not(:disabled) {
+  color: var(--cc-text);
+  background: var(--cc-surface-hover);
+  border-color: rgba(var(--cc-gold-rgb), 0.65);
+}
+
+.cc-tool-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cc-tool-btn.done svg {
+  color: var(--cc-success);
+}
+
+.cc-tool-btn.danger svg {
+  color: var(--cc-danger);
+}
+
+.cc-tool-btn.danger:hover:not(:disabled) {
+  color: var(--cc-danger);
+  border-color: rgba(var(--cc-danger-rgb), 0.5);
+  background: rgba(var(--cc-danger-rgb), 0.08);
+}
+
+.cc-spin {
+  animation: cc-spin 1s linear infinite;
+}
+
+@keyframes cc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 焦点 */
+.creation-container :is(.cc-btn, .cc-action, .cc-icon-btn, .cc-tool-btn, .cc-segmented > button):focus-visible,
+.cc-item:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(var(--cc-accent-rgb), 0.3);
+}
+
+/* ============================================================
+   响应式
+   ============================================================ */
+@media (max-width: 1024px) {
+  .cc-split {
+    /* 窄宽下给灵根列表更多宽度，保证列表项文字完整可见 */
+    grid-template-columns: minmax(230px, 1fr) 1.25fr;
+    gap: 1rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .cc-split {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  /* 修为横幅固定高，左栏（灵根列表）拿大头，详情收在后可滚动;
+     旧规则 `.cc-panel:first-child` 在横幅插入后已命中不到左栏，导致左栏被 detail 挤成 0 */
+  .cc-split > .realm-picker {
+    flex-shrink: 0;
+  }
+
+  .cc-split > .cc-panel:not(.cc-detail) {
+    flex: 1.3 1 0;
+    min-height: 190px;
+  }
+
+  .cc-split > .cc-panel.cc-detail {
+    flex: 1 1 0;
+    min-height: 170px;
+    overflow-y: auto;
+  }
+
+  .cc-detail {
+    padding: 1rem 1.1rem;
+  }
+
+  .cc-detail-title {
+    font-size: 1.6rem;
+  }
+
+  .cc-item {
+    padding: 0.65rem 0.8rem 0.65rem 0.95rem;
+  }
+
+  .cc-actions {
+    padding: 0.5rem;
+  }
+
+  .cc-placeholder::before {
+    font-size: 6rem;
+  }
+}
+
+/* ============================================================
+   弹窗（自定义 / AI推演 / 信物 / 预设）
+   ============================================================ */
+.cc-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  background: rgba(4, 8, 16, 0.6);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+[data-theme='light'] .cc-modal-overlay {
+  background: rgba(60, 45, 20, 0.28);
+}
+
+.cc-modal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: 88vh;
+  overflow: hidden;
+  background: var(--cc-shell-bg);
+  border: 1px solid var(--cc-shell-border);
+  border-radius: 8px;
+  box-shadow: var(--cc-shell-shadow);
+  color: var(--cc-text);
+  animation: cc-modal-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.cc-modal.wide {
+  width: min(720px, 100%);
+}
+
+/* 叠在其他弹窗之上的子弹窗：垫一层不透明底，避免下层文字透出 */
+.cc-modal.solid {
+  background: var(--cc-shell-bg), var(--cc-solid-bg);
+}
+
+.cc-modal::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 1px solid rgba(var(--cc-gold-rgb), 0.14);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+@keyframes cc-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.cc-modal-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1.1rem 1.35rem 0.9rem;
+  border-bottom: 1px solid var(--cc-border);
+  flex-shrink: 0;
+}
+
+.cc-modal-title {
+  margin: 0;
+  font-family: var(--cc-calligraphy);
+  font-size: 1.55rem;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  color: var(--cc-text);
+}
+
+.cc-modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cc-text-2);
+  cursor: pointer;
+}
+
+.cc-modal-close:hover {
+  color: var(--cc-text);
+  background: var(--cc-surface-hover);
+  border-color: var(--cc-border);
+}
+
+.cc-modal-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1.1rem 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.cc-modal-foot {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding: 0.9rem 1.35rem 1.1rem;
+  border-top: 1px solid var(--cc-divider);
+  flex-shrink: 0;
+}
+
+.cc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.cc-field > label,
+.cc-field-label {
+  font-size: 0.8rem;
+  letter-spacing: 0.12em;
+  color: var(--cc-text-2);
+}
+
+textarea.cc-input {
+  min-height: 96px;
+  line-height: 1.65;
+  resize: vertical;
+}
+
+select.cc-input {
+  padding-right: 2rem;
+  appearance: none;
+  background-image: var(--cc-caret);
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 12px;
+  cursor: pointer;
+}
+
+.cc-hint {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.6;
+  color: var(--cc-text-2);
+}
+
+.cc-errors {
+  padding: 0.6rem 0.85rem;
+  border: 1px solid rgba(var(--cc-danger-rgb), 0.45);
+  border-radius: 6px;
+  background: rgba(var(--cc-danger-rgb), 0.08);
+  color: var(--cc-danger);
+  font-size: 0.82rem;
+}
+
+.cc-errors p {
+  margin: 0.15rem 0;
+}
+
+@media (max-width: 480px) {
+  .cc-modal-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .cc-modal,
+  .cc-modal.wide {
+    width: 100%;
+    max-height: 92vh;
+    border-radius: 12px 12px 0 0;
+  }
+
+  .cc-modal-foot .cc-btn {
+    flex: 1;
+  }
+}
+
+/* ============================================================
+   竖版创角（分组页签 + 竖排分区）高度适配
+   旧布局按「单步占满全高」设计：容器 height:100% + 滚动区
+   flex:1 1 0 / min-height:0。在竖排的自适应高度容器里，
+   这类滚动区会塌陷成一条缝（flex-basis 0 + 滚动容器内容
+   贡献≈0）。这里统一改为自然高度 + 有限最大高度。
+   ============================================================ */
+.creation-container.vertical .ce-container,
+.creation-container.vertical .world-selection-container,
+.creation-container.vertical .origin-selection-container,
+.creation-container.vertical .spirit-root-selection-container,
+.creation-container.vertical .cc-split,
+.creation-container.vertical .cc-split--realm {
+  height: auto;
+  min-height: 0;
+}
+
+.creation-container.vertical .cc-split {
+  overflow: visible;
+}
+
+/* 测灵问境：横排两栏改为纵向堆叠 */
+.creation-container.vertical .cc-split--realm {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 各滚动列表区：不再参与 flex 伸縮，按内容展开、超限滚动 */
+.creation-container.vertical .ce-scroll,
+.creation-container.vertical .cc-list,
+.creation-container.vertical .cc-detail-body,
+.creation-container.vertical .map-options {
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+/* 勘定山河：地图主体改自然高度 */
+.creation-container.vertical .map-body {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.creation-container.vertical .map-list {
+  flex: 0 0 34%;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.creation-container.vertical .cc-detail {
+  overflow: visible;
+}
+
+/* 命格天成的属性行较多，五行分配区同样限高滚动 */
+.creation-container.vertical .point-allocator {
+  overflow-y: auto;
+  max-height: 560px;
+}

@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "module": "esnext",
+    "target": "es2022",
+    "moduleResolution": "node",
+    "skipLibCheck": true,
+    "strict": false,
+    "baseUrl": "..",
+    "paths": {
+      "@/*": ["src/*"]
+    },
+    "outDir": "../.tmp-attrs",
+    "rootDir": "../src"
+  },
+  "files": [
+    "../src/utils/attributeCalculation.ts",
+    "../src/utils/vitalFields.ts",
+    "../src/constants/charmClothing.ts",
+    "../src/constants/realmProgression.ts"
+  ]
+}

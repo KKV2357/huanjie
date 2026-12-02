@@ -1,0 +1,1174 @@
+/**
+ * 幻界 · 局内主题层（/game 下所有界面）
+ * 设计稿：docs/UI页面重构设计文档.md
+ * 建立在 --cc-* 全局令牌之上：--gm-* 局内令牌 + gm-* 通用类。
+ */
+
+/* ============================================================
+   令牌
+   ============================================================ */
+:root {
+  --gm-page-bg:
+    radial-gradient(ellipse 70% 45% at 50% -8%, rgba(120, 140, 255, 0.07) 0%, transparent 70%),
+    radial-gradient(ellipse 45% 35% at 100% 100%, rgba(212, 184, 120, 0.05) 0%, transparent 70%),
+    linear-gradient(180deg, #0c1220 0%, #0b101b 100%);
+  --gm-mountains: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 300' preserveAspectRatio='none'%3E%3Cpath d='M0 210 C90 160 150 110 230 145 S360 80 430 120 S560 205 640 160 S790 55 870 105 S1010 190 1090 135 S1170 115 1200 140 V300 H0Z' fill='rgba(150,172,220,0.045)'/%3E%3Cpath d='M0 255 C110 222 180 190 270 214 S430 165 530 200 S710 248 810 210 S970 176 1070 205 S1170 238 1200 222 V300 H0Z' fill='rgba(150,172,220,0.06)'/%3E%3C/svg%3E");
+  --gm-paper-bg: #141c30;
+  --gm-paper-bg: #141c30;
+  --gm-rail: #111829;
+  --gm-rail-line: rgba(212, 184, 120, 0.12);
+  --gm-bar: #121a2c;
+  --gm-block: rgba(255, 255, 255, 0.028);
+  --gm-block-2: rgba(255, 255, 255, 0.045);
+  --gm-block-hover: rgba(255, 255, 255, 0.06);
+  --gm-line: rgba(255, 255, 255, 0.07);
+  /* 纯白底板：顶栏卷轴、行动选项、输入框、发送键。暗夜沿用原块色，白昼为纯白 */
+  --gm-plate: rgba(255, 255, 255, 0.028);
+
+  --gm-hp: #e0685a;
+  --gm-mp: #7f9cf0;
+  --gm-sense: #d9b96e;
+  --gm-life: #5fbfa9;
+  --gm-cultivation: #a891f2;
+
+  /* 夜读：青偏冷且略沉，金更亮，紫偏蓝紫，引用改成赭红以免贴着对话金。对比按最亮底 #1a2240 计，均高于 4.5:1 */
+  --gm-text-env: #8f98a0;
+  --gm-text-dialogue: #e8c66a;
+  --gm-text-psy: #a39c92;
+  --gm-text-quote: #c9a24a;
+
+  /* 品阶八色（夜读）：常见灰 / 普通黑 / 精良绿 / 优秀蓝 / 稀世紫 / 史诗金 / 传说橙 / 神话红
+     暗底上「黑」不可能是真黑，用近白灰代替，保持可读性 */
+  --q-common: #9aa3b0;
+  --q-normal: #e2e6ee;
+  --q-fine: #5fd08a;
+  --q-excellent: #6aa8f5;
+  --q-rare: #b48bf6;
+  --q-epic: #f0c04a;
+  --q-legend: #f79a4a;
+  --q-myth: #f56a6a;
+}
+
+:root[data-theme='light'] {
+  /* 白昼模式：整体纯白（页面/侧栏/顶栏与正文同色），仅靠分隔线与卡片区分区域 */
+  --gm-page-bg: #ffffff;
+  --gm-mountains: none;
+  --gm-paper-bg: #ffffff;
+  --gm-rail: #ffffff;
+  --gm-rail-line: rgba(122, 98, 52, 0.16);
+  --gm-bar: #ffffff;
+  --gm-block: rgba(248, 244, 232, 0.75);
+  --gm-block-2: rgba(252, 247, 233, 0.85);
+  --gm-block-hover: rgba(255, 254, 246, 0.95);
+  --gm-line: rgba(122, 98, 52, 0.12);
+  /* 纯白底板：顶栏卷轴、行动选项、输入框、发送键一律纯白 */
+  --gm-plate: #ffffff;
+
+  --gm-hp: #b8322a;
+  --gm-mp: #2c4a86;
+  --gm-sense: #93702e;
+  --gm-life: #2f7d6f;
+  --gm-cultivation: #5b3fa0;
+
+  /* 白昼：环境淡灰、对话纸黄（深金保读性）、内心淡灰、引用金棕 */
+  --gm-text-env: #7d745e;
+  --gm-text-dialogue: #9a7410;
+  --gm-text-psy: #8d8778;
+  --gm-text-quote: #8a6a1e;
+
+  /* 品阶八色（白昼）：同上，暗底转深色以保证对比 */
+  --q-common: #7f858e;
+  --q-normal: #23262b;
+  --q-fine: #2f8f52;
+  --q-excellent: #2a63b0;
+  --q-rare: #7a45d6;
+  --q-epic: #8a6412;
+  --q-legend: #b3550a;
+  --q-myth: #b32418;
+}
+
+/* ============================================================
+   [本地改造] 宣纸侧栏
+   左侧功能栏 / 右侧状态栏改用原来正文的淡黄纸色（#f7f6f2），
+   同时把 --cc-* 与 --gm-* 一起切到亮色取值，否则深色主题下的浅色字
+   压在浅底上会看不见。
+   ============================================================ */
+.gm-paper {
+  background: var(--gm-paper-bg);
+}
+
+/* 白昼模式：侧栏/面板与游玩页统一纯白 */
+:root[data-theme='light'] .gm-paper {
+  background: var(--gm-paper-bg);
+
+  --cc-text: #3d3320;
+  --cc-text-2: #5a4d33;
+  --cc-text-3: #6e6047;
+  --cc-surface: rgba(253, 250, 240, 0.6);
+  --cc-surface-2: rgba(253, 250, 240, 0.78);
+  --cc-surface-hover: rgba(255, 253, 246, 0.94);
+  --cc-inset: rgba(238, 231, 208, 0.72);
+  --cc-border: rgba(122, 98, 52, 0.2);
+  --cc-border-strong: rgba(122, 98, 52, 0.36);
+  --cc-divider: rgba(122, 98, 52, 0.13);
+  --cc-accent: #8a6d2f;
+  --cc-accent-rgb: 138, 109, 47;
+  --cc-gold: #8a6a1e;
+  --cc-gold-rgb: 138, 106, 30;
+  --cc-seal: #b8322a;
+  --cc-seal-text: #fff4ea;
+  --cc-danger: #b91c1c;
+  --cc-danger-rgb: 185, 28, 28;
+  --cc-success: #4d7c0f;
+  --cc-success-rgb: 77, 124, 15;
+  --cc-warning: #9a5b00;
+  --cc-warning-rgb: 180, 110, 0;
+  --cc-selected-bg:
+    radial-gradient(ellipse at 0% 50%, rgba(160, 128, 48, 0.14) 0%, transparent 70%),
+    linear-gradient(90deg, rgba(250, 244, 226, 0.9) 0%, rgba(246, 240, 220, 0.7) 100%);
+  --cc-watermark: rgba(90, 72, 38, 0.055);
+
+  --gm-rail: #ffffff;
+  --gm-rail-line: rgba(122, 98, 52, 0.18);
+  --gm-bar: #ffffff;
+  --gm-block: rgba(248, 244, 232, 0.75);
+  --gm-block-2: rgba(252, 247, 233, 0.85);
+  --gm-block-hover: rgba(255, 254, 246, 0.95);
+  --gm-line: rgba(122, 98, 52, 0.13);
+}
+
+/* [本地改造] 暗夜模式：正文/侧栏用暗色底，token 沿全局暗色 */
+:root[data-theme='dark'] .gm-paper {
+  background: #141c30;
+}
+
+/* ============================================================
+   局内根：旧 --color-* 映射到仙侠配色（不透明，供未改造弹层使用）
+   ============================================================ */
+.gm-view {
+  --color-background: #0f1626;
+  --color-surface: #151d30;
+  --color-surface-light: #1a2338;
+  --color-surface-hover: #202a42;
+  --color-border: var(--cc-border);
+  --color-border-hover: var(--cc-border-strong);
+  --color-text: var(--cc-text);
+  --color-text-secondary: var(--cc-text-2);
+  --color-text-muted: var(--cc-text-3);
+  --color-primary: var(--cc-accent);
+  --color-primary-rgb: var(--cc-accent-rgb);
+  --color-accent: var(--cc-gold);
+  --color-success: var(--cc-success);
+  --color-warning: var(--cc-warning);
+  --color-danger: var(--cc-danger);
+  --color-error: var(--cc-danger);
+
+  background: var(--gm-page-bg);
+  color: var(--cc-text);
+  font-family: var(--font-family-serif);
+  font-size: 15px;
+}
+
+[data-theme='light'] .gm-view {
+  /* 旧 --color-* 面板底色同步纯白，卡片用暖白以保层次 */
+  --color-background: #ffffff;
+  --color-surface: #faf7ee;
+  --color-surface-light: #f5f1e2;
+  --color-surface-hover: #fdfbf4;
+}
+
+.gm-view * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--cc-gold-rgb), 0.28) transparent;
+}
+
+.gm-view ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.gm-view ::-webkit-scrollbar-thumb {
+  background: rgba(var(--cc-gold-rgb), 0.28);
+  border-radius: 3px;
+}
+
+.gm-view :focus-visible {
+  outline: 2px solid rgba(var(--cc-accent-rgb), 0.7);
+  outline-offset: 2px;
+}
+
+.gm-view button {
+  font-family: inherit;
+}
+
+/* ============================================================
+   文字
+   ============================================================ */
+.gm-calli {
+  font-family: var(--cc-calligraphy);
+  font-weight: 400;
+  letter-spacing: 0.1em;
+}
+
+/* 分组小标题：金色字 + 渐隐横线 */
+.gm-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.3em;
+  color: var(--cc-gold);
+}
+
+.gm-label::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(var(--cc-gold-rgb), 0.35), transparent);
+}
+
+.gm-label.plain::after {
+  display: none;
+}
+
+.gm-muted {
+  font-size: 13px;
+  color: var(--cc-text-2);
+}
+
+/* ============================================================
+   页面骨架（功能页）
+   <div class="gm-page">
+     <div class="gm-page-bar">标签 / 工具</div>
+     <div class="gm-page-body">…</div>
+   </div>
+   ============================================================ */
+.gm-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--cc-text);
+}
+
+.gm-page-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  padding: 0 0 0.9rem;
+  flex-shrink: 0;
+}
+
+.gm-page-bar .spacer {
+  flex: 1;
+}
+
+.gm-page-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 主从两栏：左列表 + 右详情 */
+.gm-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  gap: 1.25rem;
+  flex: 1;
+  min-height: 0;
+}
+
+.gm-split > * {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* ============================================================
+   标签页：文字 + 金色下划线
+   <nav class="gm-tabs"><button :class="{active}">名称<em>3</em></button></nav>
+   ============================================================ */
+.gm-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--gm-line);
+}
+
+.gm-tabs > button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 1rem 0.65rem;
+  border: none;
+  background: none;
+  color: var(--cc-text-2);
+  font-size: 15px;
+  letter-spacing: 0.2em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.gm-tabs > button svg {
+  color: var(--cc-text-3);
+  transition: color 0.2s ease;
+}
+
+.gm-tabs > button:hover {
+  color: var(--cc-text);
+}
+
+.gm-tabs > button.active {
+  color: var(--cc-text);
+}
+
+.gm-tabs > button.active svg {
+  color: var(--cc-gold);
+}
+
+.gm-tabs > button.active::after {
+  content: '';
+  position: absolute;
+  left: 0.8rem;
+  right: 0.8rem;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--cc-gold);
+}
+
+.gm-tabs > button em {
+  min-width: 1.5em;
+  padding: 0 0.35em;
+  border-radius: 9px;
+  background: rgba(var(--cc-gold-rgb), 0.14);
+  color: var(--cc-gold);
+  font-size: 12px;
+  font-style: normal;
+  letter-spacing: 0;
+  text-align: center;
+}
+
+/* ============================================================
+   块：页面里唯一一层框
+   ============================================================ */
+.gm-block {
+  position: relative;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--cc-border);
+  border-radius: 8px;
+  background: var(--gm-block);
+}
+
+.gm-block-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.85rem;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.15em;
+  color: var(--cc-text);
+}
+
+.gm-block-title svg {
+  color: var(--cc-gold);
+}
+
+.gm-block-title .aside {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  color: var(--cc-text-2);
+}
+
+.gm-rule {
+  height: 1px;
+  margin: 0.9rem 0;
+  border: none;
+  background: var(--gm-line);
+}
+
+/* ============================================================
+   列表行
+   ============================================================ */
+.gm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gm-row {
+  --tone: var(--cc-gold);
+
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 52px;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--gm-block);
+  color: var(--cc-text);
+  text-align: left;
+}
+
+button.gm-row {
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+button.gm-row:hover {
+  background: var(--gm-block-hover);
+}
+
+.gm-row.active {
+  border-color: rgba(var(--cc-gold-rgb), 0.45);
+  background: var(--cc-selected-bg);
+}
+
+.gm-row.active::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--tone);
+}
+
+.gm-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.gm-row-title {
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: var(--cc-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gm-row-sub {
+  font-size: 13px;
+  color: var(--cc-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gm-row-end {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--cc-text-2);
+}
+
+/* ============================================================
+   详情栏
+   ============================================================ */
+.gm-detail {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--cc-border);
+  border-radius: 8px;
+  background: var(--gm-block);
+}
+
+.gm-detail-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1.25rem 1.25rem 1rem;
+}
+
+.gm-detail-foot {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.8rem 1.25rem;
+  border-top: 1px solid var(--gm-line);
+}
+
+.gm-detail-foot .cc-btn {
+  flex: 1;
+}
+
+.gm-detail-name {
+  margin: 0;
+  font-family: var(--cc-calligraphy);
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: 0.1em;
+  color: var(--cc-text);
+}
+
+.gm-prose {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.85;
+  color: var(--cc-text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gm-section + .gm-section {
+  margin-top: 1.1rem;
+}
+
+.gm-section > .gm-label {
+  margin-bottom: 0.55rem;
+}
+
+/* ============================================================
+   签条 / 印章 / 玉璧
+   ============================================================ */
+.gm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  max-width: 100%;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--cc-border);
+  border-radius: 4px;
+  background: var(--gm-block-2);
+  color: var(--cc-text-2);
+  font-size: 13px;
+  letter-spacing: 0.05em;
+  line-height: 1.5;
+}
+
+button.gm-chip {
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+button.gm-chip:hover {
+  border-color: rgba(var(--cc-gold-rgb), 0.55);
+  color: var(--cc-text);
+}
+
+.gm-chip.gold {
+  border-color: rgba(var(--cc-gold-rgb), 0.4);
+  color: var(--cc-gold);
+}
+
+.gm-chip.good {
+  border-color: color-mix(in srgb, var(--cc-success) 40%, transparent);
+  color: var(--cc-success);
+}
+
+.gm-chip.bad {
+  border-color: rgba(var(--cc-danger-rgb), 0.4);
+  color: var(--cc-danger);
+}
+
+/* 品阶签：配合 style="--quality: …" */
+.gm-quality {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid color-mix(in srgb, var(--quality, var(--q-common)) 55%, transparent);
+  border-radius: 3px;
+  color: var(--quality, var(--q-common));
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+
+.gm-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 1.45em;
+  height: 1.45em;
+  border-radius: 3px;
+  background: var(--cc-seal);
+  color: var(--cc-seal-text);
+  font-family: var(--cc-calligraphy);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.gm-disc {
+  --tone: var(--cc-gold);
+
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--tone) 20%, transparent), var(--gm-block-2) 65%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone) 45%, transparent);
+  color: var(--tone);
+  font-family: var(--cc-calligraphy);
+  font-size: 17px;
+}
+
+.gm-disc.sm {
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
+}
+
+.gm-disc.lg {
+  width: 60px;
+  height: 60px;
+  font-size: 30px;
+}
+
+.gm-disc.lg::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border: 1px dashed color-mix(in srgb, var(--tone) 40%, transparent);
+  border-radius: 50%;
+}
+
+/* ============================================================
+   数值条
+   <div class="gm-meter" style="--meter: var(--gm-hp)">
+     <div class="gm-meter-row"><span>气血</span><b>150<i> / 180</i></b></div>
+     <div class="gm-meter-track"><span :style="{ width }"></span></div>
+   </div>
+   ============================================================ */
+.gm-meter {
+  --meter: var(--cc-accent);
+}
+
+.gm-meter-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+  font-size: 14px;
+  color: var(--cc-text-2);
+}
+
+.gm-meter-row > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  letter-spacing: 0.15em;
+}
+
+.gm-meter-row > span svg {
+  color: var(--meter);
+}
+
+.gm-meter-row > span .status-icon-image {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--meter) 55%, transparent));
+}
+
+.reputation-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.reputation-icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+.gm-meter-row b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--cc-text);
+}
+
+.gm-meter-row b i {
+  font-style: normal;
+  color: var(--cc-text-3);
+}
+
+.gm-meter-row b.low {
+  color: var(--cc-danger);
+}
+
+.gm-meter-track {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--cc-inset);
+  overflow: hidden;
+}
+
+.gm-meter-track > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--meter) 55%, transparent), var(--meter));
+  transition: width 0.5s ease;
+}
+
+/* ============================================================
+   键值表
+   ============================================================ */
+.gm-kv {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+  font-size: 14px;
+}
+
+.gm-kv dt {
+  letter-spacing: 0.15em;
+  color: var(--cc-text-2);
+}
+
+.gm-kv dd {
+  margin: 0;
+  color: var(--cc-text);
+  text-align: right;
+  word-break: break-word;
+}
+
+/* ============================================================
+   搜索框 / 下拉
+   ============================================================ */
+.gm-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 260px;
+  max-width: 100%;
+}
+
+.gm-search > svg {
+  position: absolute;
+  left: 0.7rem;
+  color: var(--cc-text-3);
+  pointer-events: none;
+}
+
+.gm-search > .cc-input {
+  padding-left: 2.1rem;
+  font-size: 14px;
+}
+
+.gm-select {
+  width: auto;
+  min-width: 7.5rem;
+  font-size: 14px;
+}
+
+/* ============================================================
+   空态：水墨单字 + 说明 + 动作
+   <div class="gm-empty" data-glyph="囊"><p>空空如也</p><small>…</small><button/></div>
+   ============================================================ */
+.gm-empty {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  min-height: 240px;
+  padding: 2rem 1rem;
+  text-align: center;
+}
+
+.gm-empty::before {
+  content: attr(data-glyph);
+  font-family: var(--cc-calligraphy);
+  font-size: 88px;
+  line-height: 1;
+  color: rgba(var(--cc-gold-rgb), 0.16);
+}
+
+.gm-empty p {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.2em;
+  color: var(--cc-text-2);
+}
+
+.gm-empty small {
+  font-size: 13px;
+  color: var(--cc-text-3);
+}
+
+/* ============================================================
+   响应式
+   ============================================================ */
+@media (max-width: 1100px) {
+  .gm-split {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+}
+
+@media (max-width: 768px) {
+  .gm-split {
+    grid-template-columns: 1fr;
+  }
+
+  .gm-tabs {
+    overflow-x: auto;
+  }
+
+  .gm-tabs > button {
+    padding: 0.5rem 0.75rem 0.6rem;
+    letter-spacing: 0.1em;
+  }
+
+  .gm-search {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gm-view *,
+  .gm-view *::before,
+  .gm-view *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+
+/* ============================================================
+   功能页通用控件（与系统设置页同款，所有重写的功能页共用）
+   ============================================================ */
+
+/* 分节标题：朱印单字 + 书法标题 + 右侧说明 */
+.gm-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0 0 1rem;
+  padding-bottom: 0.7rem;
+  border-bottom: 1px solid rgba(var(--cc-gold-rgb), 0.28);
+}
+
+.gm-sec-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(var(--cc-gold-rgb), 0.45);
+  border-radius: 5px;
+  background: rgba(var(--cc-gold-rgb), 0.08);
+  color: var(--cc-gold);
+  font-family: var(--cc-calligraphy);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.gm-sec-head h3 {
+  margin: 0;
+  /* 标题不许被右边的说明挤断：「先天八司」曾经折成两行 */
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-family: var(--cc-calligraphy);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: 0.25em;
+  color: var(--cc-text);
+}
+
+.gm-sec-head .aside {
+  margin-left: auto;
+  font-size: 13px;
+  letter-spacing: 0.05em;
+  color: var(--cc-text-2);
+}
+
+/* 危险按钮 */
+.cc-btn.danger {
+  border-color: rgba(var(--cc-danger-rgb), 0.4);
+  color: var(--cc-danger);
+}
+
+.cc-btn.danger:hover:not(:disabled) {
+  border-color: rgba(var(--cc-danger-rgb), 0.7);
+  background: rgba(var(--cc-danger-rgb), 0.1);
+}
+
+.cc-btn.ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.cc-btn.ghost:hover:not(:disabled) {
+  border-color: var(--cc-border);
+  background: var(--gm-block-hover);
+}
+
+.cc-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 开关 <label class="gm-switch"><input type="checkbox" /><span></span></label> */
+.gm-switch {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 44px;
+  height: 24px;
+  cursor: pointer;
+}
+
+.gm-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.gm-switch span {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--cc-border-strong);
+  border-radius: 999px;
+  background: var(--cc-inset);
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.gm-switch span::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--cc-text-3);
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.gm-switch input:checked + span {
+  border-color: rgba(var(--cc-gold-rgb), 0.7);
+  background: rgba(var(--cc-gold-rgb), 0.28);
+}
+
+.gm-switch input:checked + span::after {
+  background: var(--cc-gold);
+  transform: translateX(20px);
+}
+
+.gm-switch input:focus-visible + span {
+  outline: 2px solid rgba(var(--cc-gold-rgb), 0.6);
+  outline-offset: 2px;
+}
+
+.gm-switch input:disabled + span {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 分段 */
+.gm-seg {
+  display: inline-flex;
+  flex-shrink: 0;
+  max-width: 100%;
+  padding: 3px;
+  border: 1px solid var(--cc-border);
+  border-radius: 8px;
+  background: var(--cc-inset);
+  overflow-x: auto;
+}
+
+.gm-seg > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cc-text-2);
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+}
+
+.gm-seg > button:hover {
+  color: var(--cc-text);
+}
+
+.gm-seg > button.active {
+  border-color: rgba(var(--cc-gold-rgb), 0.5);
+  background: rgba(var(--cc-gold-rgb), 0.14);
+  color: var(--cc-gold);
+}
+
+.gm-seg > button em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--cc-text-3);
+}
+
+/* 输入框 / 下拉 / 文本域 */
+.gm-field {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 36px;
+  padding: 0 0.8rem;
+  border: 1px solid var(--cc-border);
+  border-radius: 6px;
+  background: var(--cc-inset);
+  color: var(--cc-text);
+  font: inherit;
+  font-size: 14px;
+  /* font: inherit 会带进父级的大行高（正文 1.9），单行控件里文字会偏上 */
+  line-height: 1.3;
+  transition: border-color 0.2s ease;
+}
+
+.gm-field:focus {
+  outline: none;
+  border-color: rgba(var(--cc-gold-rgb), 0.6);
+}
+
+.gm-field::placeholder {
+  color: var(--cc-text-3);
+}
+
+textarea.gm-field {
+  height: auto;
+  padding: 0.6rem 0.8rem;
+  line-height: 1.7;
+  resize: vertical;
+}
+
+select.gm-field {
+  display: inline-flex;
+  align-items: center;
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-right: 2rem;
+  border-color: var(--cc-border-strong);
+  background: var(--cc-inset) var(--cc-caret) no-repeat right 0.7rem center;
+  appearance: none;
+  cursor: pointer;
+}
+
+select.gm-field:hover {
+  border-color: rgba(var(--cc-gold-rgb), 0.55);
+}
+
+select.gm-field:open {
+  border-color: rgba(var(--cc-gold-rgb), 0.7);
+}
+
+.gm-field.invalid {
+  border-color: rgba(var(--cc-danger-rgb), 0.7);
+}
+
+/* 设置表单行（与设置页一致） */
+.gm-form-row {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 0.9rem 0.25rem;
+  border-bottom: 1px solid var(--gm-line);
+}
+
+.gm-form-row.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.7rem;
+}
+
+.gm-form-row.nested {
+  margin-left: 0.4rem;
+  padding-left: 1.1rem;
+  border-left: 2px solid rgba(var(--cc-gold-rgb), 0.25);
+}
+
+.gm-form-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.gm-form-name {
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: var(--cc-text);
+}
+
+.gm-form-desc {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--cc-text-3);
+}
+
+/* 工具条：搜索 + 下拉 + 分段 */
+.gm-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  flex-shrink: 0;
+}
+
+.gm-toolbar .spacer {
+  flex: 1;
+}
+
+/* 分页 */
+.gm-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0 0.25rem;
+  font-size: 13px;
+  color: var(--cc-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 520px) {
+  .gm-form-row:not(.stacked) {
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  .gm-form-info {
+    flex-basis: 100%;
+  }
+}

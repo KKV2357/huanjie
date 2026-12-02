@@ -1,0 +1,277 @@
+/**
+ * 幻界 · 古典仙侠主题「青瓷浅青」
+ *
+ * 取色来自本项目宣传主视觉的青绿与金线，但**底色换成浅青**：
+ * 青瓷/天青那类极淡的青灰底 + 墨字 + 深青绿强调 + 一缕金线。
+ * （第一版是墨绿深底，用户否掉了 —— 深底在长文阅读里压得慌，浅青更像纸。）
+ *
+ * 与既有的「白昼·宣纸淡墨」「暗夜·夜山松烟」共用同一套几何
+ * （圆角 6/10/14、间距、字号），换主题只换色与少量装饰，布局不跳。
+ *
+ * 为什么单独成文件而不是塞进 white-ui.css：
+ *   white-ui.css 是「白瓷」的规范落地，把仙侠的例外写进去会让两份口径互相打脸。
+ *   本文件在 main.ts 里排在 white-ui.css 之后加载，靠「同特异性、后加载者胜」
+ *   压住白瓷的去装饰规则（典型是 :root[data-theme] :is(...) 把标题强行换成无衬线）。
+ *
+ * 三个必须两边一起改的地方：
+ *   data-theme 的 id ←→ composables/useTheme.ts
+ *   地图配色 ←→ utils/gameMapManager.ts 的 PALETTES.xianxia
+ *   开关顺序 ←→ useTheme.ts 的 THEME_CYCLE
+ */
+
+/* ============================================================
+   一、令牌：浅青纸面 + 深青绿 + 金线
+   ============================================================ */
+:root[data-theme='xianxia'] {
+  /* ---- 新令牌 --ui-*（白瓷层的度量） ---- */
+  --ui-bg: #eef5f3;
+  --ui-bg-subtle: #e7f0ee;
+  --ui-bg-muted: #ddebe8;
+  --ui-bg-hover: #d3e5e1;
+
+  --ui-line: #c6dbd7;
+  --ui-line-strong: #a9c9c3;
+  --ui-line-dark: #8fb4ad;
+
+  --ui-fg: #172a29;
+  --ui-fg-2: #3f5854;
+  --ui-fg-3: #566d68;
+  --ui-fg-4: #6f8782;
+
+  /* 强调色取深青绿：浅青底上用近黑会显脏，用青绿才接得住这层纸 */
+  --ui-solid: #2f7d75;
+  --ui-solid-hover: #37938a;
+  --ui-solid-active: #266860;
+  --ui-on-solid: #f5fbfa;
+  --ui-accent-rgb: 47, 125, 117;
+  --ui-ring: rgba(47, 125, 117, 0.26);
+
+  --ui-success: #2f7d4f;
+  --ui-success-soft: rgba(47, 125, 79, 0.1);
+  --ui-danger: #a8342a;
+  --ui-danger-soft: rgba(168, 52, 42, 0.1);
+  --ui-warning: #8a6a33;
+  --ui-warning-soft: rgba(138, 106, 51, 0.1);
+  --ui-info: #2c6289;
+  --ui-info-soft: rgba(44, 98, 137, 0.1);
+
+  --ui-shadow-sm: 0 1px 2px rgba(28, 56, 53, 0.06);
+  --ui-shadow: 0 1px 3px rgba(28, 56, 53, 0.07), 0 10px 26px -14px rgba(28, 56, 53, 0.18);
+  --ui-shadow-lg: 0 1px 2px rgba(28, 56, 53, 0.07), 0 28px 60px -30px rgba(28, 56, 53, 0.24);
+
+  /* ---- 老基座 --color-*（组件里还有大量引用） ---- */
+  --color-background: #eef5f3;
+  --color-background-rgb: 238, 245, 243;
+  --color-background-transparent: rgba(238, 245, 243, 0.9);
+  --color-surface: #f5faf8;
+  --color-surface-rgb: 245, 250, 248;
+  --color-surface-light: #e7f0ee;
+  --color-surface-hover: #d3e5e1;
+  --color-surface-transparent: rgba(245, 250, 248, 0.9);
+  --color-border: #c6dbd7;
+  --color-border-rgb: 47, 125, 117;
+  --color-border-hover: #a9c9c3;
+  --color-text: #172a29;
+  --color-text-secondary: #3f5854;
+  --color-text-muted: #566d68;
+  --color-white-soft: #f5faf8;
+  --color-primary: #2f7d75;
+  --color-primary-rgb: 47, 125, 117;
+  --color-primary-hover: #37938a;
+  --color-primary-active: #266860;
+  --color-primary-light: rgba(47, 125, 117, 0.1);
+  --color-accent: #8a6a33;
+  --color-accent-rgb: 138, 106, 51;
+  --color-accent-hover: #9c7a3d;
+  --color-accent-light: rgba(138, 106, 51, 0.1);
+  --color-success: #2f7d4f;
+  --color-success-rgb: 47, 125, 79;
+  --color-success-hover: #3a9160;
+  --color-danger: #a8342a;
+  --color-danger-rgb: 168, 52, 42;
+  --color-error: #a8342a;
+  --color-error-rgb: 168, 52, 42;
+  --color-error-hover: #bf463a;
+  --color-danger-hover: #bf463a;
+  --color-warning: #8a6a33;
+  --color-warning-rgb: 138, 106, 51;
+  --color-warning-hover: #9c7a3d;
+  --color-info: #2c6289;
+  --color-info-rgb: 44, 98, 137;
+  --color-info-hover: #36739f;
+  --color-hover: rgba(47, 125, 117, 0.07);
+  --color-code-bg: #e7f0ee;
+
+  --scrollbar-thumb-color: rgba(47, 125, 117, 0.24);
+  --scrollbar-thumb-hover-color: rgba(47, 125, 117, 0.4);
+
+  --vital-health: #a8342a;
+  --vital-lingqi: #2c6289;
+  --vital-spirit: #8a6a33;
+  --vital-lifespan: #5d4a8f;
+
+  /* ---- 面板 --cc-* ---- */
+  --cc-calligraphy: 'Ma Shan Zheng', 'STXingkai', '华文行楷', 'KaiTi', 'STKaiti', '楷体', var(--font-family-serif);
+  --cc-shell-bg:
+    radial-gradient(ellipse 80% 40% at 50% -6%, rgba(255, 255, 255, 0.85) 0%, transparent 70%),
+    radial-gradient(ellipse 60% 40% at 96% 4%, rgba(138, 106, 51, 0.05) 0%, transparent 72%),
+    linear-gradient(172deg, #f2f8f6 0%, #e8f2ef 58%, #e2efec 100%);
+  --cc-shell-border: rgba(47, 125, 117, 0.22);
+  --cc-shell-shadow: 0 28px 56px -26px rgba(28, 56, 53, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.7) inset;
+
+  --cc-solid-bg: #f5faf8;
+  --cc-surface: rgba(255, 255, 255, 0.62);
+  --cc-surface-2: rgba(255, 255, 255, 0.82);
+  --cc-surface-hover: #ffffff;
+  --cc-inset: rgba(214, 232, 228, 0.72);
+  --cc-border: rgba(47, 125, 117, 0.18);
+  --cc-border-strong: rgba(47, 125, 117, 0.38);
+  --cc-divider: rgba(47, 125, 117, 0.12);
+
+  --cc-text: #172a29;
+  --cc-text-2: #3f5854;
+  --cc-text-3: #566d68;
+
+  --cc-accent: #2f7d75;
+  --cc-accent-rgb: 47, 125, 117;
+  --cc-gold: #8a6a33;
+  --cc-gold-rgb: 138, 106, 51;
+  --cc-seal: #a8342a;
+  --cc-seal-text: #fdf3ef;
+  --cc-danger: #a8342a;
+  --cc-danger-rgb: 168, 52, 42;
+  --cc-success: #2f7d4f;
+  --cc-success-rgb: 47, 125, 79;
+  --cc-warning: #8a6a33;
+  --cc-warning-rgb: 138, 106, 51;
+
+  --cc-primary-bg: linear-gradient(135deg, #37938a 0%, #2f7d75 100%);
+  --cc-primary-border: rgba(47, 125, 117, 0.5);
+  --cc-primary-shadow: 0 10px 22px -12px rgba(47, 125, 117, 0.45);
+  --cc-selected-bg:
+    linear-gradient(90deg, rgba(47, 125, 117, 0.14) 0%, rgba(47, 125, 117, 0.04) 58%, transparent 100%),
+    linear-gradient(0deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.5));
+  --cc-glow: 0 4px 14px -6px rgba(47, 125, 117, 0.28);
+  --cc-watermark: rgba(47, 125, 117, 0.04);
+  --cc-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23566d68' d='M6 8.5 2 4.5h8z'/%3E%3C/svg%3E");
+
+  /* 白瓷删掉的那批别名，这里补回来 */
+  --cc-panel: #f2f8f6;
+  --cc-input: #ffffff;
+  --cc-bg-soft: #eaf3f1;
+  --cc-text-dim: #566d68;
+
+  /* ---- 局内 --gm-* ---- */
+  --gm-page-bg: #eef5f3;
+  --gm-mountains: none;
+  --gm-paper-bg: #f4faf8;
+  --gm-rail: #f2f8f6;
+  --gm-rail-line: #c6dbd7;
+  --gm-bar: #f4faf8;
+  --gm-block: #e7f0ee;
+  --gm-block-2: #ddebe8;
+  --gm-block-hover: #d3e5e1;
+  --gm-line: #c6dbd7;
+  --gm-plate: #ffffff;
+
+  --gm-hp: #a8342a;
+  --gm-mp: #2c6289;
+  --gm-sense: #8a6a33;
+  --gm-life: #2f7d75;
+  --gm-cultivation: #5d4a8f;
+
+  --gm-text-env: #4a625e;
+  /* 对话仍走褐金：浅青底上深青绿跟环境描写贴得太近，褐金才是「说出口的话」 */
+  --gm-text-dialogue: #8a5c12;
+  --gm-text-psy: #57706b;
+  --gm-text-quote: #7a5a22;
+
+  /* 品阶八色：浅底上取 600/700 档，压住彩度，免得跳出纸面 */
+  --q-common: #63736f;
+  --q-normal: #172a29;
+  --q-fine: #2f7d4f;
+  --q-excellent: #2c6289;
+  --q-rare: #5d4a8f;
+  --q-epic: #8a6a33;
+  --q-legend: #a3541f;
+  --q-myth: #a8342a;
+
+  /* ---- 融合层 --fx-* ---- */
+  --fx-paper-texture:
+    radial-gradient(ellipse 60% 40% at 6% 0%, rgba(47, 125, 117, 0.05) 0%, transparent 72%),
+    radial-gradient(ellipse 44% 32% at 96% 10%, rgba(138, 106, 51, 0.04) 0%, transparent 74%);
+  --fx-rule: rgba(47, 125, 117, 0.18);
+  --fx-brand: #2f7d75;
+  --fx-brand-rgb: 47, 125, 117;
+}
+
+/* ============================================================
+   二、装饰：白瓷去掉的书法与金线，这一层只给仙侠主题补回来
+   ============================================================ */
+
+/* 标题恢复书法体。白瓷在同一特异性上换成了无衬线，本文件后加载所以能压住。 */
+:root[data-theme='xianxia'] :is(
+    .cc-calli,
+    .gm-calli,
+    .fx-brand-title,
+    .tb-logo,
+    .gm-detail-name,
+    .gm-sec-head h3,
+    .cc-modal-title,
+    .sheet-title,
+    .boot-title,
+    .rvp-title,
+    .vrp-title
+  ) {
+  font-family: var(--cc-calligraphy);
+  letter-spacing: 0.05em;
+}
+
+/* 小节标题前的金线：海报里那几条细金线的呼应，宽 3px、占一个字高 */
+:root[data-theme='xianxia'] :is(.gm-sec-head h3, .c-name)::before {
+  content: '';
+  display: inline-block;
+  width: 3px;
+  height: 0.86em;
+  margin-right: 0.5rem;
+  vertical-align: -0.06em;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #a8823f 0%, rgba(138, 106, 51, 0.22) 100%);
+}
+
+/* 页签选中项的下沿：深青绿一道细线，像落在纸上的水痕。
+   选择器按真实类名写（PageTabs 的 .page-tabs button.active），
+   顶栏没有独立页签类，这里不硬凑一个不存在的 .tb-tab。 */
+:root[data-theme='xianxia'] .page-tabs button.active {
+  background-image: linear-gradient(90deg, transparent, rgba(47, 125, 117, 0.7), transparent);
+  background-repeat: no-repeat;
+  background-size: 100% 1px;
+  background-position: 0 100%;
+}
+
+/* 滚动条与选区：统一走青绿 */
+:root[data-theme='xianxia'] * {
+  scrollbar-color: rgba(47, 125, 117, 0.24) transparent;
+}
+
+:root[data-theme='xianxia'] *::-webkit-scrollbar-thumb {
+  background: rgba(47, 125, 117, 0.24);
+  background-clip: content-box;
+}
+
+:root[data-theme='xianxia'] *::-webkit-scrollbar-thumb:hover {
+  background: rgba(47, 125, 117, 0.4);
+  background-clip: content-box;
+}
+
+:root[data-theme='xianxia'] ::selection {
+  background: rgba(47, 125, 117, 0.2);
+  color: #172a29;
+}
+
+/* 纸面上的正文：浅青底 + 墨字，顶部一层极淡的云气，别做成纯色块 */
+:root[data-theme='xianxia'] :is(.story, .story-scroll) {
+  background:
+    radial-gradient(ellipse 72% 46% at 50% 0%, rgba(255, 255, 255, 0.9) 0%, transparent 74%),
+    var(--ui-bg) !important;
+}

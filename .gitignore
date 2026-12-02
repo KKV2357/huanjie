@@ -1,0 +1,76 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+.DS_Store
+dist
+dist-ssr
+coverage
+*.local
+.env
+.env.*
+!.env.example
+.claude/
+*.sqlite3
+*.db
+backup/
+bug/
+
+# 本地排查用的临时脚本与采集数据（冒烟、探针、截图），不进仓库
+.preview/
+.backup/
+_shots/
+
+/cypress/videos/
+/cypress/screenshots/
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+*.tsbuildinfo
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+# Windows reserved device name accidentally created by tools
+nul
+NUL
+
+# Server (private repository)
+server/
+
+# 本地产物
+release/
+data/
+data-dev/
+.tmp-test/
+.tmp-db/
+android/
+artifacts/
+
+# API 预填种子（含真实密钥，任何位置都不允许入库）
+api-seed.json
+
+# 临时调试产物（.tmp-*）
+.tmp-*/
+.tmp-*.txt
+.tmp-*.mjs
+.tmp-*.log
+
+.tmp-*
+.tmp-*/
+.workbuddy/
+.workbuddy

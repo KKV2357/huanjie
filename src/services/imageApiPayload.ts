@@ -1,0 +1,233 @@
+/**
+ * 生图接口的报文构建与响应解析（NAI / GPT-Image）。
+ *
+ * 这里只放「怎么跟接口说话」的纯函数，不含任何剧情插图或肖像的业务逻辑，
+ * 供 imageGenerationService 调用。
+ */
+
+const ALLOWED_SIZES = ['1024x1024', '832x1216', '1216x832'] as const;
+
+export function normalizeImageSize(raw: string): string {
+  const value = String(raw || '').trim().toLowerCase().replace('*', 'x').replace(/\s+/g, '');
+  return (ALLOWED_SIZES as readonly string[]).includes(value) ? value : '1024x1024';
+}
+
+export function parseSize(size: string): { width: number; height: number } {
+  const [w, h] = normalizeImageSize(size).split('x').map((n) => Number(n));
+  return { width: w, height: h };
+}
+
+/** NAI 宽高必须是 64 的倍数，总像素不超过 1,048,576。 */
+export function snapNaiSize(width: number, height: number): { width: number; height: number } {
+  const snap = (n: number) => Math.max(64, Math.round(n / 64) * 64);
+  let w = snap(width);
+  let h = snap(height);
+  while (w * h > 1_048_576 && (w > 64 || h > 64)) {
+    if (w >= h) w -= 64;
+    else h -= 64;
+  }
+  return { width: w, height: h };
+}
+
+/** gpt-image 只接受这三档。竖图映射到 1024x1536，横图映射到 1536x1024。 */
+export function gptImageSize(size: string): string {
+  const { width, height } = parseSize(size);
+  if (width === height) return '1024x1024';
+  return height > width ? '1024x1536' : '1536x1024';
+}
+
+export function naiGenerateUrl(baseUrl: string): string {
+  let root = String(baseUrl || '').trim().replace(/\/+$/, '');
+  root = root.replace(/\/ai\/generate-image\/?$/i, '').replace(/\/models\/?$/i, '');
+  return `${root}/ai/generate-image`;
+}
+
+export function naiModelsUrl(baseUrl: string): string {
+  return naiGenerateUrl(baseUrl).replace(/\/ai\/generate-image$/i, '/models');
+}
+
+export function gptImagesUrl(baseUrl: string): string {
+  let root = String(baseUrl || '').trim().replace(/\/+$/, '');
+  root = root.replace(/\/images\/generations\/?$/i, '');
+  if (/\/v1$/i.test(root)) return `${root}/images/generations`;
+  return `${root}/v1/images/generations`;
+}
+
+export function gptModelsUrl(baseUrl: string): string {
+  return gptImagesUrl(baseUrl).replace(/\/images\/generations$/i, '/models');
+}
+
+export function buildNaiBody(input: {
+  prompt: string;
+  model: string;
+  size: string;
+  steps?: number;
+  scale?: number;
+  negative?: string;
+}): Record<string, unknown> {
+  const parsed = parseSize(input.size);
+  const { width, height } = snapNaiSize(parsed.width, parsed.height);
+  const steps = Math.min(28, Math.max(1, Math.round(input.steps ?? 23)));
+  const scale = Number.isFinite(Number(input.scale)) ? Number(input.scale) : 5;
+  return {
+    input: input.prompt,
+    model: input.model || 'nai-diffusion-4-5-full',
+    action: 'generate',
+    parameters: {
+      width,
+      height,
+      steps,
+      scale,
+      n_samples: 1,
+      uc: input.negative || '',
+    },
+  };
+}
+
+export function buildGptImageBody(input: { prompt: string; model: string; size: string }): Record<string, unknown> {
+  const model = input.model || 'gpt-image-2.5-sunburst';
+  const body: Record<string, unknown> = {
+    model,
+    prompt: input.prompt,
+    n: 1,
+    size: gptImageSize(input.size),
+  };
+  if (model.toLowerCase().includes('gpt-image')) body.output_format = 'png';
+  else body.response_format = 'b64_json';
+  return body;
+}
+
+export interface NaiImagePayload {
+  base64?: string;
+  bytes?: Uint8Array;
+  url?: string;
+  mime: string;
+  seed?: number;
+}
+
+function mimeFromName(name: string): string {
+  if (/\.jpe?g$/i.test(name)) return 'image/jpeg';
+  if (/\.webp$/i.test(name)) return 'image/webp';
+  return 'image/png';
+}
+
+async function inflateRaw(data: Uint8Array): Promise<Uint8Array | null> {
+  if (!data.length) return null;
+  try {
+    const stream = new DecompressionStream('deflate-raw');
+    const copy = data.slice();
+    const source = new Blob([copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.byteLength)]);
+    const buffer = await new Response(source.stream().pipeThrough(stream)).arrayBuffer();
+    return new Uint8Array(buffer);
+  } catch {
+    return null;
+  }
+}
+
+function findZipEnd(view: DataView): number {
+  const start = Math.max(0, view.byteLength - 22 - 65535);
+  for (let offset = view.byteLength - 22; offset >= start; offset -= 1) {
+    if (view.getUint32(offset, true) === 0x06054b50) return offset;
+  }
+  return -1;
+}
+
+/** NovelAI 原生接口成功时返回 ZIP，里面是 PNG。尺寸以中央目录为准。 */
+async function imageFromZip(bytes: Uint8Array): Promise<NaiImagePayload | null> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const end = findZipEnd(view);
+  if (end < 0) return null;
+  let offset = view.getUint32(end + 16, true);
+  const count = view.getUint16(end + 10, true);
+  for (let index = 0; index < count && offset + 46 <= bytes.length; index += 1) {
+    if (view.getUint32(offset, true) !== 0x02014b50) break;
+    const method = view.getUint16(offset + 10, true);
+    const compressedSize = view.getUint32(offset + 20, true);
+    const nameLength = view.getUint16(offset + 28, true);
+    const extraLength = view.getUint16(offset + 30, true);
+    const commentLength = view.getUint16(offset + 32, true);
+    const localOffset = view.getUint32(offset + 42, true);
+    const name = new TextDecoder().decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
+    offset += 46 + nameLength + extraLength + commentLength;
+    if (!/\.(png|jpe?g|webp)$/i.test(name) || localOffset + 30 > bytes.length) continue;
+    const localNameLength = view.getUint16(localOffset + 26, true);
+    const localExtraLength = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+    const dataEnd = dataStart + compressedSize;
+    if (dataEnd > bytes.length) continue;
+    const compressed = bytes.subarray(dataStart, dataEnd);
+    const raw = method === 0 ? compressed : method === 8 ? await inflateRaw(compressed) : null;
+    if (!raw?.length) continue;
+    return { bytes: raw, mime: mimeFromName(name) };
+  }
+  return null;
+}
+
+function firstString(...values: unknown[]): string {
+  for (const value of values) {
+    const text = String(value || '').trim();
+    if (text) return text;
+  }
+  return '';
+}
+
+function imageFromJson(data: unknown): NaiImagePayload | null {
+  if (!data || typeof data !== 'object') return null;
+  const row = data as Record<string, unknown>;
+  const first = Array.isArray(row.images) ? row.images[0] : undefined;
+  const item = first && typeof first === 'object' ? (first as Record<string, unknown>) : {};
+  const nested = Array.isArray(row.data) ? (row.data[0] as Record<string, unknown> | undefined) : undefined;
+  const base64 = firstString(
+    typeof first === 'string' ? first : '',
+    item.image,
+    item.b64_json,
+    item.b64,
+    item.base64,
+    row.image,
+    row.b64_json,
+    nested?.b64_json,
+    nested?.image,
+  );
+  const url = firstString(item.url, row.url, nested?.url);
+  const seed = Number(item.seed ?? row.seed);
+  if (base64) return { base64, mime: 'image/png', seed: Number.isFinite(seed) ? seed : undefined };
+  if (/^https?:\/\//i.test(url) || url.startsWith('data:image/')) {
+    return { url, mime: 'image/png', seed: Number.isFinite(seed) ? seed : undefined };
+  }
+  return null;
+}
+
+/**
+ * 把生图响应还原成图片。
+ * 蛋糕站 / NovelAI 原生接口返回 ZIP；部分中转返回 JSON。
+ */
+export async function readNaiPayload(payload: ArrayBuffer): Promise<NaiImagePayload | null> {
+  const bytes = new Uint8Array(payload);
+  if (!bytes.length) return null;
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) return imageFromZip(bytes);
+  if (bytes[0] === 0x89 && bytes[1] === 0x50) return { bytes, mime: 'image/png' };
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return { bytes, mime: 'image/jpeg' };
+  const text = new TextDecoder().decode(bytes).trim();
+  if (!text.startsWith('{') && !text.startsWith('[')) return null;
+  try {
+    return imageFromJson(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+export function imageErrorMessage(data: unknown, status: number): string {
+  if (data && typeof data === 'object') {
+    const row = data as Record<string, unknown>;
+    const nested = row.error;
+    if (nested && typeof nested === 'object') {
+      const message = String((nested as Record<string, unknown>).message || '').trim();
+      if (message) return message;
+    }
+    const message = String(row.message || row.detail || '').trim();
+    const code = String(row.code || '').trim();
+    if (message && code) return `${message} (${code})`;
+    if (message) return message;
+  }
+  return `生图失败（HTTP ${status}）`;
+}
