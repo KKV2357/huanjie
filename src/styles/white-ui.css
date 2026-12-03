@@ -658,6 +658,13 @@
   transition: border-color 0.16s var(--ui-ease), box-shadow 0.16s var(--ui-ease);
 }
 
+/* 搜索框：放大镜是绝对定位在框内的，而上面这套主题 padding 把
+ * .ce-search / .gm-search 原本预留的 2.1rem 左内边距顶掉了（0.7rem），
+ * 占位文字直接压在图标上。这里按「图标左偏移 + 图标宽 + 间隙」重新让位。 */
+:root[data-theme] :is(.ce-search, .gm-search) > .cc-input {
+  padding-left: 2.2rem;
+}
+
 :root[data-theme] :is(.cc-input, .gm-view select, .cc-modal select):focus {
   border-color: var(--ui-solid);
   box-shadow: 0 0 0 3px var(--ui-ring);

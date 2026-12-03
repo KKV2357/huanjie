@@ -44,9 +44,20 @@
           class="cc-btn small"
           :class="{ primary: libOpen }"
           title="地图库：导入 / 切换 / 预览世界地图"
-          @click="libOpen = !libOpen"
+          @click="toggleLib"
         >
           <Library :size="14" /><span>地图库</span>
+        </button>
+        <!-- 手动添加地点：正文里出现的小地方，玩家可以自己补到图上 -->
+        <button
+          v-if="map.hasMapContent.value"
+          type="button"
+          class="cc-btn small"
+          :class="{ primary: addOpen }"
+          title="手动在地图上添加一个地点"
+          @click="toggleAdd"
+        >
+          <MapPinPlus :size="14" /><span>添加地点</span>
         </button>
       </div>
       <p v-if="locator.busy.value" class="loc-tip">
@@ -78,6 +89,55 @@
       </div>
       <WorldMapLibraryPanel />
     </div>
+
+    <!-- 左上：添加地点（手填名称 / 类型 / 所属 / 描述，落点自动或点图选） -->
+    <div v-if="addOpen" class="float map-add">
+      <div class="map-lib-head">
+        <b>添加地点</b>
+        <button type="button" class="cc-btn small ghost" @click="closeAdd">收起</button>
+      </div>
+      <label class="ma-row">
+        <span class="ma-label">名称<em>*</em></span>
+        <input v-model="draft.name" class="ma-input" maxlength="24" placeholder="如：青石村" @keyup.enter="saveNewPoi" />
+      </label>
+      <label class="ma-row">
+        <span class="ma-label">类型</span>
+        <select v-model="draft.type" class="ma-input">
+          <option v-for="t in POI_TYPES" :key="t" :value="t">{{ t }}</option>
+        </select>
+      </label>
+      <label class="ma-row">
+        <span class="ma-label">所属</span>
+        <select v-model="draft.owner" class="ma-input">
+          <option value="">不指定（按点选位置判断）</option>
+          <option v-for="o in ownerOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+        </select>
+      </label>
+      <label class="ma-row ma-row-area">
+        <span class="ma-label">描述</span>
+        <textarea v-model="draft.desc" class="ma-input ma-area" rows="3" maxlength="200" placeholder="可留空，写点风物、掌故"></textarea>
+      </label>
+      <div class="ma-row">
+        <span class="ma-label">位置</span>
+        <div class="ma-pos">
+          <span class="ma-coord">{{ picked ? `${Math.round(picked.x)}, ${Math.round(picked.y)}` : '未点选，保存时自动落点' }}</span>
+          <button type="button" class="cc-btn small" :class="{ primary: picking }" @click="picking ? (picking = false) : startPick()">
+            <Crosshair :size="13" /><span>{{ picking ? '点地图…' : '在图上点选' }}</span>
+          </button>
+          <button v-if="picked" type="button" class="cc-btn small ghost" @click="picked = null">改回自动</button>
+        </div>
+      </div>
+      <p class="ma-tip">{{ placeHint }}</p>
+      <div class="ma-ops">
+        <button type="button" class="cc-btn primary" :disabled="saving" @click="saveNewPoi">
+          <Loader2 v-if="saving" :size="14" class="cc-spin" /><MapPinPlus v-else :size="14" /><span>保存到地图</span>
+        </button>
+        <button type="button" class="cc-btn ghost" @click="closeAdd">取消</button>
+      </div>
+    </div>
+
+    <!-- 点选落点：盖住画布，吞掉这一次点击，顺手把屏幕坐标换算成世界坐标 -->
+    <div v-if="picking" class="pick-layer" @click="onPickClick"></div>
 
     <!-- 右上：未收录地点 -->
     <button
@@ -173,7 +233,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import {
   AlertTriangle, Building2, ChevronDown, Crosshair, Gem, Loader2, LocateFixed, MapPin, MapPinOff, MapPinPlus, Mountain,
   Sparkles, Store, User, Users, X, Zap, Upload, Library,
@@ -187,6 +247,7 @@ import { useWorldMapData } from '@/composables/useWorldMapData';
 import { usePlayerLocationLocator } from '@/composables/usePlayerLocationLocator';
 import { useUnmappedNpcs, type UnmappedNpc } from '@/composables/useUnmappedNpcs';
 import WorldMapLibraryPanel from '@/components/dashboard/WorldMapLibraryPanel.vue';
+import { saveMapVersion } from '@/services/worldMapLibrary';
 import { toast } from '@/utils/toast';
 import SealBadge from '@/components/game/SealBadge.vue';
 
@@ -506,6 +567,27 @@ watch(() => gs.relationships, () => {
   manager?.refreshMarkers();
 }, { deep: true });
 watch(() => `${map.mapRenderConfig.value.width}x${map.mapRenderConfig.value.height}`, () => setup());
+// 手动加完地点后要落到的坐标：由「地点信息」长度变化触发的那次重绘负责居中。
+// 不能只靠自己算完就 centerTo —— 重绘里的 fitToBounds 会晚一步把视野拉回全图。
+let pendingFocus: { x: number; y: number } | null = null;
+
+/**
+ * 落点后把视野挪过去，并放大到看得清名字的级别。
+ * 只在「适应全图」的缩放下居中，画面几乎不会变 —— 全图本来就铺满画布，
+ * 所以这里必须连缩放一起调，否则新点看上去像没加上。
+ * 用 setTimeout 而不是 requestAnimationFrame：窗口被遮挡/后台时 rAF 会被冻结。
+ */
+const focusOn = (p: { x: number; y: number }) => {
+  pendingFocus = null;
+  window.setTimeout(() => {
+    if (!manager) return;
+    const vp = manager.getViewportState();
+    const target = Math.min(Math.max(vp.scale * 3, 0.35), 1.2);
+    if (Number.isFinite(target) && target > vp.scale) manager.setZoom(target, false);
+    manager.centerTo(p.x, p.y, false);
+  }, 60);
+};
+
 // 只比较长度与 Tab，避免深度监听反复重绘
 watch(
   () => {
@@ -514,6 +596,7 @@ watch(
   },
   () => {
     renderData(true);
+    if (pendingFocus) focusOn(pendingFocus);
   },
 );
 
@@ -704,7 +787,292 @@ const cards = computed<InfoCard[]>(() => chain.value.map(toCard));
 // ─── 未收录地点 ───
 const addUnmapped = async (n: UnmappedNpc) => {
   const name = await unmapped.add(n);
-  if (name) toast.success(`已将「${name}」添加到世界地图`);
+  if (!name) return;
+  // 补录也是一次「用户改动」：同样另存一个版本，并让存档跟着用新版名
+  const archived = archiveCurrentMap();
+  toast.success(archived ? `已将「${name}」添加到世界地图，另存为《${archived}》` : `已将「${name}」添加到世界地图`);
+};
+
+// ─── 手动添加地点 ───
+// 只填名称 / 类型 / 所属 / 描述，坐标由「所属」的范围推算，也可以在图上点一下强制指定。
+// 存的是 世界.信息.地点信息 里的一条，字段口径与未收录地点补录（addWorldLocation）完全一致。
+const POI_TYPES = ['城镇坊市', '名山大川', '宗门势力', '洞天福地', '奇珍异地', '凶险之地', '其他特殊'];
+
+const addOpen = ref(false);
+const picking = ref(false);
+const saving = ref(false);
+const picked = ref<{ x: number; y: number } | null>(null);
+const draft = reactive({ name: '', type: POI_TYPES[0], owner: '', desc: '' });
+
+const toggleLib = () => {
+  libOpen.value = !libOpen.value;
+  if (libOpen.value) addOpen.value = false;
+};
+
+const toggleAdd = () => {
+  addOpen.value = !addOpen.value;
+  if (!addOpen.value) {
+    picking.value = false;
+    return;
+  }
+  libOpen.value = false;
+  // 默认落在玩家当前所在的区域，省得每次手选
+  if (!draft.owner) {
+    const pos = map.resolvePlayerCoordinates(gs.location);
+    const near = pos ? resolveRegion(pos) : null;
+    const hit = near ? ownerOptions.value.find((o) => o.kind === 'region' && o.name === String((near as any).名称 || '')) : null;
+    draft.owner = hit?.value || ownerOptions.value[0]?.value || '';
+  }
+};
+
+const closeAdd = () => {
+  addOpen.value = false;
+  picking.value = false;
+};
+
+interface OwnerOption {
+  value: string;
+  label: string;
+  kind: 'region' | 'continent';
+  name: string;
+  continent: string;
+  bounds: any[];
+}
+
+/** 所属候选：区域优先（它就是「地点」的上一级），没有区域再退回大陆 */
+const ownerOptions = computed<OwnerOption[]>(() => {
+  const wi = worldInfoNow();
+  const regions: any[] = Array.isArray(wi?.区域信息) ? wi.区域信息 : [];
+  const continents: any[] = Array.isArray(wi?.大陆信息) ? wi.大陆信息 : [];
+  const out: OwnerOption[] = [];
+  for (const r of regions) {
+    const name = String(r?.名称 || '').trim();
+    if (!name) continue;
+    const continent = String(r?.所在大陆 || '');
+    out.push({
+      value: `region:${name}`,
+      label: `区域 · ${name}${continent ? `（${continent}）` : ''}`,
+      kind: 'region',
+      name,
+      continent,
+      bounds: r?.区域边界 ?? [],
+    });
+  }
+  for (const c of continents) {
+    const name = String(c?.名称 || '').trim();
+    if (!name) continue;
+    out.push({
+      value: `continent:${name}`,
+      label: `大陆 · ${name}`,
+      kind: 'continent',
+      name,
+      continent: name,
+      bounds: c?.大洲边界 ?? c?.continent_bounds ?? [],
+    });
+  }
+  return out;
+});
+
+const placeHint = computed(() => {
+  if (picked.value) return '落点用你在图上点选的位置。';
+  const o = ownerOptions.value.find((x) => x.value === draft.owner);
+  if (o && Array.isArray(o.bounds) && o.bounds.length >= 3) return `自动落在「${o.name}」范围内，并尽量避开已有地点。`;
+  if (o) return `「${o.name}」没有边界数据，自动落在其中心附近。`;
+  return '没选所属也没点选时，落在当前视野中心。';
+});
+
+/**
+ * 把当前地图另存成库里的新版本（XX世界 → XX世界V1 → XX世界V2 …），
+ * 并把当前地图改名为这一版，下次再改就从它往上加。
+ * 失败只记日志 —— 另存不了也不该挡住玩家往地图上加东西。
+ */
+const archiveMap = (info: any): string => {
+  if (!info) return '';
+  try {
+    const archived = saveMapVersion(info, '改动另存');
+    if (archived?.name) {
+      // 当前地图跟着改成新版名，下次再改就从这一版往上加
+      info.世界名称 = archived.name;
+      return archived.name;
+    }
+  } catch (e) {
+    console.warn('[地图] 另存版本失败（改动仍在当前存档里）:', e);
+  }
+  return '';
+};
+
+const archiveCurrentMap = (): string => archiveMap(worldInfoNow());
+
+const validPoints = (poly: any) =>
+  (Array.isArray(poly) ? poly : [])
+    .map((p) => {
+      // 边界点两种写法都存在：{x,y} 与 [x,y]
+      if (Array.isArray(p)) return { x: Number(p[0]), y: Number(p[1]) };
+      return { x: Number(p?.x), y: Number(p?.y) };
+    })
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+
+/** 已有地点坐标：自动落点时用来避让，免得新点跟旧地名叠成一片 */
+const existingPoiPoints = () => {
+  const wi = worldInfoNow();
+  const arr = [
+    ...(Array.isArray(wi?.地点信息) ? wi.地点信息 : []),
+    ...(Array.isArray(wi?.势力信息) ? wi.势力信息 : []),
+  ];
+  return arr
+    .map((l: any) => ({ x: Number(l?.坐标?.x ?? l?.coordinates?.x), y: Number(l?.坐标?.y ?? l?.coordinates?.y) }))
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+};
+
+/** 多边形内部取一点：先找包围盒栅格里离已有地点最远的那个，全落空再退回重心 */
+const positionInside = (poly: any[], avoid: { x: number; y: number }[]) => {
+  const pts = validPoints(poly);
+  if (pts.length < 3) return null;
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  const steps = 16;
+  const inside: { x: number; y: number }[] = [];
+  for (let i = 1; i < steps; i += 1) {
+    for (let j = 1; j < steps; j += 1) {
+      const x = minX + ((maxX - minX) * i) / steps;
+      const y = minY + ((maxY - minY) * j) / steps;
+      if (pointInPolygon(x, y, pts)) inside.push({ x, y });
+    }
+  }
+  if (!inside.length) return null;
+  let best = inside[0];
+  let bestGap = -1;
+  for (const p of inside) {
+    let gap = Infinity;
+    for (const a of avoid) gap = Math.min(gap, Math.hypot(a.x - p.x, a.y - p.y));
+    if (gap === Infinity) gap = 9999;
+    if (gap > bestGap) {
+      bestGap = gap;
+      best = p;
+    }
+  }
+  return best;
+};
+
+const autoPosition = (owner: OwnerOption | null) => {
+  const cfg = map.mapRenderConfig.value;
+  const avoid = existingPoiPoints();
+  if (owner && Array.isArray(owner.bounds) && owner.bounds.length >= 3) {
+    const p = positionInside(owner.bounds, avoid);
+    if (p) return p;
+    const pts = validPoints(owner.bounds);
+    if (pts.length) {
+      return {
+        x: pts.reduce((s, q) => s + q.x, 0) / pts.length,
+        y: pts.reduce((s, q) => s + q.y, 0) / pts.length,
+      };
+    }
+  }
+  const vp = manager?.getViewportState();
+  return vp ? { x: vp.x, y: vp.y } : { x: cfg.width / 2, y: cfg.height / 2 };
+};
+
+const startPick = () => {
+  if (!manager) {
+    toast.error('地图还没准备好，稍等一下');
+    return;
+  }
+  picking.value = true;
+};
+
+const onPickClick = (e: MouseEvent) => {
+  picking.value = false;
+  if (!manager) return;
+  const p = manager.clientToWorld(e.clientX, e.clientY);
+  const cfg = map.mapRenderConfig.value;
+  picked.value = {
+    x: Math.max(0, Math.min(cfg.width, p.x)),
+    y: Math.max(0, Math.min(cfg.height, p.y)),
+  };
+};
+
+const saveNewPoi = async () => {
+  if (saving.value) return;
+  const name = draft.name.trim();
+  if (!name) {
+    toast.error('先给这个地点起个名字');
+    return;
+  }
+  const wi = worldInfoNow();
+  if (!wi) {
+    toast.error('当前没有地图数据，先从地图库导入一张');
+    return;
+  }
+  const all = [
+    ...(Array.isArray((wi as any).地点信息) ? (wi as any).地点信息 : []),
+    ...(Array.isArray((wi as any).势力信息) ? (wi as any).势力信息 : []),
+  ];
+  if (all.some((l: any) => String(l?.名称 ?? l?.name ?? '').trim() === name)) {
+    toast.error(`地图上已经有「${name}」了`);
+    return;
+  }
+
+  const owner = ownerOptions.value.find((o) => o.value === draft.owner) ?? null;
+  const raw = picked.value ?? autoPosition(owner);
+  const cfg = map.mapRenderConfig.value;
+  // 兜一层：算不出有限值就落回视野中心，绝不能让 {x:undefined} 进存档
+  const safe = Number.isFinite(raw?.x) && Number.isFinite(raw?.y)
+    ? raw
+    : (manager?.getViewportState() ?? { x: cfg.width / 2, y: cfg.height / 2 });
+  const coordinates = {
+    x: Math.round(Math.max(0, Math.min(cfg.width, Number(safe.x) || cfg.width / 2))),
+    y: Math.round(Math.max(0, Math.min(cfg.height, Number(safe.y) || cfg.height / 2))),
+  };
+  console.log('[地图] 手动添加地点落点', { owner: owner?.name ?? '(未指定)', raw, coordinates });
+
+  const poi = {
+    名称: name,
+    类型: draft.type,
+    描述: draft.desc.trim(),
+    // 「位置」写区域名，地图页点开时靠它串出 大陆 → 区域 → 地点 这条链
+    位置: owner?.kind === 'region' ? owner.name : '',
+    所属大陆: owner?.continent || '',
+    坐标: coordinates,
+    来源: '手动添加',
+  };
+  const next = {
+    ...(wi as any),
+    地点信息: [...(Array.isArray((wi as any).地点信息) ? (wi as any).地点信息 : []), poi],
+  };
+
+  saving.value = true;
+  try {
+    // 用户改动过的地图另存为库里的新版本：XX世界 → XX世界V1 → XX世界V2 …
+    // 原条目不动；存档跟着用新版名，下一次再改就从这一版往上加。
+    const archivedName = archiveMap(next);
+    if (!map.saveCurrentWorldInfo(next as any)) return;
+    closeAdd();
+    draft.name = '';
+    draft.desc = '';
+    picked.value = null;
+    toast.success(archivedName
+      ? `已把「${name}」加到地图上，另存为《${archivedName}》`
+      : `已把「${name}」加到地图上`);
+    // 落盘要走一次完整存档；这一步内部可能连带重算状态、重画地图，
+    // 所以视角统一放到最后再落，避免被存档过程中的一次重绘顶回全图。
+    try {
+      const ok = await gs.saveGame();
+      if (!ok) console.warn('[地图] 新增地点后落盘未确认，若重启后丢失请在游戏内手动保存');
+    } catch (e) {
+      console.warn('[地图] 新增地点后落盘失败（地图上已生效）:', e);
+    }
+    pendingFocus = coordinates;
+    await nextTick();
+    if (pendingFocus) {
+      // watch 没触发（例如长度恰好没变）时兜底
+      renderData(true, false);
+      focusOn(coordinates);
+    }
+  } finally {
+    saving.value = false;
+  }
 };
 </script>
 
@@ -771,6 +1139,104 @@ const addUnmapped = async (n: UnmappedNpc) => {
   justify-content: space-between;
   gap: 0.5rem;
   font-size: 12.5px;
+}
+
+/* 添加地点：与地图库同一条竖线，两者互斥只开一个 */
+.map-add {
+  top: calc(12px + 148px);
+  left: 12px;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: min(360px, calc(100% - 24px));
+  max-height: calc(100% - 190px);
+  overflow-y: auto;
+  padding: 0.7rem 0.8rem;
+}
+
+.ma-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ma-row-area {
+  align-items: flex-start;
+}
+
+.ma-label {
+  flex: 0 0 40px;
+  font-size: 12.5px;
+  color: var(--cc-text-2);
+}
+
+.ma-label em {
+  color: var(--cc-danger);
+  font-style: normal;
+}
+
+.ma-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--cc-border);
+  border-radius: 5px;
+  background: var(--cc-inset);
+  color: var(--cc-text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.ma-input:focus {
+  outline: none;
+  border-color: var(--cc-border-strong);
+}
+
+.ma-area {
+  height: auto;
+  padding: 0.4rem 0.5rem;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.ma-pos {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.ma-coord {
+  font-size: 12px;
+  color: var(--cc-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ma-tip {
+  margin: 0;
+  padding-left: 45px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--cc-text-3);
+}
+
+.ma-ops {
+  display: flex;
+  gap: 0.4rem;
+  padding-top: 0.1rem;
+}
+
+/* 点选落点：盖在画布上吞掉这一次点击，面板（z-index 10+）仍在它上面可点 */
+.pick-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  cursor: crosshair;
+  background: color-mix(in srgb, var(--cc-solid-bg) 12%, transparent);
 }
 
 .world {

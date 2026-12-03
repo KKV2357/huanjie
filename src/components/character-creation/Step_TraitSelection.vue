@@ -128,10 +128,14 @@
           :key="trait.id"
           type="button"
           class="ce-pill"
-          :title="$t('点击移除')"
+          :title="traitTooltip(trait)"
           @click="store.toggleTrait(trait.id)"
         >
-          {{ trait.name }} · {{ formatTraitCost(trait.cost) }} ×
+          <span class="ce-pill-name">{{ trait.name }}</span>
+          <span class="ce-pill-meta">
+            <span class="ce-pill-cost">{{ formatTraitCost(trait.cost) }}</span>
+            <span class="ce-pill-x">×</span>
+          </span>
         </button>
       </div>
       <p v-else class="ce-hint" style="margin: 0.4rem 0 0">
@@ -233,6 +237,15 @@ function isSelected(id: string) {
   return store.characterExtras.trait_ids.includes(id);
 }
 
+/** 已选字条的悬停说明：名称在上、介绍在下，鼠标停住就能看全这一条讲什么 */
+function traitTooltip(trait: TraitEntry) {
+  const lines = [`${trait.name}（${formatTraitCost(trait.cost)}）`, trait.description];
+  if (trait.effect) lines.push(`效果：${trait.effect}`);
+  if (trait.bonuses.length > 0) lines.push(trait.bonuses.join('、'));
+  lines.push('点击移出');
+  return lines.filter(Boolean).join('\n');
+}
+
 function canAdd(cost: number) {
   if (store.characterExtras.trait_ids.length >= TRAIT_COUNT_MAX) return false;
   return cost <= store.remainingTalentPoints;
@@ -293,4 +306,6 @@ function handleRandomDraw() {
   border-color: rgba(127, 107, 176, 0.5);
   background: rgba(127, 107, 176, 0.1);
 }
+
+/* 已选字条的两行排版见 styles/creation-extras.css（.trait-step .ce-pill 一组） */
 </style>

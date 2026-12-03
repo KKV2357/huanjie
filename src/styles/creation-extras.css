@@ -481,6 +481,55 @@
   color: var(--cc-danger);
 }
 
+/* 已选词条字条（词条步）：名称独占上面一行，价格与移除符号退到下一行；
+   这一条讲什么走 title，鼠标停住就能读到介绍。
+   放在这里而不是组件 scoped 样式里：.trait-step 已经限定作用域，
+   且共享样式随页面加载即生效，不依赖该步是否已挂载。 */
+.trait-step .ce-summary-list {
+  max-height: 124px;
+}
+
+.trait-step .ce-pill {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.08rem;
+  max-width: 12rem;
+  padding: 0.28rem 0.6rem;
+  border-radius: 8px;
+  line-height: 1.25;
+}
+
+.trait-step .ce-pill-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--cc-text);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.trait-step .ce-pill-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--cc-text-3);
+}
+
+.trait-step .ce-pill-cost {
+  font-variant-numeric: tabular-nums;
+}
+
+.trait-step .ce-pill-x {
+  opacity: 0.7;
+}
+
+.trait-step .ce-pill:hover .ce-pill-x {
+  opacity: 1;
+}
+
 .ce-empty {
   padding: 1.2rem;
   text-align: center;

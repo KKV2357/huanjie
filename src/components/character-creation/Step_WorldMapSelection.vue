@@ -7,7 +7,7 @@
       <button type="button" class="cc-btn small" @click="pickFile">
         <Upload :size="14" /><span>{{ $t('导入地图 JSON') }}</span>
       </button>
-      <button v-if="selectedMap" type="button" class="cc-btn small" @click="removeSelected">
+      <button v-if="selectedMap && !isBuiltinMap(selectedMap.id)" type="button" class="cc-btn small" @click="removeSelected">
         <Trash2 :size="14" /><span>{{ $t('删除此图') }}</span>
       </button>
     </div>
@@ -39,6 +39,7 @@
         >
           <span class="map-card-head">
             <span class="map-card-name">{{ m.name }}</span>
+            <span v-if="isBuiltinMap(m.id)" class="map-card-builtin">{{ $t('内置') }}</span>
             <span v-if="m.id === store.selectedWorldMapId" class="map-card-check"><Check :size="14" :stroke-width="3" /></span>
           </span>
           <span class="map-card-meta">
@@ -169,7 +170,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Check, Map as MapIcon, MapPin, Maximize2, Minus, Plus, Trash2, Upload, X } from 'lucide-vue-next'
 import { toast } from '@/utils/toast'
 import { useCharacterCreationStore } from '@/stores/characterCreationStore'
-import { addMap, deleteMap, listMaps, type StoredWorldMap } from '@/services/worldMapLibrary'
+import { addMap, deleteMap, isBuiltinMap, listMaps, type StoredWorldMap } from '@/services/worldMapLibrary'
 import { normalizeWorldInfo } from '@/services/worldMapImport'
 import { loadWorldBook } from '@/services/worldBookService'
 import { looksLikeFactionName, normalizeFactionName } from '@/utils/factionIdentity'
@@ -238,8 +239,15 @@ async function onFile(evt: Event) {
 function removeSelected() {
   const m = selectedMap.value
   if (!m) return
+  if (isBuiltinMap(m.id)) {
+    toast.error(`《${m.name}》是内置地图，不能删除`)
+    return
+  }
   if (!window.confirm(`删除地图《${m.name}》？地图库里的这份数据会被移除，已在游戏中应用的存档不受影响。`)) return
-  deleteMap(m.id)
+  if (!deleteMap(m.id)) {
+    toast.error(`删除失败：《${m.name}》已被保护或不存在`)
+    return
+  }
   refresh()
   toast.success(`已删除地图「${m.name}」`)
 }
@@ -699,6 +707,17 @@ watch(
   font-size: 0.7rem;
   color: var(--cc-text-3);
   opacity: 0.85;
+}
+
+/* 内置图：常驻、不可删，卡片上给一枚小签，别让人以为是导入的 */
+.map-card-builtin {
+  flex: none;
+  padding: 0.02rem 0.28rem;
+  border: 1px solid var(--cc-border-strong);
+  border-radius: 4px;
+  font-size: 0.62rem;
+  line-height: 1.5;
+  color: var(--cc-text-2);
 }
 
 /* ---------- 右侧 ---------- */

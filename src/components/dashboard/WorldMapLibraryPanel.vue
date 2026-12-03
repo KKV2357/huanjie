@@ -16,7 +16,12 @@
       <button type="button" class="cc-btn small primary" :disabled="!activeMap" @click="applyMapToSave">
         <Download :size="14" /><span>应用到存档</span>
       </button>
-      <button type="button" class="cc-btn small danger" :disabled="!activeMap" @click="removeActiveMap">
+      <button
+        type="button"
+        class="cc-btn small danger"
+        :disabled="!activeMap || (activeMap && isBuiltinMap(activeMap.id))"
+        @click="removeActiveMap"
+      >
         <Trash2 :size="14" /><span>删除</span>
       </button>
     </div>
@@ -28,6 +33,7 @@
         <option v-for="m in maps" :key="m.id" :value="m.id">{{ m.name }}</option>
       </select>
       <p v-if="activeMap" class="wml-meta">
+        <span v-if="isBuiltinMap(activeMap.id)" class="wml-builtin">内置</span>
         {{ activeMap.info?.世界名称 || activeMap.name }} ·
         {{ activeMap.info?.大陆信息?.length || 0 }} 大陆 ·
         {{ activeMap.info?.区域信息?.length || 0 }} 区域 ·
@@ -71,7 +77,7 @@ import { Upload, Download, Trash2 } from 'lucide-vue-next';
 import { toast } from '@/utils/toast';
 import { normalizeWorldInfo } from '@/services/worldMapImport';
 import { useGameStateStore } from '@/stores/gameStateStore';
-import { listMaps, addMap, deleteMap, type StoredWorldMap } from '@/services/worldMapLibrary';
+import { listMaps, addMap, deleteMap, isBuiltinMap, type StoredWorldMap } from '@/services/worldMapLibrary';
 import WorldMapPreview from '@/components/map/WorldMapPreview.vue';
 
 defineOptions({ name: 'WorldMapLibraryPanel' });
@@ -122,7 +128,14 @@ const pickMap = () => mapInput.value?.click();
 const removeActiveMap = () => {
   if (!activeMap.value) return;
   const name = activeMap.value.name;
-  deleteMap(activeMap.value.id);
+  if (isBuiltinMap(activeMap.value.id)) {
+    toast.error(`《${name}》是内置地图，不能删除`);
+    return;
+  }
+  if (!deleteMap(activeMap.value.id)) {
+    toast.error(`删除失败：《${name}》不存在或受保护`);
+    return;
+  }
   refreshMaps();
   toast.success(`已删除地图「${name}」`);
 };
@@ -265,6 +278,17 @@ onMounted(refreshMaps);
   margin: 0;
   font-size: 11.5px;
   color: var(--cc-text-3);
+}
+
+/* 内置图签：告诉人这张不是自己导入的，所以删除按钮是灰的 */
+.wml-builtin {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 4px;
+  border: 1px solid var(--cc-border-strong);
+  border-radius: 4px;
+  font-size: 10.5px;
+  color: var(--cc-text-2);
 }
 
 .wml-desc {

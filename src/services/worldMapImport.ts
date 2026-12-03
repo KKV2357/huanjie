@@ -27,27 +27,33 @@ import { isRealFaction, looksLikeFactionName } from '@/utils/factionIdentity'
 const CITY_TYPE_MAP: Record<string, string> = {
   // 教育
   campus: 'special_other', school: 'special_other', university: 'special_other',
+  teaching: 'special_other', lab: 'special_other', gym: 'special_other',
   // 医疗
   hospital: 'blessed_land', pharmacy: 'blessed_land', clinic: 'blessed_land',
+  medical: 'blessed_land', surgery: 'blessed_land',
   // 商业
   market: 'city_town', mall: 'city_town', store: 'city_town', shop: 'city_town',
   convenience: 'city_town', supermarket: 'city_town', restaurant: 'city_town',
+  canteen: 'city_town', fruit: 'city_town', 'milkTea': 'city_town', photo: 'city_town',
   // 仓储/工业
   warehouse: 'special_other', factory: 'special_other', industrial: 'special_other',
+  ammo: 'special_other', hardware: 'city_town', gas: 'special_other',
   // 交通
   station: 'city_town', port: 'city_town', airport: 'city_town', parking: 'special_other',
+  bus: 'city_town', border: 'sect_power', expo: 'city_town',
   // 公共设施
   park: 'natural_landmark', plaza: 'city_town', stadium: 'special_other',
-  library: 'blessed_land', museum: 'blessed_land',
+  library: 'blessed_land', museum: 'blessed_land', broadcast: 'special_other', shelter: 'special_other',
   // 政府/安全
-  police: 'sect_power', government: 'sect_power', office: 'special_other',
+  police: 'sect_power', government: 'sect_power', gov: 'sect_power', office: 'special_other',
   // 居住
-  residential: 'city_town', community: 'city_town', apartment: 'city_town',
+  residential: 'city_town', community: 'city_town', apartment: 'city_town', dormitory: 'city_town',
   // 宗教
   temple: 'blessed_land', church: 'blessed_land', mosque: 'blessed_land',
   // 自然
   farm: 'natural_landmark', forest: 'natural_landmark', garden: 'natural_landmark',
   water: 'natural_landmark', river: 'natural_landmark', lake: 'natural_landmark',
+  fish: 'natural_landmark', grain: 'natural_landmark',
   // 危险
   ruin: 'dangerous_area', abandoned: 'dangerous_area',
 }

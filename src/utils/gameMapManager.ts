@@ -1425,6 +1425,20 @@ export class GameMapManager {
   }
 
   /**
+   * 视口坐标 → 世界坐标。
+   * 手动落点（「添加地点」里点图选位置）要用：玩家点的是屏幕，存的是世界坐标。
+   * 换算口径与 handleClick 里一致，别在这里另起一套。
+   */
+  clientToWorld(clientX: number, clientY: number): GameCoordinates {
+    const { x, y } = this.toCanvasPoint(clientX, clientY);
+    const scale = this.worldContainer.scale.x || 1;
+    return {
+      x: (x - this.worldContainer.x) / scale,
+      y: (y - this.worldContainer.y) / scale,
+    };
+  }
+
+  /**
    * 获取视口状态
    */
   getViewportState(): ViewportState {
