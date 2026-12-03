@@ -43,10 +43,10 @@
 
             <div class="row">
               <div class="row-info">
-                <span class="row-name">{{ t('主题模式') }}</span>
-                <span class="row-desc">{{ t('选择界面主题风格') }}</span>
+                <span class="row-name">{{ t('界面模式') }}</span>
+                <span class="row-desc">{{ t('简洁不带背景图；日常与黑夜都铺宣传图，正文分色') }}</span>
               </div>
-              <div class="seg" role="radiogroup" :aria-label="t('主题模式')">
+              <div class="seg" role="radiogroup" :aria-label="t('界面模式')">
                 <button
                   v-for="opt in themeOptions"
                   :key="opt.value"
@@ -317,6 +317,17 @@
               <span class="sec-seal">{{ t('玄') }}</span>
               <h3>{{ t('高级') }}</h3>
             </header>
+
+            <div class="row">
+              <div class="row-info">
+                <label class="row-name" for="setting-disguise">{{ t('开局伪装界面') }}</label>
+                <span class="row-desc">{{ t('开启后，启动时先显示伪装登录页，通过后才能进入；下次启动生效。默认关闭') }}</span>
+              </div>
+              <label class="gm-switch">
+                <input id="setting-disguise" v-model="settings.disguiseEnabled" type="checkbox" />
+                <span></span>
+              </label>
+            </div>
 
             <div class="row">
               <div class="row-info">
@@ -690,9 +701,9 @@ const { t } = useI18n();
 const { preference: themePreference, setTheme } = useTheme();
 
 const themeOptions: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
-  { value: 'light', label: '明亮', icon: Sun },
-  { value: 'xianxia', label: '青瓷', icon: Mountain },
-  { value: 'dark', label: '暗黑', icon: Moon },
+  { value: 'light', label: '简洁', icon: Sun },
+  { value: 'xianxia', label: '日常', icon: Mountain },
+  { value: 'dark', label: '黑夜', icon: Moon },
 ];
 
 // [修订] 仅中文界面：语言切换选项与处理函数已移除
@@ -812,6 +823,8 @@ const settings = reactive({
 
 
   // 高级设置
+  /** 开局伪装界面：默认关闭；开启后下次启动才显示伪装登录页 */
+  disguiseEnabled: false,
   debugMode: false,
   consoleDebug: false,
   performanceMonitor: false,

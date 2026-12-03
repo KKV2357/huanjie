@@ -342,10 +342,11 @@
   --gm-sense: #fbbf24;
   --gm-life: #2dd4bf;
   --gm-cultivation: #a78bfa;
-  --gm-text-env: #a3a3a3;
-  --gm-text-dialogue: #fafafa;
-  --gm-text-psy: #8a8a8a;
-  --gm-text-quote: #d4d4d4;
+  /* 黑夜模式的正文同样分色（与日常模式同一套语义，只是换成夜色档） */
+  --gm-text-env: #9fb8b2;
+  --gm-text-dialogue: #ecb27a;
+  --gm-text-psy: #9aa6b4;
+  --gm-text-quote: #cfc08a;
 
   --q-common: #8a8a8a;
   --q-normal: #fafafa;
@@ -434,6 +435,20 @@
   --cc-success: var(--ui-success) !important;
   --cc-warning: var(--ui-warning) !important;
   --cc-watermark: rgba(0, 0, 0, 0.02) !important;
+}
+
+/* ============================================================
+   四·五、开始界面的满幅水墨：黑夜模式把它压成月色，
+   否则一张白天的画配深色卡片，怎么调都像贴上去的
+   ============================================================ */
+:root[data-theme='dark'] .home-bg__layer {
+  filter: brightness(0.5) saturate(0.78) contrast(1.06);
+}
+
+:root[data-theme='dark'] .home-bg__veil {
+  background:
+    radial-gradient(128% 92% at 50% 44%, rgba(8, 16, 18, 0.2) 0%, rgba(4, 10, 12, 0.72) 100%),
+    linear-gradient(180deg, rgba(3, 8, 10, 0.52) 0%, transparent 30%, transparent 74%, rgba(3, 8, 10, 0.6) 100%);
 }
 
 /* ============================================================

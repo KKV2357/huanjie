@@ -6,17 +6,17 @@
       (function() {
         try {
           const theme = localStorage.getItem('theme');
-          // 三套主题：light（白昼·宣纸淡墨）/ xianxia（青绿水墨）/ dark（暗夜·夜山松烟）
+          // 三档界面模式：light（简洁）/ xianxia（日常，默认）/ dark（黑夜）
           // 首帧只负责先把属性写对，具体令牌由 theme-xianxia.css 与 white-ui.css 提供。
-          // 认不出的值（包括历史遗留的 auto）按 light 处理。
+          // 认不出的值（包括历史遗留的 auto / huanjie）按默认「日常」处理。
           const known = theme === 'light' || theme === 'dark' || theme === 'xianxia';
-          const next = known ? theme : 'light';
+          const next = known ? theme : 'xianxia';
           document.documentElement.setAttribute('data-theme', next);
-          // 只有暗夜是暗底，其余两套按 light 画系统控件
+          // 只有黑夜是暗底，其余两档按 light 画系统控件
           document.documentElement.style.colorScheme = next === 'dark' ? 'dark' : 'light';
         } catch (e) {
           console.warn('Could not set initial theme from localStorage:', e);
-          document.documentElement.setAttribute('data-theme', 'light');
+          document.documentElement.setAttribute('data-theme', 'xianxia');
         }
       })();
     </script>

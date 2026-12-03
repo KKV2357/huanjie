@@ -8,9 +8,9 @@
       <!-- 显示 -->
       <div v-if="tab === 'display'" class="cards">
         <section class="card">
-          <h4 class="c-name">主题</h4>
-          <p class="c-desc">白昼为纸黄书页，暗夜为深夜墨色，青瓷是浅青纸面配深青绿与金线的古典仙侠</p>
-          <div class="theme-picks" role="radiogroup" aria-label="主题">
+          <h4 class="c-name">界面模式</h4>
+          <p class="c-desc">简洁：纯白纸面、无背景图；日常：青瓷纸面 + 宣传图背景 + 正文分色；黑夜：夜山底，同样带背景图</p>
+          <div class="theme-picks" role="radiogroup" aria-label="界面模式">
             <button
               v-for="o in THEMES"
               :key="o.value"
@@ -210,6 +210,16 @@
       <!-- 高级 -->
       <div v-else class="cards">
         <section class="card">
+          <div class="c-row">
+            <div>
+              <h4 class="c-name">开局伪装界面</h4>
+              <p class="c-desc">开启后启动时先显示伪装登录页，通过后才能进入；下次启动生效。默认关闭</p>
+            </div>
+            <label class="gm-switch"><input v-model="set.disguiseEnabled" type="checkbox" aria-label="开局伪装界面" /><span></span></label>
+          </div>
+        </section>
+
+        <section class="card">
           <h4 class="c-name">提示词管理</h4>
           <p class="c-desc">查看和修改发给 AI 的各段提示词</p>
           <button type="button" class="cc-btn small" @click="router.push('/game/prompts')"><FileText :size="14" /><span>打开提示词管理</span></button>
@@ -285,9 +295,9 @@ import TextReplaceRulesModal from '@/components/common/TextReplaceRulesModal.vue
 defineOptions({ name: 'SettingsPage' });
 
 const THEMES: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
-  { value: 'light', label: '白昼', icon: Sun },
-  { value: 'xianxia', label: '青瓷', icon: Mountain },
-  { value: 'dark', label: '暗夜', icon: Moon },
+  { value: 'light', label: '简洁模式', icon: Sun },
+  { value: 'xianxia', label: '日常模式', icon: Mountain },
+  { value: 'dark', label: '黑夜模式', icon: Moon },
 ];
 const LEADINGS: { value: NarrativeLeading; label: string }[] = [
   { value: 'tight', label: '紧凑' },

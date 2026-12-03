@@ -6,6 +6,7 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, react
 import { useCharacterStore } from '@/stores/characterStore';
 import { useGameStateStore } from '@/stores/gameStateStore';
 import { useTheme } from '@/composables/useTheme';
+import { DEFAULT_UI_MODE } from '@/constants/uiModes';
 import { confirmDialog } from '@/composables/useDialog';
 import { unwrapDadBundle } from '@/utils/dadBundle';
 import { downloadText } from '@/utils/gameDisplay';
@@ -45,6 +46,8 @@ export interface GameSettings {
   itemAudit: boolean;
   /** 发现缺口时直接补录（关掉只记日志） */
   itemAuditAutoRepair: boolean;
+  /** 开局伪装界面：开启后启动时先显示伪装登录页；默认关闭 */
+  disguiseEnabled: boolean;
   replaceRules: TextReplaceRule[];
 }
 
@@ -63,6 +66,7 @@ const defaults = (): GameSettings => ({
   performanceMonitor: false,
   itemAudit: true,
   itemAuditAutoRepair: true,
+  disguiseEnabled: false,
   replaceRules: [],
 });
 const MANAGED_KEYS = Object.keys(defaults()) as (keyof GameSettings)[];
@@ -125,6 +129,8 @@ export function useGameSettings() {
       performanceMonitor: s.performanceMonitor === true,
       itemAudit: s.itemAudit !== false,
       itemAuditAutoRepair: s.itemAuditAutoRepair !== false,
+      // 只有明确写 true 才开启：老配置里没有这个键，等同于默认关闭
+      disguiseEnabled: s.disguiseEnabled === true,
       replaceRules: normalizeReplaceRules(s.replaceRules),
     });
     syncRealmMap();
@@ -220,7 +226,7 @@ export function useGameSettings() {
   const reset = async () => {
     const ok = await confirmDialog({ title: '恢复默认', message: '把所有设置恢复为默认值？自定义的外观、阅读和调试选项都会还原，替换规则保留。', confirmText: '恢复默认', danger: true });
     if (!ok) return;
-    setTheme('dark');
+    setTheme(DEFAULT_UI_MODE);
     Object.assign(settings, { ...defaults(), replaceRules: settings.replaceRules });
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...readStored(), splitResponseGeneration: false }));
     persist();

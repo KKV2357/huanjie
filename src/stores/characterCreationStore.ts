@@ -18,6 +18,7 @@ import { getMap } from '../services/worldMapLibrary';
 import { FATE_CN_TO_EN, FATE_MAX_PER_ITEM } from '../constants/fateAttributes';
 import { TRAIT_COUNT_MAX } from '../constants/talentDb';
 import {
+  DEFAULT_WORLDS,
   LOCAL_WORLDS,
   LOCAL_TALENT_TIERS,
   LOCAL_ORIGINS,
@@ -643,8 +644,8 @@ export const useCharacterCreationStore = defineStore('characterCreation', () => 
     try {
       console.log("【创世神殿】初始化，加载本地预设与自建数据");
 
-      // 加载本地预设数据
-      const localWorlds = LOCAL_WORLDS.map(w => ({ ...w, source: 'local' as DataSource }));
+      // 加载本地预设数据（世界默认按 修仙 → 现代 → 武侠 的固定顺序展示）
+      const localWorlds = DEFAULT_WORLDS.map(w => ({ ...w, source: 'local' as DataSource }));
       const localTalentTiers = LOCAL_TALENT_TIERS.map(t => ({ ...t, source: 'local' as DataSource }));
       const localOrigins = LOCAL_ORIGINS.map(o => ({ ...o, source: 'local' as DataSource }));
       const localSpiritRoots = LOCAL_SPIRIT_ROOTS.map(s => ({ ...s, source: 'local' as DataSource }));
@@ -675,15 +676,18 @@ export const useCharacterCreationStore = defineStore('characterCreation', () => 
       const savedCustomSpiritRoots = savedData.spiritRoots.map(s => ({...s, source: 'custom' as DataSource}));
       const savedCustomTalents = savedData.talents.map(t => ({...t, source: 'custom' as DataSource}));
 
-      // 合并本地预设与自建数据（同 id 时自建数据覆盖预设）
-      const merge = <T extends { id: number }>(local: T[], custom: T[]): T[] => {
+      // 合并本地预设与自建数据（同 id 时自建数据覆盖预设，但内置默认世界不许被覆盖）
+      const merge = <T extends { id: number }>(local: T[], custom: T[], protectLocal = false): T[] => {
         const map = new Map<number, T>();
         local.forEach(item => map.set(item.id, item));
-        custom.forEach(item => map.set(item.id, item));
+        custom.forEach(item => {
+          if (protectLocal && map.has(item.id)) return;
+          map.set(item.id, item);
+        });
         return Array.from(map.values());
       };
 
-      creationData.value.worlds = merge(localWorlds, savedCustomWorlds);
+      creationData.value.worlds = merge(localWorlds, savedCustomWorlds, true);
       creationData.value.talentTiers = merge(localTalentTiers, savedCustomTalentTiers);
       creationData.value.origins = merge(localOrigins, savedCustomOrigins);
       creationData.value.spiritRoots = merge(localSpiritRoots, savedCustomSpiritRoots);
@@ -692,7 +696,7 @@ export const useCharacterCreationStore = defineStore('characterCreation', () => 
       console.error("加载数据失败:", e);
       error.value = "加载数据失败";
       // 即使出错也使用正确的数据源标记
-      creationData.value.worlds = LOCAL_WORLDS.map(w => ({ ...w, source: 'local' as DataSource }));
+      creationData.value.worlds = DEFAULT_WORLDS.map(w => ({ ...w, source: 'local' as DataSource }));
       creationData.value.talentTiers = LOCAL_TALENT_TIERS.map(t => ({ ...t, source: 'local' as DataSource }));
       creationData.value.origins = LOCAL_ORIGINS.map(o => ({ ...o, source: 'local' as DataSource }));
       creationData.value.spiritRoots = LOCAL_SPIRIT_ROOTS.map(s => ({ ...s, source: 'local' as DataSource }));

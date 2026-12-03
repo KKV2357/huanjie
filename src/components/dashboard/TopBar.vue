@@ -144,10 +144,10 @@ import GameTimeEditor from '@/components/common/GameTimeEditor.vue'
 import type { GameTime } from '@/types/game'
 
 const { t } = useI18n()
-// [青瓷] 主题从两套变三套：按钮改成循环切换（白昼 → 青瓷 → 暗夜），图标表示当前主题
+// 三档界面模式循环：简洁 → 日常 → 黑夜，图标表示当前模式，提示语说下一次切到哪
 const { preference, toggleTheme } = useTheme()
 const themeTitle = computed(() => {
-  const next = preference.value === 'light' ? '青瓷' : preference.value === 'xianxia' ? '暗夜' : '白昼'
+  const next = preference.value === 'light' ? '日常' : preference.value === 'xianxia' ? '黑夜' : '简洁'
   return t(`切换到${next}`)
 })
 

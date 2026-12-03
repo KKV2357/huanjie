@@ -172,6 +172,7 @@ import {
   genreColor,
   inferWorldGenre,
   REMOVED_LOCAL_WORLD_NAMES,
+  WORLD_GENRE_RANK,
 } from '@/data/worldGenres';
 import CustomCreationModal from './CustomCreationModal.vue';
 import AIPromptModal from './AIPromptModal.vue';
@@ -195,18 +196,30 @@ const worldsList = computed(() => {
   const allWorlds = store.creationData.worlds;
   // 预设（local）与玩家自建（custom）都参与列表，被移除的旧世界统一挡掉
   const availableWorlds = allWorlds.filter(world => !isRemovedWorld(world));
-  console.log("【世界选择】可用世界列表:", availableWorlds);
-  return availableWorlds;
+  // 默认世界优先，并按「修仙 → 现代 → 武侠」固定分组；自建世界排在后面、按 id 递增
+  const ordered = [...availableWorlds].sort((a, b) => {
+    const rankA = a.source === 'local' ? 0 : 1;
+    const rankB = b.source === 'local' ? 0 : 1;
+    if (rankA !== rankB) return rankA - rankB;
+    if (rankA === 0) {
+      const genreDiff = WORLD_GENRE_RANK[resolveWorldGenre(a)] - WORLD_GENRE_RANK[resolveWorldGenre(b)];
+      if (genreDiff !== 0) return genreDiff;
+    }
+    return a.id - b.id;
+  });
+  return ordered;
 });
 
 const worldProfiles: Record<string, { type: string; focus: string; summary: string }> = {
-  朝天大陆: { type: '正统修仙', focus: '宗门 · 百艺', summary: '灵气充沛、天道完整，适合从零开始问道求长生。' },
-  地球: { type: '现代修真', focus: '都市 · 灵气', summary: '灵气复苏降临现代都市，科学与修真体系正面碰撞。' },
-  赛博修真: { type: '未来修真', focus: '义体 · 灵能', summary: '以数据为灵气、以神经为经脉，探索机械飞升之路。' },
-  洪荒末世: { type: '末法修行', focus: '苦修 · 传承', summary: '灵脉枯竭、仙门凋零，在末法时代守住最后的道统。' },
-  星海修仙: { type: '星际修仙', focus: '星海 · 飞舟', summary: '修真文明驶入星海，跨越星球寻找传说中的道源。' },
-  大靖江湖: { type: '武侠世界', focus: '江湖 · 镖门', summary: '朝廷与江湖并行，凭内力、兵刃与信义挣一个名号。' },
-  烟雨江南: { type: '武侠世界', focus: '市井 · 旧案', summary: '水路画舫之下藏着师承、暗器与人情，雨落时宜赶路。' },
+  乾元界: { type: '正统修仙', focus: '天人合一 · 功德天劫', summary: '灵气充沛、道法昌盛，功德减天劫、作恶遭雷劫，凡人安居乐业。' },
+  隐世都市: { type: '现代隐世', focus: '暗市 · 结界', summary: '白天社畜、夜晚暗夜修行，门派化身财阀，霓虹灯下的隐世江湖。' },
+  灵能异界: { type: '现代异能', focus: '重叠区 · 机械修士', summary: '异界屏障破碎，科技与法术碰撞，灵能战甲与机械修士登上战场。' },
+  废土修仙: { type: '末世修真', focus: '辐射 · 废土法宝', summary: '大灾变后的废土，核堆当灵地、废钢炼法宝，末世弱肉强食。' },
+  乱神废墟: { type: '末世修行', focus: '煞气 · 净土灵脉', summary: '仙神大战后的破碎末世，灵气狂暴杂煞，修行异常艰难。' },
+  御魂天海: { type: '御魂修行', focus: '魂宠御兽 · 浮空岛', summary: '无尽灵海与浮空岛，以魂宠御兽魂器为核，一生征途与探索。' },
+  幽冥塞外: { type: '武侠世界', focus: '大漠 · 刀客', summary: '关外狂沙与灰色地带，快刀烈酒、外家硬功，只有弱肉强食的荒原法则。' },
+  隐市暗流: { type: '武侠世界', focus: '京城 · 刺客', summary: '白日喧嚣、夜里暗流，轻功易容机关术极致，九幽与暗卫暗中博弈。' },
+  绝境剑域: { type: '武侠世界', focus: '剑道 · 门派', summary: '以剑入道、求人剑合一，为剑谱与好剑厮杀，断崖竹林间生死一瞬。' },
 };
 
 /** 旧存档里可能还留着被移除的诡异 / 魔法世界，这里统一挡掉 */

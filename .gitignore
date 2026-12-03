@@ -74,3 +74,15 @@ api-seed.json
 .tmp-*/
 .workbuddy/
 .workbuddy
+
+# 本机一次性的探针/截图/采集脚本（回归测试脚本仍在版本库内）
+scripts/probe-create-dom.mjs
+scripts/probe-home-layout.mjs
+scripts/probe-last-request.mjs
+scripts/probe-preset-roles.mjs
+scripts/probe-preset-roles2.mjs
+scripts/shot-home.mjs
+scripts/shot-world-list.mjs
+scripts/dump-world-names.mjs
+scripts/walk-creation.mjs
+scripts/repro-opening-500.mjs

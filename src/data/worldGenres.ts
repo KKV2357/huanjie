@@ -47,6 +47,13 @@ export const WORLD_GENRES: WorldGenreDef[] = [
 
 export const WORLD_GENRE_KEYS: WorldGenre[] = ['现代', '古代', '修仙'];
 
+/** 创角列表的默认分组顺序：修仙在前，现代、武侠在后 */
+export const WORLD_GENRE_RANK: Record<WorldGenre, number> = {
+  修仙: 0,
+  现代: 1,
+  古代: 2,
+};
+
 /** 自定义世界表单里的选项；首项为空值占位，强制用户显式三选一 */
 export const WORLD_GENRE_OPTIONS: readonly { value: string; label: string }[] = [
   { value: '', label: '请选择世界观（必选）' },

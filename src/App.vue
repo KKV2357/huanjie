@@ -197,14 +197,19 @@ import { useGameStateStore } from './stores/gameStateStore';
 import { toast } from './utils/toast';
 import { getTavernHelper } from './utils/tavern'; // 添加导入
 import { getFullscreenElement } from './utils/fullscreen';
+import { isDisguiseLoginEnabled } from './utils/disguisePref';
 import type { CharacterBaseInfo } from '@/types/game';
 import type { CharacterCreationPayload, Talent } from '@/types';
 import type { CustomCompanion } from '@/data/creationExtras';
 import { CUSTOM_COMPANION_COST } from '@/data/creationExtras';
 
 // --- 响应式状态定义 ---
-/** 伪装登录是否已通过（每次启动都要重新通过，不做记忆） */
-const appUnlocked = ref(false);
+/**
+ * 是否已经通过开局伪装页。
+ * 伪装页本身是可选项（设置 → 高级 → 开局伪装界面），默认关闭；
+ * 关闭时直接解锁，等于没有这道门。
+ */
+const appUnlocked = ref(!isDisguiseLoginEnabled());
 const isFullscreenMode = ref(localStorage.getItem('fullscreen') === 'true');
 const showAuthorModal = ref(false);
 const helpFeatures = [
