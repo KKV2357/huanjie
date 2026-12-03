@@ -33,19 +33,10 @@
     </div>
 
     <div class="npc-layout">
-      <ListDetail :open="!!selected && detailOpen" :detail-width="560" detail-label="人物详情" @close="detailOpen = false">
+      <ListDetail :open="detailOpen && (playerDetailOpen || !!selected)" :detail-width="560" detail-label="人物详情" @close="detailOpen = false">
         <template #list>
-          <EmptyState
-            v-if="!list.length"
-            glyph="寻"
-            :title="allNpcs.length ? '没有符合条件的人物' : '尚未结识他人'"
-            :desc="allNpcs.length ? '' : '在游戏中与更多人物互动，结下的缘分会记在这里'"
-            compact
-          >
-            <button v-if="allNpcs.length" type="button" class="cc-btn small" @click="clearFilters">清除筛选</button>
-          </EmptyState>
-          <div v-else class="npc-groups">
-            <!-- 主角 -->
+          <div class="npc-groups">
+            <!-- 主角：点开是「自己的档案」，别人能看的概况自己也能看 -->
             <section v-if="playerRow" class="npc-group">
               <header class="npc-group-head" @click="toggleGroup('player')">
                 <b>主角</b><em>1</em>
@@ -53,15 +44,18 @@
               </header>
               <ul v-show="!collapsed.has('player')" class="gm-list npc-list">
                 <li>
-                  <div class="gm-row npc-row player-row">
-                    <span class="gm-disc">
-                      <img v-if="portraitOf(PLAYER_KEY)" class="disc-img" :src="portraitOf(PLAYER_KEY)" :alt="`${playerRow.name} 的肖像`" />
-                      <template v-else>{{ playerRow.name.charAt(0) }}</template>
-                    </span>
-                    <span class="gm-row-main">
-                      <span class="gm-row-title">{{ playerRow.name }} <SealBadge tone="seal">玩家</SealBadge></span>
-                      <span class="gm-row-sub">{{ playerRow.realm }} · {{ playerRole }}</span>
-                    </span>
+                  <div class="gm-row npc-row player-row" :class="{ active: playerDetailOpen }">
+                    <button type="button" class="npc-row-main" @click="openPlayerDetail">
+                      <span class="gm-disc">
+                        <img v-if="portraitOf(PLAYER_KEY)" class="disc-img" :src="portraitOf(PLAYER_KEY)" :alt="`${playerRow.name} 的肖像`" />
+                        <template v-else>{{ playerRow.name.charAt(0) }}</template>
+                      </span>
+                      <span class="gm-row-main">
+                        <span class="gm-row-title">{{ playerRow.name }} <SealBadge tone="seal">玩家</SealBadge></span>
+                        <span class="gm-row-sub">{{ playerRow.realm }} · {{ playerRole }}</span>
+                        <span v-if="playerLookBrief" class="gm-row-sub player-look-brief">{{ playerLookBrief }}</span>
+                      </span>
+                    </button>
                     <button type="button" class="portrait-btn" title="生成 / 更换肖像" aria-label="生成 / 更换肖像" @click="openPlayerPortrait">
                       <ImagePlus :size="16" />
                     </button>
@@ -70,8 +64,19 @@
               </ul>
             </section>
 
+            <EmptyState
+              v-if="!list.length"
+              glyph="寻"
+              :title="allNpcs.length ? '没有符合条件的人物' : '尚未结识他人'"
+              :desc="allNpcs.length ? '' : '在游戏中与更多人物互动，结下的缘分会记在这里'"
+              compact
+            >
+              <button v-if="allNpcs.length" type="button" class="cc-btn small" @click="clearFilters">清除筛选</button>
+            </EmptyState>
+
             <!-- 在场 / 离场 / 已故 -->
-            <section v-for="g in grouped" :key="g.key" class="npc-group">
+            <template v-else>
+              <section v-for="g in grouped" :key="g.key" class="npc-group">
               <header class="npc-group-head" @click="toggleGroup(g.key)">
                 <b>{{ g.label }}</b><em>{{ g.items.length }}</em>
                 <ChevronDown :size="15" class="fold" :class="{ folded: collapsed.has(g.key) }" />
@@ -121,11 +126,62 @@
                 </li>
               </ul>
             </section>
+            </template>
           </div>
         </template>
 
       <template #detail>
-        <div v-if="selected" class="npc-detail">
+        <div v-if="playerDetailOpen" class="npc-detail player-detail">
+          <header class="nd-head">
+            <span class="gm-disc lg">
+              <img v-if="portraitOf(PLAYER_KEY)" class="disc-img" :src="portraitOf(PLAYER_KEY)" :alt="`${playerRow?.name || '主角'} 的肖像`" />
+              <template v-else>{{ (playerRow?.name || '我').charAt(0) }}</template>
+            </span>
+            <div class="nd-id">
+              <h2 class="gm-detail-name npc-detail-name">
+                {{ playerRow?.name || '主角' }} <SealBadge tone="seal">玩家</SealBadge>
+              </h2>
+              <p class="nd-sub">{{ playerRow?.realm }} · {{ playerRole }}</p>
+            </div>
+          </header>
+
+          <div class="nd-body">
+            <dl class="gm-kv nd-kv">
+              <dt>性别</dt><dd>{{ playerProfile.gender }}</dd>
+              <dt>种族</dt><dd>{{ playerProfile.race }}</dd>
+              <dt>年龄</dt><dd>{{ playerProfile.age }}</dd>
+              <dt>生辰</dt><dd>{{ playerProfile.birthday }}</dd>
+              <dt>出身</dt><dd>{{ playerRole }}</dd>
+              <dt>灵根</dt><dd>{{ playerProfile.root }}</dd>
+              <dt>所在</dt><dd>{{ playerProfile.place }}</dd>
+            </dl>
+
+            <section class="gm-section nd-look">
+              <header class="nd-look-head">
+                <h4 class="gm-label">外貌</h4>
+                <button type="button" class="cc-btn small nd-look-edit" @click="editPlayerAppearance">
+                  <Pencil :size="14" />
+                  <span>修改</span>
+                </button>
+              </header>
+              <p v-if="playerLook" class="gm-prose nd-look-text">{{ playerLook }}</p>
+              <p v-else class="gm-muted nd-look-empty">
+                还没有写下外貌描写。写几句存进档案，之后正文与肖像都会照着这段来。
+              </p>
+            </section>
+          </div>
+
+          <footer class="gm-detail-foot nd-foot">
+            <button type="button" class="cc-btn small" title="修改外貌描写" @click="editPlayerAppearance">
+              <Pencil :size="14" /><span>修改外貌</span>
+            </button>
+            <button type="button" class="cc-btn small" title="生成 / 更换肖像" @click="openPlayerPortrait">
+              <ImagePlus :size="14" /><span>肖像</span>
+            </button>
+          </footer>
+        </div>
+
+        <div v-else-if="selected" class="npc-detail">
           <header class="nd-head">
             <span class="gm-disc lg">
               <img v-if="portraitOf(selected.名字)" class="disc-img" :src="portraitOf(selected.名字)" :alt="`${npcDisplayName(selected, selected.名字)} 的肖像`" />
@@ -437,6 +493,7 @@ import {
 } from 'lucide-vue-next';
 import type { NpcProfile } from '@/types/game';
 import { useGameStateStore } from '@/stores/gameStateStore';
+import { useCharacterStore } from '@/stores/characterStore';
 import { formatRealmWithStage } from '@/utils/realmUtils';
 
 import { isTavernEnv, isAdultContentAllowed } from '@/utils/tavern';
@@ -541,6 +598,66 @@ const playerRow = computed(() => {
 // 出生可能是 {名称,描述} 结构，直接 String() 会显示成 [object Object]
 const playerRole = computed(() => knownOr(nameOf((gs.character as any)?.出生), '修士'));
 
+// ─── 主角档案：别人能看的概况自己也该能看 ───
+/** 主角外貌（角色.身份.外貌）：以前只有变量面板里能读到，现在名录里直接展示并可改 */
+const playerLook = computed(() => String((gs.character as any)?.外貌 || '').trim());
+/** 列表行里的外貌摘要：太长的一行放不下，只取头 24 个字 */
+const playerLookBrief = computed(() => {
+  const look = playerLook.value.replace(/\s+/g, ' ');
+  if (!look) return '';
+  return look.length > 24 ? `${look.slice(0, 24)}…` : look;
+});
+
+const playerProfile = computed(() => {
+  const c: any = gs.character;
+  if (!c) return { gender: '未注明', race: '人族', age: '不详', birthday: '不详', root: '未知', place: '行踪未定' };
+  const birth = c.出生日期;
+  const age = birth ? ageFrom(birth, gs.gameTime) : 0;
+  const root = c.灵根 ? formatSpiritRoot(c.灵根) : null;
+  const place = gs.location as any;
+  return {
+    gender: c.性别 ? String(c.性别) : '未注明',
+    race: c.种族 ? String(c.种族) : '人族',
+    age: age > 0 ? `${age} 岁` : '不详',
+    birthday: birth ? `${birth.年} 年 ${birth.月} 月 ${birth.日} 日` : '不详',
+    root: root ? `${root.name}${root.grade ? ` · ${root.grade}` : ''}` : '未知',
+    place: String(place?.描述 || place?.地点 || '行踪未定'),
+  };
+});
+
+const playerDetailOpen = ref(false);
+const openPlayerDetail = () => {
+  selectedName.value = '';
+  playerDetailOpen.value = true;
+  detailOpen.value = true;
+};
+
+/** 改主角外貌：写回 角色.身份.外貌 并立刻存档，下一回合的正文与生图都会用新的一段 */
+const editPlayerAppearance = async () => {
+  const c: any = gs.character;
+  if (!c) return;
+  const v = await askText({
+    title: '外貌描写',
+    message: '这段会存进角色档案：之后的正文描写、肖像与私密生图都照着它来。',
+    label: '外貌',
+    defaultValue: playerLook.value,
+    placeholder: '例：身量清瘦，眉骨略高，左眉尾一道旧疤，常穿洗得发白的青衫。',
+    multiline: true,
+    confirmText: '保存',
+  });
+  if (v === null) return;
+  const text = v.trim();
+  if (text === playerLook.value) return;
+  if (text) c.外貌 = text;
+  else delete c.外貌;
+  try {
+    await useCharacterStore().saveCurrentGame();
+    toast.success(text ? '外貌已保存' : '外貌已清空');
+  } catch (e) {
+    toast.error(`保存失败：${e instanceof Error ? e.message : String(e)}`);
+  }
+};
+
 /** 在场状态：未填视为"在场"（兼容旧存档） */
 const presenceOf = (n: NpcProfile): '在场' | '离场' | '已故' => {
   const v = String((n as any).在场状态 || '').trim();
@@ -580,6 +697,7 @@ const detailOpen = ref(false);
 const selected = computed(() => allNpcs.value.find((n) => n.名字 === selectedName.value) || null);
 
 const select = (name: string) => {
+  playerDetailOpen.value = false;
   selectedName.value = name;
   detailOpen.value = true;
 };
@@ -1234,6 +1352,44 @@ const removeNpc = async () => {
   margin-bottom: 1.1rem;
 }
 
+/* ── 主角档案：外貌一段独占一块，长文可读、随时能改 ── */
+.player-look-brief {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+.nd-look-head {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-bottom: 0.55rem;
+}
+
+.nd-look-head .gm-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.nd-look-edit {
+  flex-shrink: 0;
+}
+
+.nd-look-text {
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--gm-line, var(--cc-border));
+  border-radius: 8px;
+  background: var(--cc-surface-2);
+}
+
+.nd-look-empty {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px dashed var(--gm-line, var(--cc-border));
+  border-radius: 8px;
+}
 /* 灵根「未知」：混沌未定，用虚线与弱色表示「还没个说法」，与「无灵根」区分开 */
 .root-unknown {
   color: var(--cc-text-3);
