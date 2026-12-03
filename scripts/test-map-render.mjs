@@ -143,5 +143,18 @@ console.log('\n[六] 道路不能跟着地点图标反向缩放');
   ok('applyPlaceScale 对无 labelSprite 的对象提前返回', /const label = \(container as any\)\.labelSprite[\s\S]{0,120}if \(!label\) return;[\s\S]{0,160}container\.scale\.set/.test(mgr));
 }
 
+console.log('\n[七] 出生点只由点击移动，划出地图不能改点');
+
+{
+  const preview = read('src/components/map/WorldMapPreview.vue');
+  // 2026-12-03：pointerleave / pointercancel 原来直接挂 onPointerUp，
+  // 鼠标划出地图（去右侧改选项）时拿「离开那一刻的坐标」跑一次命中检测，
+  // 出生点就被改到边缘 —— 看起来像「点位跟着鼠标跑」。
+  ok('离开/取消走专门的收尾函数', /@pointerleave="onPointerAbort"/.test(preview) && /@pointercancel="onPointerAbort"/.test(preview));
+  ok('离开/取消不再触发点选', !/@pointerleave="onPointerUp"/.test(preview) && !/@pointercancel="onPointerUp"/.test(preview));
+  ok('收尾函数不碰 hitTest', /function onPointerAbort\(\)[\s\S]{0,300}?\n\}/.test(preview) && !/function onPointerAbort\(\)[\s\S]{0,200}hitTest/.test(preview));
+  ok('只有在图上按下过才算点选', /let downOnStage = false/.test(preview) && /if \(!downOnStage\) return/.test(preview));
+}
+
 console.log(`\n地图渲染回归：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

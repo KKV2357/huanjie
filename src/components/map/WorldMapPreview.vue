@@ -24,8 +24,8 @@
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
-      @pointercancel="onPointerUp"
-      @pointerleave="onPointerUp"
+      @pointercancel="onPointerAbort"
+      @pointerleave="onPointerAbort"
     >
       <div class="wmp-zoom-layer" :style="layerStyle">
         <svg class="wmp-svg" :viewBox="svgViewBox" preserveAspectRatio="none" role="img" :aria-label="ariaLabel">
@@ -431,9 +431,18 @@ function onWheel(e: WheelEvent) {
 let dragStart = { x: 0, y: 0, vx: 0, vy: 0 };
 /** 拖动过就不算点选，避免平移松手时误选一个地点 */
 let movedSinceDown = false;
+/**
+ * 这一次按下是否发生在图上。
+ *
+ * 只有「在图上按下 → 在图上松开」才算一次点选。
+ * 没有这个标记时，指针从外面划进来再松开（或 capture 丢失后的补偿事件）
+ * 也会走命中检测，出生点会莫名其妙跳到鼠标停下的地方。
+ */
+let downOnStage = false;
 
 function onPointerDown(e: PointerEvent) {
   if (e.button !== 0) return;
+  downOnStage = true;
   movedSinceDown = false;
   // 未放大时没有可平移的空间，别抢指针，否则地点点击要绕一圈才生效
   if (scale.value <= MIN_SCALE) return;
@@ -503,6 +512,9 @@ function hitTest(pt: { x: number; y: number }): { kind: 'location'; poi: Preview
 }
 
 function onPointerUp(e: PointerEvent) {
+  // 只有在图上按下过才算点选：鼠标从外面划进来、松手在图上不该选点
+  if (!downOnStage) return;
+  downOnStage = false;
   const wasDragging = dragging.value;
   dragging.value = false;
   if (wasDragging && movedSinceDown) {
@@ -510,6 +522,7 @@ function onPointerUp(e: PointerEvent) {
     return;
   }
   movedSinceDown = false;
+  if (e.button !== 0) return;
   if (!props.pickable) return;
   const pt = toCanvas(e.clientX, e.clientY);
   if (!pt) return;
@@ -520,6 +533,19 @@ function onPointerUp(e: PointerEvent) {
   }
   if (hit.kind === 'location') emit('pick-location', hit.poi);
   else emit('pick-region', hit.name, pt);
+}
+
+/**
+ * 指针被系统收走（离开画布 / 触摸被取消）时只做「收尾」，绝不判定点选。
+ *
+ * 以前这里和 pointerup 是同一个函数：鼠标一旦划出地图（比如去右侧改选项），
+ * 就会拿「离开那一刻的坐标」跑一次命中检测，把出生点改到边缘去——
+ * 表现就是「点完地图，点位还跟着鼠标跑」。出生点只该由一次真正的点击移动。
+ */
+function onPointerAbort() {
+  downOnStage = false;
+  movedSinceDown = false;
+  dragging.value = false;
 }
 
 let ro: ResizeObserver | null = null;
