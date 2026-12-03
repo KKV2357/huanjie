@@ -208,10 +208,23 @@ const nameOf = (v: unknown): string => {
   return String(o.名称 ?? o.name ?? '');
 };
 
+/**
+ * 天资等级已经从创角流程里拿掉了，老存档和兜底值会写「凡人」「凡品」。
+ * 它跟修为境界不是一个东西，摆在灵根后面会被读成「我是凡人」——化神修士顶着「凡人」。
+ * 所以这类占位值一律不显示；只有老存档里真实选过、有意义的天资（如「天骄」）才照旧露出来。
+ */
+const TALENT_PLACEHOLDERS = new Set(['凡人', '凡品', '无', '未知']);
+
+const talentLabel = computed(() => {
+  const info = characterInfo.value as any;
+  const text = nameOf(info?.天资);
+  return TALENT_PLACEHOLDERS.has(text) ? '' : text;
+});
+
 const identityLine = computed(() => {
   const info = characterInfo.value as any;
   if (!info) return '';
-  return [nameOf(info.灵根), nameOf(info.天资)].filter(Boolean).join(' · ');
+  return [nameOf(info.灵根), talentLabel.value].filter(Boolean).join(' · ');
 });
 
 const isBuff = (effect: StatusEffect) => String(effect.类型 || '').toLowerCase() === 'buff';
