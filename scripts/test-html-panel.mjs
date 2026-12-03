@@ -69,6 +69,13 @@ check('有整页面板 → true', H.containsHtmlSurfacePanel('```html\n' + panel
 check('纯正文 → false', H.containsHtmlSurfacePanel('他抬头看了看天色。'), false);
 check('短 HTML 片段 → false', H.containsHtmlSurfacePanel(codeSnippet), false);
 
+console.log('\n[五] 收尾与机器标记');
+// 实测的原样：面板收口了，但后面又开了一个围栏、面板没写完整，最后忘收 ```
+const warped = '```html\n' + panel('创作规划') + '\n```\n> **🕰 起：乾元历90000年4月12日 10:15:00** <!--wave-clock:1|1|中洲东境|常态|常规-->\n```html\n' + panel('正文面板').replace(/<\/html>\s*$/, '') + '\n```html';
+check('悬空围栏不留在正文', H.stripHtmlSurfacePanels(warped), '> **🕰 起：乾元历90000年4月12日 10:15:00**');
+check('HTML 注释被摘掉', H.stripHtmlSurfacePanels('他抬头。<!--wave-clock:1|1|中洲东境-->'), '他抬头。');
+check('空围栏对不留在正文', H.stripHtmlSurfacePanels('他抬头。\n\n```html\n```'), '他抬头。');
+
 console.log(`\nhtml-panel: ${pass} 通过 / ${fails.length} 失败`);
 if (fails.length) {
   console.log('失败项：' + fails.join('、'));
