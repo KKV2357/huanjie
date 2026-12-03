@@ -212,7 +212,9 @@ const enterCharacterSelection = () => {
   flex-direction: column;
   gap: 1.05rem;
   width: 100%;
-  max-width: none;
+  /* 卡片模式里 pane 只有 246px，这条上限不生效；简洁模式 pane 铺满整窗时，
+     靠它把内容收回成一条居中窄列，别让入口随窗口拉成一整行 */
+  max-width: 380px;
   margin: auto;
   padding: 1.25rem 0.6rem 1.15rem;
   box-sizing: border-box;
