@@ -119,7 +119,11 @@
 
     <div class="ce-summary">
       <div class="ce-summary-head">
-        <span>{{ $t('已选词条 · 点击标签可移除') }}</span>
+        <span>
+          {{ $t('已选词条') }}
+          <b class="trait-picked-count">{{ store.selectedExtraTraits.length }}/{{ TRAIT_COUNT_MAX }}</b>
+          <em>{{ $t('· 点击标签可移除') }}</em>
+        </span>
         <strong>{{ traitCostLabel }}</strong>
       </div>
       <div v-if="store.selectedExtraTraits.length > 0" class="ce-summary-list">
@@ -308,4 +312,25 @@ function handleRandomDraw() {
 }
 
 /* 已选字条的两行排版见 styles/creation-extras.css（.trait-step .ce-pill 一组） */
+
+/* 标题行里的「2/3」：比说明字更靠前，一眼看到还差几条 */
+.trait-picked-count {
+  margin: 0 0.25rem 0 0.3rem;
+  color: var(--cc-gold);
+  font-size: 0.95rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ce-summary-head em {
+  font-style: normal;
+  color: var(--cc-text-3);
+  font-size: 0.75rem;
+}
+
+/* 网格里已选中的卡片：金边再压一道内描边，扫一眼就能分清哪些已经拿在手上 */
+.trait-step :deep(.ce-card.selected) {
+  border-color: rgba(var(--cc-gold-rgb), 0.9);
+  box-shadow: var(--cc-glow), inset 0 0 0 1px rgba(var(--cc-gold-rgb), 0.5);
+}
 </style>
