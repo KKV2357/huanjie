@@ -172,6 +172,7 @@
 import { computed, ref } from 'vue'
 import { CheckCircle2, XCircle, Info, HelpCircle, Clover, Sparkles, Target, Swords, Heart, X } from 'lucide-vue-next'
 import { extractStreamingNarrative, stripDisplayWrappers } from '@/utils/textSanitizer'
+import { containsHtmlSurfacePanel, stripHtmlSurfacePanels } from '@/utils/htmlPanelStrip'
 import { computeJudgementResult } from '@/utils/judgement'
 import { normalizeDialogueQuotes } from '@/utils/dialogueQuotes'
 import { getDialogueQuoteStyle } from '@/utils/dialogueQuotePref'
@@ -516,10 +517,18 @@ const parsedText = computed(() => {
   // 渲染层兜底：旧存档可能已经把 <content> 之类的包裹标签存进去了，
   // 这里再剥一次，保证正文开头/结尾不露出标签（只剥外壳，不套自定义替换规则）。
   const rawText = stripDisplayWrappers(props.text || '')
-  const unwrapped = JSON_WRAPPED.test(rawText) ? extractStreamingNarrative(rawText) : rawText
+  const unwrappedRaw = JSON_WRAPPED.test(rawText) ? extractStreamingNarrative(rawText) : rawText
+  // 模型把 HTML 面板塞进 {"text": "```html…"} 时，上面那一步只能剥到 JSON 外壳，
+  // 面板本体要在这里再摘一次（正文只显示文字，源码留着只会糊屏）。
+  const unwrapped = stripHtmlSurfacePanels(unwrappedRaw)
   const text = props.streaming ? stripStreamingJudgement(unwrapped) : unwrapped
 
   if (!text.trim()) {
+    // 整楼就是一页剧本 HTML 面板（酒馆楼层前端那类）：源码已经被剥掉，
+    // 直接空白会让玩家以为是加载失败，留一句话说明这里原本是什么。
+    if (containsHtmlSurfacePanel(props.text || '')) {
+      return [{ type: 'normal', content: '〔本楼是一段剧本 HTML 面板，本作正文只显示文字，面板内容已省略〕' }]
+    }
     return [{ type: 'normal', content: text }]
   }
 

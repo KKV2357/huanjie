@@ -3,6 +3,7 @@ import { applyToAiOutput, getRegexScopeVersion } from '@/services/tavern/regexEn
 import { getRuntimePresetRegex } from '@/services/prompts/stPresetLibrary';
 import { normalizeDialogueQuotes } from './dialogueQuotes';
 import { getDialogueQuoteStyle } from './dialogueQuotePref';
+import { stripHtmlSurfacePanels } from './htmlPanelStrip';
 
 const MAX_LINE_LENGTH = 500;
 const MAX_REPLACE_RULES = 50;
@@ -96,7 +97,7 @@ export function stripDisplayWrappers(text: string): string {
 
   // Built-in: remove thinking/analysis blocks and leftover tags.
   // 支持多种变体：<thinking>, <Thinking>, <antThinking>, <ant-thinking> 等
-  return text
+  return stripHtmlSurfacePanels(text)
     .replace(/<(?:ant[-_]?)?thinking>[\s\S]*?<\/(?:ant[-_]?)?thinking>/gi, '')
     .replace(/<\/?(?:ant[-_]?)?thinking>/gi, '')
     .replace(/<analysis>[\s\S]*?<\/analysis>/gi, '')

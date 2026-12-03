@@ -54,6 +54,7 @@
     "test:spirit": "node scripts/test-spirit-settlement.mjs",
     "test:worldruntime": "node scripts/test-world-runtime.mjs",
     "test:htmlsafe": "node scripts/test-html-safe.mjs",
+    "test:htmlpanel": "node scripts/test-html-panel.mjs",
     "test:disguisepref": "node scripts/test-disguise-pref.mjs",
     "test:uimodes": "node scripts/test-ui-modes.mjs",
     "test:defaultworlds": "node scripts/test-default-worlds.mjs",

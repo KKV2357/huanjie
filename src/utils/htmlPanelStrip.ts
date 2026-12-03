@@ -1,0 +1,60 @@
+/**
+ * 整页 HTML 面板的剥离（酒馆「楼层前端」那类东西）。
+ *
+ * 为什么会漏到正文：酒馆剧本常要求模型在每楼末尾吐一整页 HTML（自带 <style>、<script>、
+ * 甚至用 `getChatMessages` 读本楼原文），由酒馆助手的渲染器把它变成一个可折叠面板。
+ * 本作正文是纯文本，导入剧本时这类「界面型正则」已经被跳过（见 services/tavern/regexEngine
+ * 的 isUiPanelRegex），可模型仍然照剧本要求把它写出来 —— 于是整页源码原样糊在正文里。
+ *
+ * 这里只认「整页文档」这一种，不做通用 HTML 过滤：
+ *   · 带 ``` 围栏、且围栏里是 <!doctype>/<html> 完整文档；
+ *   · 没有围栏、直接从 <!doctype html> 写到 </html> 的整页文档。
+ * 长度门槛 400 字符，避免把正文里顺口提到的 `<html>` 当面板切掉。
+ */
+
+/** 围栏块：```html ... ```（语言标记可省） */
+const FENCE_BLOCK = /```[ \t]*[A-Za-z]*[ \t]*\r?\n([\s\S]*?)```/g;
+/** 没有围栏的整页文档 */
+const BARE_DOC = /<!\s*doctype[^>]*>[\s\S]*?<\/html\s*>/gi;
+/** 没有 doctype、但也从 <html> 到 </html> 的整页文档 */
+const BARE_ROOT = /<html(?:\s[^>]*)?>[\s\S]*?<\/html\s*>/gi;
+
+/** 这段内容是不是一整页 HTML（而不是正文里出现的某个标签） */
+function isFullPageHtml(inner: string): boolean {
+  if (inner.length < 400) return false;
+  return /<!\s*doctype|<html[\s>]/i.test(inner);
+}
+
+/** 有没有整页 HTML 面板（只判断，不改写） */
+export function containsHtmlSurfacePanel(text: string): boolean {
+  if (!text || text.length < 400) return false;
+  const src = String(text);
+  for (const m of src.matchAll(FENCE_BLOCK)) {
+    if (isFullPageHtml(m[1] || '')) return true;
+  }
+  return BARE_DOC.test(src) || BARE_ROOT.test(src);
+}
+
+/**
+ * 把整页 HTML 面板从正文里摘掉。
+ * 摘完剩下的空白会被压一压，不留一屏空行。
+ */
+export function stripHtmlSurfacePanels(text: string): string {
+  if (!text || text.length < 400) return text || '';
+
+  let out = String(text);
+
+  // 1) 围栏块整块丢（连 ``` 一起），只丢「整页文档」那种
+  out = out.replace(FENCE_BLOCK, (whole, inner: string) => (isFullPageHtml(inner || '') ? '' : whole));
+
+  // 2) 裸文档
+  out = out.replace(BARE_DOC, '');
+  out = out.replace(BARE_ROOT, '');
+
+  if (out === text) return text;
+
+  return out
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
