@@ -214,6 +214,20 @@ export const useCharacterCreationStore = defineStore('characterCreation', () => 
     selectedBirthPlace.value = place ? { ...place } : null;
   }
 
+  /**
+   * 玩家最后一次**亲手选定**的境界（形如「金丹后期」）。
+   *
+   * 为什么要单独存一份：灵根被调空、年龄填到 6 岁以下时，界面会硬性把境界压回凡人
+   * （这两条是设定上的硬约束，不能带非法组合进游戏）。但压力解除后如果就此停在凡人，
+   * 玩家「先选境界、再补灵根」的那次选择就被悄悄吞掉了 —— 开局直接变凡人。
+   * 所以压力来源不在这里判断，这里只记住玩家的意愿，由界面在解锁时还原。
+   */
+  const lastRealmChoice = ref('');
+  function rememberRealmChoice(label: string) {
+    const text = String(label || '').trim();
+    lastRealmChoice.value = text && text !== '凡人' ? text : '';
+  }
+
   function selectWorldMap(id: string) {
     const next = id || '';
     // 换图等于换了山河底本，旧的出生点在这张图上不存在，必须清掉
@@ -899,6 +913,8 @@ export const useCharacterCreationStore = defineStore('characterCreation', () => 
     // 重置不彻底会残留扣点：五行点数与境界一并回退
     characterPayload.value.五行点数 = null;
     characterPayload.value.realm = DEFAULT_REALM_LABEL;
+    // 玩家是主动清空的，不再押着旧境界等还原
+    lastRealmChoice.value = '';
   }
   function selectOrigin(originId: number | null) { characterPayload.value.origin_id = originId; }
   function selectSpiritRoot(rootId: number | null) { characterPayload.value.spirit_root_id = rootId; }
@@ -923,6 +939,9 @@ export const useCharacterCreationStore = defineStore('characterCreation', () => 
     const pts = characterPayload.value.五行点数;
     if (!pts || practiceElements(pts).length === 0) {
       if (characterPayload.value.realm !== DEFAULT_REALM_LABEL) {
+        // 先记下玩家原本选的境界，再压回凡人：加点过程中常有一瞬间五项全 <10，
+        // 不记的话「先选境界、再补灵根」的选择会在这一步被悄悄吞掉，开局变凡人。
+        rememberRealmChoice(characterPayload.value.realm);
         characterPayload.value.realm = DEFAULT_REALM_LABEL;
       }
     }
@@ -1121,6 +1140,8 @@ export const useCharacterCreationStore = defineStore('characterCreation', () => 
       spirit_root_id: root ? root.id : null,
       selected_talent_ids: talentIds,
     };
+    // 方案里带着境界：同步记成「玩家意愿」，回退凡人后还能还原
+    rememberRealmChoice(characterPayload.value.realm);
 
     // 自建身份要先重建，identity_id 才解析得出来
     loadCustomIdentities(d.extras?.custom_identities);
@@ -1190,6 +1211,7 @@ export const useCharacterCreationStore = defineStore('characterCreation', () => 
     resetExtras();
     selectedWorldMapId.value = '';
     selectedBirthPlace.value = null;
+    lastRealmChoice.value = '';
     currentStep.value = 1;
   }
   function nextStep() { if (currentStep.value < TOTAL_STEPS) currentStep.value++; }
@@ -1242,6 +1264,7 @@ export const useCharacterCreationStore = defineStore('characterCreation', () => 
     // 开局世界地图（第 2 步「勘定山河」）
     selectedWorldMapId, selectedWorldMap, selectWorldMap,
     selectedBirthPlace, setBirthPlace,
+    lastRealmChoice, rememberRealmChoice,
     // 创角扩展选择
     selectedIdentity, selectedExtraTraits, isCustomCompanionSelected, isCustomCompanionReady,
     identityPointAdjustment, extrasCost, traitCost, companionCost, selectedTraitTalents,

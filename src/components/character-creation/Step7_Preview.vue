@@ -388,7 +388,7 @@ import { Minus, Plus, Save } from 'lucide-vue-next'
 import { useCharacterCreationStore } from '../../stores/characterCreationStore'
 import WorldGenreTag from './WorldGenreTag.vue'
 import { formatTraitCost } from '../../data/creationExtras'
-import { parseRootElements } from '@/data/spiritRoots'
+import { parseRootElements, practiceElements } from '@/data/spiritRoots'
 import { canSenseQiAt, MIN_QI_SENSE_AGE } from '@/constants/cultivationRequirement'
 import { MORTAL_LIFESPAN_MAX, lifespanBonusOf } from '@/constants/lifespan'
 import { toast } from '@/utils/toast'
@@ -656,8 +656,24 @@ const validateAge = () => {
   // [R55] 六岁前不能引气入体：在这一页改年龄时立刻把境界拉回凡人，
   // 免得玩家在最后一页填个 5 岁、却带着「金丹」进游戏
   if (!canSenseQiAt(store.characterPayload.current_age) && store.characterPayload.realm !== '凡人') {
+    store.rememberRealmChoice(store.characterPayload.realm)
     store.characterPayload.realm = '凡人'
     toast.info(`六岁前无法引气入体，境界已回退为凡人（最小入道年龄 ${MIN_QI_SENSE_AGE} 岁）`)
+    return
+  }
+  // 年龄改回六岁以上、灵根也够用时，把「测灵问境」里被年龄压掉的境界还原：
+  // 玩家先选了金丹、再来这一步把年龄从 5 岁改回 16 岁，不该白白变成凡人。
+  if (
+    canSenseQiAt(store.characterPayload.current_age) &&
+    store.characterPayload.realm === '凡人' &&
+    store.lastRealmChoice
+  ) {
+    const rootPoints = store.characterPayload.五行点数
+    const hasRoot = rootPoints ? practiceElements(rootPoints).length > 0 : false
+    if (hasRoot) {
+      store.characterPayload.realm = store.lastRealmChoice
+      toast.info(`已按先前所选恢复境界「${store.lastRealmChoice}」`)
+    }
   }
 }
 

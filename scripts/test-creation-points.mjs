@@ -128,6 +128,28 @@ ok('词条文案不再出现「返还 N 点」', !/返还 \$\{-cost\} 点/.test(
 const remaining = 200 - 85 - 5 - 100 - 2 - 2 - 10;
 ok('结算示例：200-85-5-100-2-(+2)-(+10) = -4', remaining === -4, `实际 ${remaining}`);
 
+// ---------------------------------------------------------------- 第四部分
+console.log('\n[四] 境界不能被灵根调整吞掉（先选境界、再补灵根）');
+
+const step4Src = fs.readFileSync(
+  path.join(ROOT, 'src/components/character-creation/Step4_SpiritRootSelection.vue'),
+  'utf8',
+);
+const step7Src = fs.readFileSync(
+  path.join(ROOT, 'src/components/character-creation/Step7_Preview.vue'),
+  'utf8',
+);
+
+// 压回凡人之前必须先把玩家选的境界记下来，否则解锁后无从还原
+ok(
+  'store.setElementPoints 压回凡人前记下境界',
+  /rememberRealmChoice\(characterPayload\.value\.realm\);[\s\S]{0,120}characterPayload\.value\.realm = DEFAULT_REALM_LABEL/.test(storeSrc),
+);
+ok('store 暴露 lastRealmChoice', /lastRealmChoice, rememberRealmChoice/.test(storeSrc));
+ok('Step4 解锁时按 lastRealmChoice 还原', /store\.lastRealmChoice[\s\S]{0,200}syncRealmToPayload\(\)/.test(step4Src));
+ok('Step4 年龄锁压回前也记一笔', /store\.rememberRealmChoice\(`\$\{selectedRealmName\.value\}/.test(step4Src));
+ok('Step7 年龄改回六岁后还原境界', /canSenseQiAt\(store\.characterPayload\.current_age\)[\s\S]{0,300}store\.lastRealmChoice/.test(step7Src));
+
 fs.rmSync(TMP, { recursive: true, force: true });
 
 console.log(`\n创角点数回归：${pass} 通过 / ${fail} 失败`);

@@ -302,11 +302,17 @@ const realmLifespan = computed(() => MORTAL_LIFESPAN_MAX + lifespanBonusOf(store
 /** 年龄已经填到上限之上（下一步会被夹回去，这里先明说一句） */
 const ageTooOld = computed(() => store.characterPayload.current_age >= realmLifespan.value)
 
-// 锁定后强制回退凡人；解锁后若此前被强制为凡人则保持凡人（由玩家自行选择）
+// 锁定后强制回退凡人；解锁后把玩家先前亲手选的境界还原回来。
+//
+// 为什么会出现在这里：玩家常常「先挑境界、再补灵根」（或反过来先清空灵根再加点）。
+// 加点过程中只要五行短暂全部 <10，硬锁就会把境界压成凡人；等到点补够了，
+// 若就此停在凡人，玩家那次选择等于被吞掉 —— 开局进去就是凡人，与所选不符。
+// 所以强制之前先把意愿记到 store（跨步、跨重挂载都还在），解锁时再还原。
 watch(
   realmLocked,
   (locked) => {
     if (locked && selectedRealmName.value !== '凡人') {
+      store.rememberRealmChoice(`${selectedRealmName.value}${selectedStage.value}`);
       selectedRealmName.value = '凡人'
       selectedStage.value = ''
       syncRealmToPayload()
@@ -315,6 +321,15 @@ watch(
           ? `六岁前无法引气入体，只能以凡人之身开局（最小入道年龄 ${MIN_QI_SENSE_AGE} 岁）`
           : '五行皆不足十点，无灵根，只能以凡人之身开局',
       )
+      return
+    }
+    // 锁已解除：灵根重新够用（年龄改大的情况由最后一步负责还原），把意愿还回去
+    if (!locked && selectedRealmName.value === '凡人' && store.lastRealmChoice) {
+      const option = findRealmOption(store.lastRealmChoice)
+      selectedRealmName.value = option.name
+      selectedStage.value = option.name === '凡人' ? '' : option.stage
+      syncRealmToPayload()
+      toast.info(`灵根已可修行，境界按先前所选还原为「${store.lastRealmChoice}」`)
     }
   },
   { immediate: true },
@@ -333,10 +348,13 @@ function onRealmChange() {
     selectedStage.value = '初期'
   }
   syncRealmToPayload()
+  // 玩家亲手选的才记进意愿；选凡人等于主动放弃，清掉之前的记录
+  store.rememberRealmChoice(store.characterPayload.realm)
 }
 
 function onStageChange() {
   syncRealmToPayload()
+  store.rememberRealmChoice(store.characterPayload.realm)
 }
 
 watch(() => store.characterPayload.realm, () => {
