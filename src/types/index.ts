@@ -255,6 +255,8 @@ export interface CharacterCreationPayload {
   openingScene?: string;
   /** 开局背景：主角详细世家背景（整理后写入角色档案，不强制写进首幕正文） */
   openingBackground?: string;
+  /** 开局时间（仙道历）：玩家自定年月日，出生年份由它与年龄反推 */
+  openingTime?: { 年: number; 月: number; 日: number };
   /** 创角扩展选择 */
   identity?: IdentityEntry | null;
   traits?: TraitEntry[];

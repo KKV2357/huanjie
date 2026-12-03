@@ -30,7 +30,7 @@ import { pointsToSpiritRoot, ELEMENT_ORDER, type ElementPoints } from '@/data/sp
 import { findRealmOption } from '@/data/realmOptions';
 import { finalTierOf, MORTAL_BASELINE, spiritAgeBonusOf } from '@/constants/realmProgression';
 import { canSenseQiAt, MIN_QI_SENSE_AGE, requiredProgressFor } from '@/constants/cultivationRequirement';
-import { MORTAL_LIFESPAN, lifespanBonusOf, randomMortalLifespan } from '@/constants/lifespan';
+import { MORTAL_LIFESPAN, MORTAL_LIFESPAN_MAX, lifespanBonusOf } from '@/constants/lifespan';
 import {
   birthdateFromAgeWithBirthday, hasRealBirthday, randomBirthday, resolveBirthday,
 } from '@/utils/lifespanCalculator';
@@ -239,9 +239,20 @@ export function calculateInitialAttributes(baseInfo: CharacterBaseInfo, age: num
   //   凡人基准每人开局在 80~150 之间随机给（一经确定终身不变），
   //   境界在此基础上加（练气 +50、筑基 +150、金丹 +350 … 渡劫 +12750）。
   // 因此「筑基开局」并非直接给 300，而是「此人底子 + 150」。
-  const 凡人基准 = randomMortalLifespan();
+  //
+  // [R61] 主角改为**固定拉满**：创角不再摇 80~150，一律按 MORTAL_LIFESPAN_MAX(150) 给。
+  //   于是「上限 = 该境界的理论上限」，与界面显示的寿元数字、与 REALM_LIFESPAN 表
+  //   （凡人150/练气200/筑基300…）完全一致，玩家看到多少就是多少。
+  //   NPC 仍走 80~150 随机（npcLifespanCapOf），不受影响。
+  const 凡人基准 = MORTAL_LIFESPAN_MAX;
   const 最大寿命 = 凡人基准 + lifespanBonusOf(realmOption.name);
-  const 当前年龄 = Math.min(age, 最大寿命);
+  // 死亡判定是 `年龄 >= 上限`（MainGamePanel），所以年龄最多只能到「上限 − 1」，
+  // 否则建出来就是一个开局即寿元耗尽的角色。
+  const 年龄上限 = Math.max(0, 最大寿命 - 1);
+  const 当前年龄 = Math.min(Math.max(0, Math.round(age)), 年龄上限);
+  if (当前年龄 !== age) {
+    console.warn(`[角色初始化] 年龄 ${age} 岁超出「${realmOption.label}」寿元上限 ${最大寿命} 岁，已夹为 ${当前年龄} 岁`);
+  }
 
   // 突破描述：凡人是引气入体，已入道者描述本境界内的下一阶段
   const nextStage = STAGE_ORDER[STAGE_ORDER.indexOf(realmOption.stage) + 1];
@@ -276,6 +287,42 @@ export function calculateInitialAttributes(baseInfo: CharacterBaseInfo, age: num
 // =================================================================
 
 /**
+ * 玩家指定的开局时间（仙道历）。
+ *
+ * 没指定就沿用旧口径：年 = 年龄、月日 = 正月初一，出生年正好是 0。
+ * 指定了就把年月日夹进合法区间，并保证「开局年 ≥ 年龄 + 1」——
+ * 否则反推出来的出生年份会是 0 或负数，年龄就再也不对了。
+ * 小时 / 分钟仍随机，不打扰玩家。
+ */
+function resolveOpeningTime(
+  source: unknown,
+  age: number,
+): { 年: number; 月: number; 日: number; 小时: number; 分钟: number } {
+  const raw = ((source as any)?.开局时间 ?? null) as
+    | { 年?: number; 月?: number; 日?: number; 小时?: number; 分钟?: number }
+    | null;
+  const pickHour = Number(raw?.小时);
+  const pickMinute = Number(raw?.分钟);
+  const 小时 = Number.isFinite(pickHour) ? Math.min(23, Math.max(0, Math.round(pickHour))) : Math.floor(Math.random() * 12) + 6;
+  const 分钟 = Number.isFinite(pickMinute) ? Math.min(59, Math.max(0, Math.round(pickMinute))) : Math.floor(Math.random() * 60);
+
+  const year = Number(raw?.年);
+  if (!Number.isFinite(year) || year <= 0) {
+    // 旧口径：年 = 年龄，出生年 = 0
+    return { 年: Math.max(0, Math.round(age)), 月: 1, 日: 1, 小时, 分钟 };
+  }
+  const 月 = Number(raw?.月);
+  const 日 = Number(raw?.日);
+  return {
+    年: Math.min(99999, Math.max(Math.round(age) + 1, Math.round(year))),
+    月: Number.isFinite(月) ? Math.min(12, Math.max(1, Math.round(月))) : 1,
+    日: Number.isFinite(日) ? Math.min(30, Math.max(1, Math.round(日))) : 1,
+    小时,
+    分钟,
+  };
+}
+
+/**
  * 准备初始存档数据结构
  * @param baseInfo - 角色
  * @param age - 角色年龄
@@ -300,7 +347,7 @@ function prepareInitialData(baseInfo: CharacterBaseInfo, age: number): { saveDat
 
   // 修复：时间使用age作为初始年份，确保出生日期为0年
   // AI会在初始化响应中通过tavern_commands设置正确的时间（如果需要）
-  const 临时时间 = { 年: age, 月: 1, 日: 1, 小时: Math.floor(Math.random() * 12) + 6, 分钟: Math.floor(Math.random() * 60) };
+  const 临时时间 = resolveOpeningTime(processedBaseInfo, age);
 
   // 生日：每人一个，随机摇（不再人人「正月初一」生）。
   // 年份在 finalizeAndSyncData 里会按「真实的开局时间 - 年龄」重算，月日一直用这一份，
@@ -360,8 +407,9 @@ function prepareInitialData(baseInfo: CharacterBaseInfo, age: number): { saveDat
     属性: attributes as any,
     位置: location as any,
     效果: [],
-    // 时间：使用age作为初始年份，AI可以通过tavern_commands修改
-    时间: { 年: age, 月: 1, 日: 1, 小时: Math.floor(Math.random() * 12) + 6, 分钟: Math.floor(Math.random() * 60) },
+    // 时间：玩家若在创角最后一步指定了开局年月日，就用那一份；否则沿用旧口径（年 = 年龄）。
+    // AI 仍可通过 tavern_commands 改小时/分钟，但年月日以玩家设定为准（见 finalize 的守时逻辑）。
+    时间: resolveOpeningTime(processedBaseInfo, age),
     背包: { 灵石: { 下品: 0, 中品: 0, 上品: 0, 极品: 0 }, 物品: {} },
     装备: emptyEquipmentSlots() as any,
     功法: {
@@ -518,6 +566,8 @@ async function generateOpeningScene(saveData: SaveData, baseInfo: CharacterBaseI
     openingBackground: baseInfo.开局背景 ?? '',
     // 开局出生点：玩家在世界地图上选的大陆 / 势力 / 具体地点，首幕必须从此地落点
     birthPlace: baseInfo.出生地 ?? null,
+    // 开局时间：玩家在最后一步自定的仙道历年月日，AI 落库时必须照抄
+    openingTime: (saveData as any).元数据?.时间 ?? (saveData as any).时间 ?? null,
     // 关键修复：传递完整的世界对象而不仅仅是名称
     world: baseInfo.世界 || world, // 优先使用 baseInfo 中的完整对象
     worldGenre: resolveWorldGenre(baseInfo.世界 || world),
@@ -884,15 +934,16 @@ function mergeDerivedCap(fromAi: any, local: any): { 当前: number; 上限: num
 }
 
 /**
- * 开局回写时的寿元合并：底子用本地摇的，上限认 AI 的但不能超天花板。
+ * 开局回写时的寿元合并：底子用本地的，上限认 AI 的但不能超天花板。
  *
- * 寿元上限是「凡人基准（创角随机 80~150，终身不变）+ 境界累计加成」。
+ * 寿元上限是「凡人基准（主角固定 150，NPC 才随机 80~150）+ 境界累计加成」。
  * 直接整块取 AI 的值会丢掉基准，之后突破无从在本人底子上加，也拦不住「金丹 3000 年」。
  * 所以基准只取本地，上限夹到 150 + 累计加成。
+ * 本地没有基准时也按满值 150 补，别让 AI 那一次回写又把主角拉回随机底子。
  */
 function mergeInitialLifespan(local: any, fromAi: any, realm: unknown): { 当前: number; 上限: number; 凡人基准: number } {
   const rawBase = Number(local?.凡人基准);
-  const 凡人基准 = Number.isFinite(rawBase) && rawBase > 0 ? Math.round(rawBase) : randomMortalLifespan();
+  const 凡人基准 = Number.isFinite(rawBase) && rawBase > 0 ? Math.round(rawBase) : MORTAL_LIFESPAN_MAX;
   const bonus = lifespanBonusOf(realm);
   const ceiling = MORTAL_LIFESPAN + bonus;
   const natural = 凡人基准 + bonus;
@@ -1113,6 +1164,21 @@ async function finalizeAndSyncData(saveData: SaveData, baseInfo: CharacterBaseIn
   // 玩家看到的「生辰」也就没有意义了。生日还没到的年份要再退一年，
   // 否则读出来的实岁会凭空大一岁（见 birthdateFromAgeWithBirthday）。
   const gameTime = (saveData as any).元数据?.时间 ?? saveData.时间;
+
+  // 玩家在创角最后一步指定的开局年月日说了算：AI 常会自己编一个年份，
+  // 不拨回来的话玩家填的日期等于白填，出生年也会跟着错。小时 / 分钟仍认 AI 的。
+  if (gameTime && (baseInfo as any)?.开局时间) {
+    const 玩家开局 = resolveOpeningTime(baseInfo, age);
+    if (gameTime.年 !== 玩家开局.年 || gameTime.月 !== 玩家开局.月 || gameTime.日 !== 玩家开局.日) {
+      console.log(
+        `[数据最终化] 开局时间按玩家设定校正: ${gameTime.年}年${gameTime.月}月${gameTime.日}日 → ${玩家开局.年}年${玩家开局.月}月${玩家开局.日}日`,
+      );
+      gameTime.年 = 玩家开局.年;
+      gameTime.月 = 玩家开局.月;
+      gameTime.日 = 玩家开局.日;
+    }
+  }
+
   if (gameTime) {
     // 生辰优先级：AI/存档里已定的 → 本流程摇好的（在平铺的 角色.出生日期 上）→ 创角占位值；
     // 三者都不是真生辰就现场摇一个。

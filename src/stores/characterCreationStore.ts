@@ -109,6 +109,8 @@ export interface CharacterCreationPayload {
   openingScene: string;
   /** 开局背景：主角详细世家背景，整理后写入角色档案（不强制写进首幕正文） */
   openingBackground: string;
+  /** 开局时间（仙道历）：玩家自定年 / 月 / 日，出生年由此与年龄反推 */
+  开局时间: { 年: number; 月: number; 日: number };
 }
 
 /** 创角资料源：local = 代码预设，custom = 玩家自建 / AI 生成并落盘 */
@@ -190,6 +192,7 @@ export const useCharacterCreationStore = defineStore('characterCreation', () => 
     personality: '',
     openingScene: '',
     openingBackground: '',
+    开局时间: { 年: 1000, 月: 1, 日: 1 },
   });
   /** 创角扩展选择：身份 / 特质词条 / 开局携带物品 / 开局伙伴 */
   const characterExtras = ref<CreationExtras>(createDefaultExtras());
@@ -624,6 +627,7 @@ export const useCharacterCreationStore = defineStore('characterCreation', () => 
       personality: '',
       openingScene: '',
       openingBackground: '',
+      开局时间: { 年: 1000, 月: 1, 日: 1 },
     };
   }
 

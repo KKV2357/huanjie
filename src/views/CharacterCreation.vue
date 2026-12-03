@@ -153,6 +153,7 @@ import type { CharacterPreset } from '@/utils/presetManager';
 import { createDefaultExtras, pruneExtrasForGenre, type CreationExtras } from '@/data/creationExtras';
 import { practiceElements, clampPoints, type ElementPoints } from '@/data/spiritRoots';
 import { DEFAULT_REALM_LABEL } from '@/data/realmOptions';
+import { MORTAL_LIFESPAN_MAX, lifespanBonusOf } from '@/constants/lifespan';
 import { lateFieldsHint } from '@/utils/legacyRestoreHint';
 import { stripInnateBonuses, mergeAttributeModifiers } from '@/utils/presetAttributes';
 
@@ -463,9 +464,29 @@ async function createCharacter() {
     return;
   }
 
+  // 寿元硬校验：年龄必须小于该境界的寿元上限。
+  // 死亡判定写的是 `年龄 >= 寿元上限`（MainGamePanel 的寿元检查），填到相等也算寿元耗尽，
+  // 所以这里要求 age <= cap - 1；预览页会夹住，这一道是防绕过（改存档 / 回退步骤）。
+  const lifespanCap = MORTAL_LIFESPAN_MAX + lifespanBonusOf(store.characterPayload.realm);
+  if (store.characterPayload.current_age >= lifespanCap) {
+    toast.error(
+      `年龄 ${store.characterPayload.current_age} 岁已达到「${store.characterPayload.realm}」的寿元上限 ${lifespanCap} 岁，开局即会寿元耗尽。请回到最后一步把年龄改小。`,
+    );
+    store.goToStep(6);
+    return;
+  }
+
+  // 开局年月日：年份必须让出生年份落在 1 年之后，月日落在 1~12 / 1~30
+  const openingTime = store.characterPayload.开局时间;
+  const yearFloor = Math.floor(store.characterPayload.current_age) + 1;
+  if (!openingTime || !Number.isFinite(Number(openingTime.年)) || Number(openingTime.年) < yearFloor) {
+    toast.error(`开局年份太早：至少要留在 ${yearFloor} 年，否则反推出的出生年份会小于 1 年。请回到最后一步调整。`);
+    store.goToStep(6);
+    return;
+  }
+
   // 进入创建流程后锁定按钮，防止重复点击/重复请求
   store.startCreation();
-
   console.log('[DEBUG] 数据校验通过，开始创建角色');
 
   try {
@@ -504,6 +525,8 @@ async function createCharacter() {
       personality: store.characterPayload.personality,
       openingScene: store.characterPayload.openingScene,
       openingBackground: store.characterPayload.openingBackground,
+      // 开局时间：玩家自定的仙道历年月日，出生年由它与年龄反推
+      openingTime: { ...store.characterPayload.开局时间 },
       // 创角扩展：身份 / 特质词条 / 伙伴
       identity: store.selectedIdentity,
       traits: store.selectedExtraTraits,

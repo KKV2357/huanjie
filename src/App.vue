@@ -199,6 +199,7 @@ import { getTavernHelper } from './utils/tavern'; // 添加导入
 import { getFullscreenElement } from './utils/fullscreen';
 import { isDisguiseLoginEnabled } from './utils/disguisePref';
 import type { CharacterBaseInfo } from '@/types/game';
+import { MORTAL_LIFESPAN_MAX, lifespanBonusOf } from './constants/lifespan';
 import type { CharacterCreationPayload, Talent } from '@/types';
 import type { CustomCompanion } from '@/data/creationExtras';
 import { CUSTOM_COMPANION_COST } from '@/data/creationExtras';
@@ -441,6 +442,8 @@ const handleCreationComplete = async (rawPayload: CharacterCreationPayload) => {
         开局背景: rawPayload.openingBackground ?? '',
         // 开局出生点：大陆 / 势力 / 具体地点，首幕正文据此落点
         出生地: rawPayload.birthPlace ?? null,
+        // 玩家自定的开局时间（仙道历）：出生年由它与年龄反推，AI 只需照抄
+        开局时间: rawPayload.openingTime ?? undefined,
         // 创角扩展：身份 / 特质词条 / 伙伴（开局携带物品已移除）
         开局身份: rawPayload.identity
           ? {
@@ -465,7 +468,11 @@ const handleCreationComplete = async (rawPayload: CharacterCreationPayload) => {
         charId: charId, // 使用外层定义的charId
         baseInfo: baseInfo,
         world: rawPayload.world,
-        age: rawPayload.age,
+        // 年龄再夹一道：即使前面的界面被绕过，也不让「年龄 ≥ 寿元上限」的角色进游戏
+        age: Math.max(0, Math.min(
+          Math.floor(Number(rawPayload.age) || 0),
+          MORTAL_LIFESPAN_MAX + lifespanBonusOf(rawPayload.realm) - 1,
+        )),
       };
 
       const createdBaseInfo = await characterStore.createNewCharacter(creationPayload);

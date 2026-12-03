@@ -1381,6 +1381,11 @@ export interface CharacterBaseInfo extends AIMetadata {
   开局背景?: string;
   /** 玩家在世界地图上选定的出生点（大陆 / 势力 / 具体地点），首幕正文须据此落点 */
   出生地?: BirthPlaceSelection | null;
+  /**
+   * 玩家指定的开局时间（仙道历）。出生年份由「开局年 - 年龄」反推，
+   * 未指定时沿用旧口径（年 = 年龄）。
+   */
+  开局时间?: { 年: number; 月: number; 日: number; 小时?: number; 分钟?: number };
 
   // === 创角扩展选择（只读，开局写入后不再变动）===
   /** 开局身份：正数点数为返还，负数为额外消耗 */

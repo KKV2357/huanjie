@@ -61,6 +61,7 @@
               type="number"
               class="age-input"
               min="0"
+              :max="maxAge"
               :aria-label="$t('初始年龄')"
               @input="validateAge"
             />
@@ -69,6 +70,10 @@
               <Plus :size="14" />
             </button>
           </div>
+          <p class="field-hint lifespan-hint">
+            {{ $t('当前境界寿元上限') }} <b>{{ lifespanCap }}</b> {{ $t('岁') }}，
+            {{ $t('年龄只能填 0～' + maxAge + ' 岁：达到上限即寿元耗尽，开局就会死') }}
+          </p>
         </div>
 
         <label class="field field-wide" for="characterAppearance">
@@ -107,6 +112,47 @@
     <section class="preview-section">
       <h3 class="cc-section-title">{{ $t('开局设定') }}</h3>
       <div class="form-grid">
+        <div class="field field-wide">
+          <span class="field-label">
+            {{ $t('开局年月日') }}
+            <em>{{ $t('仙道历；出生年份由此与年龄反推') }}</em>
+          </span>
+          <div class="date-control">
+            <input
+              v-model.number="store.characterPayload.开局时间.年"
+              type="number"
+              class="date-input"
+              :min="minOpeningYear"
+              max="99999"
+              :aria-label="$t('开局年')"
+              @input="validateOpeningTime"
+            />
+            <span class="date-unit">{{ $t('年') }}</span>
+            <input
+              v-model.number="store.characterPayload.开局时间.月"
+              type="number"
+              class="date-input"
+              min="1"
+              max="12"
+              :aria-label="$t('开局月')"
+              @input="validateOpeningTime"
+            />
+            <span class="date-unit">{{ $t('月') }}</span>
+            <input
+              v-model.number="store.characterPayload.开局时间.日"
+              type="number"
+              class="date-input"
+              min="1"
+              max="30"
+              :aria-label="$t('开局日')"
+              @input="validateOpeningTime"
+            />
+            <span class="date-unit">{{ $t('日') }}</span>
+          </div>
+          <p class="field-hint">
+            {{ $t('开局年不得小于年龄 + 1（出生年份要留在 1 年之后）；每月按 30 天算，日最多 30。') }}
+          </p>
+        </div>
         <div class="field">
           <span class="field-label">{{ $t('开局模式') }}</span>
           <div class="cc-segmented" role="radiogroup" :aria-label="$t('开局模式')">
@@ -337,16 +383,22 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, computed, ref } from 'vue'
+import { onMounted, computed, ref, watch } from 'vue'
 import { Minus, Plus, Save } from 'lucide-vue-next'
 import { useCharacterCreationStore } from '../../stores/characterCreationStore'
 import WorldGenreTag from './WorldGenreTag.vue'
 import { formatTraitCost } from '../../data/creationExtras'
 import { parseRootElements } from '@/data/spiritRoots'
 import { canSenseQiAt, MIN_QI_SENSE_AGE } from '@/constants/cultivationRequirement'
+import { MORTAL_LIFESPAN_MAX, lifespanBonusOf } from '@/constants/lifespan'
 import { toast } from '@/utils/toast'
 
 const store = useCharacterCreationStore()
+
+// 旧开局方案 / 旧变量里没有这个字段：补一份默认值，否则模板读 `.年` 会炸
+if (!store.characterPayload.开局时间) {
+  store.characterPayload.开局时间 = { 年: 1000, 月: 1, 日: 1 }
+}
 
 // ---------------- 开局方案 ----------------
 /** 存过的提示：直接显示在按钮旁边，比 toast 一闪而过更容易看见「存到哪了」 */
@@ -542,7 +594,28 @@ onMounted(async () => {
     store.characterPayload.character_name = ''
     console.log('[Step7_Preview] 未获取到名字，请用户自行输入道号')
   }
+
+  // 回到这一页时先按当前境界夹一次年龄：玩家可能在前一步把境界从渡劫调回练气，
+  // 而年龄还停在上一个境界允许的数上 —— 那会直接变成「开局即寿元耗尽」。
+  clampAgeToLifespan(true)
+  validateOpeningTime(false)
 })
+
+/**
+ * 本境界的寿元上限。
+ *
+ * 主角的凡人底子固定按满值给（MORTAL_LIFESPAN_MAX = 150，创角不再摇 80~150），
+ * 所以「上限 = 该境界理论上限 = 150 + 境界累计加成」，与 constants/lifespan 的
+ * REALM_LIFESPAN 表完全对得上：凡人 150、练气 200、筑基 300 … 渡劫 12900。
+ */
+const lifespanCap = computed(() => MORTAL_LIFESPAN_MAX + lifespanBonusOf(store.characterPayload.realm))
+
+/**
+ * 年龄上限是「寿元上限 − 1」。
+ * 死亡判定写的是 `当前年龄 >= 寿元上限`（MainGamePanel），填到刚好等于上限
+ * 也会在第一次行动时被判「寿元耗尽」，所以这里留一岁。
+ */
+const maxAge = computed(() => Math.max(0, lifespanCap.value - 1))
 
 const incrementAge = () => {
   store.characterPayload.current_age++
@@ -556,6 +629,21 @@ const decrementAge = () => {
   validateAge()
 }
 
+/** 年龄夹进 0～maxAge；超出时说一句为什么（境界下调时同样会触发） */
+function clampAgeToLifespan(announce = true) {
+  const age = Number(store.characterPayload.current_age)
+  if (!Number.isFinite(age) || age < 0) {
+    store.characterPayload.current_age = 0
+    return
+  }
+  if (age > maxAge.value) {
+    store.characterPayload.current_age = maxAge.value
+    if (announce) {
+      toast.info(`年龄不能达到寿元上限（${lifespanCap.value} 岁），已改为 ${maxAge.value} 岁`)
+    }
+  }
+}
+
 const validateAge = () => {
   // 确保年龄不为负数
   if (store.characterPayload.current_age < 0) {
@@ -563,6 +651,8 @@ const validateAge = () => {
   }
   // 确保年龄是整数
   store.characterPayload.current_age = Math.floor(store.characterPayload.current_age)
+  // 年龄不得超过寿元上限：超了会在第一次行动时被判「寿元耗尽」，开局即死
+  clampAgeToLifespan(true)
   // [R55] 六岁前不能引气入体：在这一页改年龄时立刻把境界拉回凡人，
   // 免得玩家在最后一页填个 5 岁、却带着「金丹」进游戏
   if (!canSenseQiAt(store.characterPayload.current_age) && store.characterPayload.realm !== '凡人') {
@@ -570,6 +660,44 @@ const validateAge = () => {
     toast.info(`六岁前无法引气入体，境界已回退为凡人（最小入道年龄 ${MIN_QI_SENSE_AGE} 岁）`)
   }
 }
+
+// 境界在「测灵问境」里改过之后回到这一页：寿元上限变了，年龄要跟着重新夹一次，
+// 否则玩家先填 12900 岁、再把境界从渡劫调回练气，就会带着一个开局即死的年龄进游戏。
+watch(
+  () => store.characterPayload.realm,
+  () => {
+    clampAgeToLifespan(true)
+    validateOpeningTime()
+  },
+)
+
+// ---------------- 开局年月日 ----------------
+/** 开局年至少要留在「年龄 + 1」，保证反推出的出生年份不小于 1 年 */
+const minOpeningYear = computed(() => Math.max(1, Math.floor(Number(store.characterPayload.current_age) || 0) + 1))
+
+/** 年 / 月 / 日 各自夹到合法区间；游戏历每月 30 天（gameStateStore 的进位口径） */
+function validateOpeningTime(announce = true) {
+  const t = store.characterPayload.开局时间
+  const before = `${t.年}-${t.月}-${t.日}`
+  const year = Math.floor(Number(t.年))
+  const month = Math.floor(Number(t.月))
+  const day = Math.floor(Number(t.日))
+  t.年 = Number.isFinite(year) ? Math.min(99999, Math.max(minOpeningYear.value, year)) : minOpeningYear.value
+  t.月 = Number.isFinite(month) ? Math.min(12, Math.max(1, month)) : 1
+  t.日 = Number.isFinite(day) ? Math.min(30, Math.max(1, day)) : 1
+  if (announce && `${t.年}-${t.月}-${t.日}` !== before) {
+    toast.info(`开局时间已调整为 仙道 ${t.年} 年 ${t.月} 月 ${t.日} 日`)
+  }
+}
+
+// 年龄变大时，开局年不能低于「年龄 + 1」：跟着往上抬，但不弹提示
+// （玩家点的是年龄的加减号，弹「开局时间已调整」只会打扰）
+watch(
+  () => store.characterPayload.current_age,
+  () => {
+    validateOpeningTime(false)
+  },
+)
 </script>
 
 <style scoped>
@@ -712,6 +840,58 @@ const validateAge = () => {
   font-size: 0.8rem;
   color: var(--cc-text-3);
   padding-right: 0.25rem;
+}
+
+/* 寿元上限提示：跟年龄绑在一起看，别让它变成一条无关的小字 */
+.lifespan-hint b {
+  color: var(--cc-gold);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 开局年月日：三个数字框 + 单位，与年龄控件同一套观感 */
+.date-control {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 3px;
+  border: 1px solid var(--cc-border-strong);
+  border-radius: 6px;
+  background: var(--cc-inset);
+}
+
+.date-input {
+  flex: 1;
+  min-width: 0;
+  width: 4.5rem;
+  padding: 0.3rem 0.25rem;
+  border: none;
+  background: transparent;
+  color: var(--cc-text);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.date-input::-webkit-outer-spin-button,
+.date-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.date-input:focus {
+  outline: none;
+  color: var(--cc-gold);
+}
+
+.date-unit {
+  padding-right: 0.35rem;
+  font-size: 0.78rem;
+  color: var(--cc-text-3);
 }
 
 /* ---------- 命格总览 ---------- */

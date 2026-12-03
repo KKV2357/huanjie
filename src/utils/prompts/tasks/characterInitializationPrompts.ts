@@ -192,6 +192,8 @@ export function buildCharacterSelectionsSummary(
       type?: string;
       description?: string;
     } | null;
+    /** 玩家指定的开局时间（仙道历），元数据.时间 必须照抄这个年月日 */
+    openingTime?: { 年: number; 月: number; 日: number; 小时?: number; 分钟?: number } | null;
     /** 世界观三分类：决定全篇用词与设定边界 */
     worldGenre?: '现代' | '古代' | '修仙';
     /** 创角扩展：开局身份 */
@@ -217,7 +219,7 @@ export function buildCharacterSelectionsSummary(
     systemSettings?: SystemConfig;
   }
 ): string {
-  const { name, gender, race, age, world, origin, spiritRoot, talents, attributes, realm, appearance, personality, openingScene, openingBackground, worldGenre, identity, traits, companion, difficultyPrompt, birthPlace } = userSelections;
+  const { name, gender, race, age, world, origin, spiritRoot, talents, attributes, realm, appearance, personality, openingScene, openingBackground, worldGenre, identity, traits, companion, difficultyPrompt, birthPlace, openingTime } = userSelections;
 
   /** 世界观边界：防止 AI 把现代都市写成宗门，或往武侠里塞精灵与魔法 */
   const GENRE_RULES: Record<'现代' | '古代' | '修仙', string> = {
@@ -312,6 +314,12 @@ export function buildCharacterSelectionsSummary(
 
 ## 基础信息
 姓名: ${name} | 性别: ${gender} | 种族: ${race} | 年龄: ${age}岁
+
+## 开局时间（仙道历，必须照抄）
+${openingTime
+  ? `仙道 ${openingTime.年} 年 ${openingTime.月} 月 ${openingTime.日} 日${Number.isFinite(Number(openingTime.小时)) ? `，${String(openingTime.小时).padStart(2, '0')}:${String(openingTime.分钟 ?? 0).padStart(2, '0')}` : ''}
+元数据.时间 必须写成这一组数，不得自行改年份；出生年份 = 开局年 − 年龄 = ${openingTime.年 - age} 年。`
+  : `（玩家未指定，程序按「年 = 年龄、正月初一」兜底）`}
 
 ## 世界
 ${world.name} (${world.era})

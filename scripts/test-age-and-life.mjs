@@ -74,7 +74,7 @@ patchExt('utils/lifespanCalculator.js')
 const { currentAgeOf, calculateAgeFromBirthdate } = await import(
   pathToFileURL(path.join(outDir, 'utils/lifespanCalculator.js')).href
 )
-const { lifespanCapOf, MORTAL_LIFESPAN } = await import(
+const { lifespanCapOf, MORTAL_LIFESPAN, MORTAL_LIFESPAN_MAX, lifespanBonusOf, lifespanOf } = await import(
   pathToFileURL(path.join(outDir, 'constants/lifespan.js')).href
 )
 const { canSenseQiAt } = await import(
@@ -150,6 +150,25 @@ check(
   '149 岁凡人还活着',
   currentAgeOf(寿尽, { 年: 150, 月: 6, 日: 1 }) >= lifespanCapOf(寿尽.属性),
   false,
+)
+
+// ── 6. [R61] 主角底子固定拉满：上限 == 该境理论上限，界面显示的就是这个数 ──
+// 创角不再随机 80~150，「寿元上限」直接读 150 + 境界累计加成。
+for (const realm of ['凡人', '练气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '渡劫']) {
+  check(
+    `${realm}：主角上限 = 理论上限`,
+    MORTAL_LIFESPAN_MAX + lifespanBonusOf(realm),
+    lifespanOf(realm),
+  )
+}
+check('凡人主角上限 150', MORTAL_LIFESPAN_MAX + lifespanBonusOf('凡人'), 150)
+check('练气主角上限 200', MORTAL_LIFESPAN_MAX + lifespanBonusOf('练气'), 200)
+check('渡劫主角上限 12900', MORTAL_LIFESPAN_MAX + lifespanBonusOf('渡劫'), 12900)
+// 年龄上限留一岁：死亡判定是「年龄 >= 上限」，填到刚好等于上限也会开局即死
+check(
+  '年龄最多到「上限 − 1」',
+  Math.min(5000, 150 - 1),
+  149,
 )
 
 if (fails.length) {

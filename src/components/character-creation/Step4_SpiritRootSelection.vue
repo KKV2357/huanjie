@@ -38,6 +38,13 @@
           {{ $t('六岁前肉窍未固、经脉未开，引气入体会伤了根基 —— 此年纪只能以凡人之身开局，六岁后方可引气入体。') }}
         </p>
         <p class="realm-hint">{{ $t('修为越高，开局起点越强，消耗的天赋点也越多。点数不足 0 时无法开局。') }}</p>
+        <!-- 寿元：主角底子固定按满值 150 给，所以这一行就是该境界的理论上限 -->
+        <p class="realm-lifespan">
+          {{ $t('此境寿元上限') }}
+          <b>{{ realmLifespan }}</b>
+          {{ $t('岁') }}
+          <em v-if="ageTooOld">{{ $t('· 当前年龄已超出，开局会寿元耗尽，请把年龄改小') }}</em>
+        </p>
       </section>
 
       <!-- 五行点数分配 -->
@@ -119,6 +126,7 @@ import { toast } from '../../utils/toast'
 import { REALM_DEFINITIONS } from '@/data/realms'
 import { findRealmOption } from '@/data/realmOptions'
 import { canSenseQiAt, MIN_QI_SENSE_AGE } from '@/constants/cultivationRequirement'
+import { MORTAL_LIFESPAN_MAX, lifespanBonusOf } from '@/constants/lifespan'
 import {
   ELEMENT_ORDER,
   ELEMENT_META,
@@ -283,6 +291,16 @@ const ageTooYoung = computed(() => !canSenseQiAt(store.characterPayload.current_
 
 /** 两种锁任一生效，境界都只能是凡人 */
 const realmLocked = computed(() => mortalLocked.value || ageTooYoung.value)
+
+/**
+ * 该境界的寿元上限：主角凡人底子固定按满值 150 给（创角不再随机 80~150），
+ * 于是「上限 = 150 + 境界累计加成」，与 constants/lifespan 的表一致。
+ * 玩家在这一步换境界，这个数立刻跟着变；年龄在下一步可改，这里只提示不拦。
+ */
+const realmLifespan = computed(() => MORTAL_LIFESPAN_MAX + lifespanBonusOf(store.characterPayload.realm))
+
+/** 年龄已经填到上限之上（下一步会被夹回去，这里先明说一句） */
+const ageTooOld = computed(() => store.characterPayload.current_age >= realmLifespan.value)
 
 // 锁定后强制回退凡人；解锁后若此前被强制为凡人则保持凡人（由玩家自行选择）
 watch(
@@ -564,6 +582,26 @@ watch(() => store.characterPayload.realm, () => {
   font-size: 0.76rem;
   line-height: 1.6;
   color: var(--cc-text-3);
+}
+
+/* 寿元上限：换境界时立刻变，字号略大于普通提示 */
+.realm-lifespan {
+  margin: 0.1rem 0 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  color: var(--cc-text-2);
+}
+
+.realm-lifespan b {
+  margin: 0 0.15rem;
+  font-size: 1rem;
+  color: var(--cc-gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.realm-lifespan em {
+  font-style: normal;
+  color: var(--cc-danger, #b4553f);
 }
 
 /* ---------- 五行属性展示 ---------- */
