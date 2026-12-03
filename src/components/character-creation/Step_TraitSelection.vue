@@ -28,7 +28,18 @@
       </button>
     </div>
 
-    <p class="ce-hint trait-pricing">
+    <button
+      type="button"
+      class="ce-rules-toggle"
+      :aria-expanded="rulesOpen"
+      @click="rulesOpen = !rulesOpen"
+    >
+      <Info :size="13" />
+      <span>{{ rulesOpen ? $t('收起计价规则') : $t('计价规则') }}</span>
+      <ChevronDown :size="13" class="ce-rules-arrow" :class="{ open: rulesOpen }" />
+    </button>
+
+    <p v-show="rulesOpen" class="ce-hint trait-pricing">
       {{ $t('每条词条的单项属性在 ±5 以内、总属性在 ±10 以内；按先天八司属性净增减计价，消耗记「+」、返还记「-」：如「悟性+2、体魄-1」是 +1 点，「悟性+2、体魄-4」是 -2 点。气血主血量，体魄主防御与血量恢复速度，身法主移速，灵性主法力与法力回复。') }}
       {{ $t('标注「AI 生成」的，是你在别的存档里遇到过的 NPC 天赋：系统把它补全后收进了天赋库，这里可以像内置词条一样选，一样按属性净增减扣点。') }}
     </p>
@@ -151,7 +162,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Search, ChevronDown, Dices, Trash2, Check } from 'lucide-vue-next';
+import { Search, ChevronDown, Dices, Trash2, Check, Info } from 'lucide-vue-next';
 import { useCharacterCreationStore } from '../../stores/characterCreationStore';
 import { TRAIT_TIERS, traitsForGenre, formatTraitCost, type TraitTierKey, type TraitEntry } from '../../data/creationExtras';
 import { TRAIT_COUNT_MAX } from '../../constants/talentDb';
@@ -164,6 +175,8 @@ type GroupKey = '全部' | '原版' | '扩展' | 'AI';
 const activeGroup = ref<GroupKey>('全部');
 const activeTier = ref<'全部' | TraitTierKey>('全部');
 const collapsed = ref<Set<TraitTierKey>>(new Set());
+/** 手机上计价说明折起来，默认收起；桌面端这行说明直接摊开、没有折叠按钮 */
+const rulesOpen = ref(typeof window === 'undefined' ? true : window.innerWidth > 820);
 
 const groupOptions: GroupKey[] = ['全部', '原版', '扩展', 'AI'];
 const tierOptions: Array<'全部' | TraitTierKey> = ['全部', '平庸', '普通', '稀有', '史诗', '传说'];
@@ -286,6 +299,43 @@ function handleRandomDraw() {
   margin: 0;
   padding: 0 0.15rem;
   line-height: 1.5;
+}
+
+/* 「计价规则」折叠按钮：只在手机端出现，桌面端整段说明本来就是摊开的 */
+.ce-rules-toggle {
+  display: none;
+  align-items: center;
+  gap: 0.3rem;
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--cc-border);
+  border-radius: 999px;
+  background: var(--cc-surface);
+  color: var(--cc-text-2);
+  font-family: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.ce-rules-arrow {
+  transition: transform 0.2s ease;
+}
+
+.ce-rules-arrow.open {
+  transform: rotate(180deg);
+}
+
+@media (max-width: 820px) {
+  .ce-rules-toggle {
+    display: inline-flex;
+  }
+
+  /* 折叠状态下别把两段长说明挤在列表上方 */
+  .trait-pricing {
+    font-size: 0.76rem;
+    line-height: 1.55;
+  }
 }
 
 .trait-effect-preview {
