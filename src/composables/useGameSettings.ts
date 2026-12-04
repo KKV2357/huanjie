@@ -15,6 +15,7 @@ import { toast } from '@/utils/toast';
 import type { TextReplaceRule } from '@/types/textRules';
 import { DEFAULT_DIALOGUE_QUOTE_STYLE, normalizeDialogueQuoteStyle, type DialogueQuoteStyle } from '@/utils/dialogueQuotes';
 import { setDialogueQuoteStyle } from '@/utils/dialogueQuotePref';
+import { DEFAULT_NARRATIVE_LENGTH, normalizeNarrativeLength, setNarrativeLength, type NarrativeLengthSetting } from '@/utils/narrativeLength';
 import {
   DEFAULT_FONT, DEFAULT_LEADING, DEFAULT_NARRATIVE_SIZE, DEFAULT_TONE, DEFAULT_UI_SCALE, DEFAULT_WIDTH, FONT_OPTIONS,
   NARRATIVE_SIZE_MIN, NARRATIVE_SIZE_MAX,
@@ -38,6 +39,8 @@ export interface GameSettings {
    * 选了哪种就全篇只用哪一种：提示词按它写，正文落库前也按它统一改写。
    */
   dialogueQuote: DialogueQuoteStyle;
+  /** 正文字数：跟随预设 / 精简 / 标准 / 详尽 / 自定义区间 */
+  narrativeLength: NarrativeLengthSetting;
   realmLayeredMap: boolean;
   debugMode: boolean;
   consoleDebug: boolean;
@@ -60,6 +63,7 @@ const defaults = (): GameSettings => ({
   narrativeLeading: DEFAULT_LEADING,
   narrativeWidth: DEFAULT_WIDTH,
   dialogueQuote: DEFAULT_DIALOGUE_QUOTE_STYLE,
+  narrativeLength: { ...DEFAULT_NARRATIVE_LENGTH },
   realmLayeredMap: false,
   debugMode: false,
   consoleDebug: false,
@@ -123,6 +127,7 @@ export function useGameSettings() {
       narrativeLeading: ['tight', 'normal', 'loose'].includes(s.narrativeLeading as string) ? s.narrativeLeading : d.narrativeLeading,
       narrativeWidth: ['narrow', 'normal', 'wide', 'full'].includes(s.narrativeWidth as string) ? s.narrativeWidth : d.narrativeWidth,
       dialogueQuote: normalizeDialogueQuoteStyle(s.dialogueQuote, d.dialogueQuote),
+      narrativeLength: normalizeNarrativeLength(s.narrativeLength),
       realmLayeredMap: s.realmLayeredMap === true,
       debugMode: s.debugMode === true,
       consoleDebug: s.consoleDebug === true,
@@ -136,6 +141,7 @@ export function useGameSettings() {
     syncRealmMap();
     // 推给纯函数层的快照：正文清洗与提示词拼装拿不到 Vue 上下文
     setDialogueQuoteStyle(settings.dialogueQuote);
+    setNarrativeLength(settings.narrativeLength);
     // 等本轮 watch 回调过去再开启自动保存
     queueMicrotask(() => (ready = true));
   };
@@ -175,6 +181,7 @@ export function useGameSettings() {
     () => {
       if (!ready) return;
       setDialogueQuoteStyle(settings.dialogueQuote);
+      setNarrativeLength(settings.narrativeLength);
       applyFont(settings.fontFamily);
       applyNarrativeTone(settings.narrativeTone);
       applyNarrativeSize(settings.narrativeSize);

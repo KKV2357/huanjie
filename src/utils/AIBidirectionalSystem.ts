@@ -108,6 +108,7 @@ import { scenePhaseHint, scenePhaseOf } from '@/utils/scenePhase';
 import { gameTimePrefix, settleGameTime } from '@/utils/gameClock';
 import { dialogueQuoteRule, normalizeDialogueQuotes } from '@/utils/dialogueQuotes';
 import { getDialogueQuoteStyle } from '@/utils/dialogueQuotePref';
+import { narrativeLengthRule } from '@/utils/narrativeLength';
 import { cultivationGainFromSave, estimateBreakthroughTime } from '@/utils/cultivationSpeedCalculator';
 import { requiredProgressFor } from '@/constants/cultivationRequirement';
 import { lifespanCapOf } from '@/constants/lifespan';
@@ -1649,6 +1650,8 @@ ${step2StateJsonString}
               charName: String((stateForAI as any)?.系统?.焦点NPC || '角色'),
             }).text
           : '';
+        // [篇幅设置] 单独一条，排在预设注入之后：预设自带「字数要求」时以设置项为准。
+        const lengthRuleStep1 = narrativeLengthRule();
         // [本地改造] 上限按渲染后的字数看，不得拿含宏原文去比（噪声锚点原文 14 万字、渲染后 1500 字）
         if (presetExtraStep1.length > PRESET_EXTRA_MAX_CHARS) {
           console.warn(
@@ -1676,6 +1679,10 @@ ${step2StateJsonString}
           judgementInject,
           ...(presetExtraStep1
             ? [{ content: wrapPresetExtra(presetExtraStep1, isPresetOverrideActive() ? 'override' : 'overlay'), role: 'system' as const, depth: 0.5, position: 'in_chat' as const }]
+            : []),
+          // 篇幅规则 depth 0.4：比预设更靠后，模型最后读到的字数口径就是设置项
+          ...(lengthRuleStep1
+            ? [{ content: lengthRuleStep1, role: 'system' as const, depth: 0.4, position: 'in_chat' as const }]
             : []),
           INPUT_GUARD_INJECT,
         ];
@@ -2361,9 +2368,12 @@ ${step1Text}
               }
             }
             const worldStandardsPrompt = await getPrompt('worldStandards');
+            // [篇幅设置] 开局正文同样按设置的字数写（预设覆盖时也保留）
+            const lengthRuleInit = narrativeLengthRule();
             return `
 ${stepRules}
 ${presetSection ? `\n\n---\n\n${presetSection}` : ''}
+${lengthRuleInit ? `\n\n---\n\n${lengthRuleInit}` : ''}
 
 ---
 

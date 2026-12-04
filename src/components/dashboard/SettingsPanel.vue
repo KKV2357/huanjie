@@ -288,6 +288,48 @@
               ></textarea>
             </div>
 
+            <div class="row stacked">
+              <div class="row-info">
+                <span class="row-name">{{ t('正文篇幅') }}</span>
+                <span class="row-desc">{{ t(lengthDesc) }}</span>
+              </div>
+              <div class="seg" role="radiogroup" :aria-label="t('正文篇幅')">
+                <button
+                  v-for="opt in lengthOptions"
+                  :key="opt.mode"
+                  type="button"
+                  role="radio"
+                  :aria-checked="settings.narrativeLength.mode === opt.mode"
+                  :class="{ active: settings.narrativeLength.mode === opt.mode }"
+                  @click="pickLength(opt.mode)"
+                >
+                  <span>{{ t(opt.label) }}</span>
+                </button>
+              </div>
+              <div v-if="settings.narrativeLength.mode === 'custom'" class="inline">
+                <input
+                  v-model.number="settings.narrativeLength.min"
+                  class="field"
+                  type="number"
+                  :min="NARRATIVE_LENGTH_MIN"
+                  :max="NARRATIVE_LENGTH_MAX"
+                  :aria-label="t('最少字数')"
+                  @change="commitLengthRange"
+                />
+                <span>–</span>
+                <input
+                  v-model.number="settings.narrativeLength.max"
+                  class="field"
+                  type="number"
+                  :min="NARRATIVE_LENGTH_MIN"
+                  :max="NARRATIVE_LENGTH_MAX"
+                  :aria-label="t('最多字数')"
+                  @change="commitLengthRange"
+                />
+                <span>{{ t('字') }}</span>
+              </div>
+            </div>
+
             <div class="row">
               <div class="row-info">
                 <label class="row-name" for="setting-realm-map">{{ t('境界分层地图') }}</label>
@@ -693,6 +735,10 @@ import {
 } from '@/utils/readingPrefs';
 import { DEFAULT_DIALOGUE_QUOTE_STYLE, normalizeDialogueQuoteStyle, wrapDialogue, type DialogueQuoteStyle } from '@/utils/dialogueQuotes';
 import { setDialogueQuoteStyle } from '@/utils/dialogueQuotePref';
+import {
+  DEFAULT_NARRATIVE_LENGTH, NARRATIVE_LENGTH_MAX, NARRATIVE_LENGTH_MIN, NARRATIVE_LENGTH_PRESETS,
+  normalizeNarrativeLength, setNarrativeLength, type NarrativeLengthMode, type NarrativeLengthSetting,
+} from '@/utils/narrativeLength';
 
 const props = withDefaults(defineProps<{ closable?: boolean }>(), { closable: false });
 const emit = defineEmits<{ (e: 'close'): void }>();
@@ -811,6 +857,11 @@ const settings = reactive({
    * 所以这里必须登记，否则在这个面板里改任何设置都会把玩家的选择抹掉。
    */
   dialogueQuote: DEFAULT_DIALOGUE_QUOTE_STYLE as DialogueQuoteStyle,
+  /**
+   * 正文字数。与「对话引号」同理：本面板保存时整对象覆盖，
+   * 不登记这一项就会把玩家在其他入口改的字数抹回去。
+   */
+  narrativeLength: { ...DEFAULT_NARRATIVE_LENGTH } as NarrativeLengthSetting,
 
   // 游戏设置
   fastAnimations: false,
@@ -975,6 +1026,8 @@ const loadSettings = async () => {
       // 存档里的值可能是旧版本或手改的，收敛一次；顺手把纯函数层的快照对齐
       settings.dialogueQuote = normalizeDialogueQuoteStyle(settings.dialogueQuote);
       setDialogueQuoteStyle(settings.dialogueQuote);
+      settings.narrativeLength = normalizeNarrativeLength(settings.narrativeLength);
+      setNarrativeLength(settings.narrativeLength);
       debug.log('设置面板', '设置加载成功', parsed);
     } else {
       debug.log('设置面板', '使用默认设置');
@@ -1133,6 +1186,32 @@ const pickQuote = (style: DialogueQuoteStyle) => {
 /** 预览里那句对白跟着设置走，切换就能看出差别 */
 const quoteSample = computed(() => wrapDialogue('师弟，黑砂岭的人至多半个时辰便会搜上岭来。', settings.dialogueQuote));
 
+// ── 正文篇幅 ──
+// 「跟随预设」= 不往提示词里塞字数规则（预设自己带「字数要求」就按预设）；
+// 其余档位会以高于预设的优先级注入，覆盖预设里的字数规定。
+const lengthOptions: Array<{ mode: NarrativeLengthMode; label: string; desc: string }> = [
+  { mode: 'preset', label: '跟随预设', desc: '不额外规定字数；预设写了字数要求就按预设' },
+  ...NARRATIVE_LENGTH_PRESETS.map((p) => ({ mode: p.mode as NarrativeLengthMode, label: p.label, desc: p.desc })),
+  { mode: 'custom', label: '自定义', desc: '自己定上下限' },
+];
+const lengthDesc = computed(
+  () => lengthOptions.find((o) => o.mode === settings.narrativeLength.mode)?.desc || '',
+);
+const pickLength = (mode: NarrativeLengthMode) => {
+  settings.narrativeLength = normalizeNarrativeLength({ ...settings.narrativeLength, mode });
+  setNarrativeLength(settings.narrativeLength);
+};
+/** 自定义上下限改完收口一次：夹进 100–6000，且保证 下限 ≤ 上限 */
+const commitLengthRange = () => {
+  settings.narrativeLength = normalizeNarrativeLength(settings.narrativeLength);
+  setNarrativeLength(settings.narrativeLength);
+};
+watch(
+  () => settings.narrativeLength,
+  (v) => setNarrativeLength(normalizeNarrativeLength(v)),
+  { deep: true },
+);
+
 // 应用动画设置
 const applyAnimationSettings = () => {
   const transitionSeconds = settings.fastAnimations ? 0.12 : 0.2;
@@ -1168,6 +1247,7 @@ const resetSettings = async () => {
     // [B-6] 这五项以前漏了：确认框写的是「清除全部自定义配置」，
     // 引号口径、地图分层、文本替换规则和 NSFW 开关却原样留着。
     dialogueQuote: DEFAULT_DIALOGUE_QUOTE_STYLE as DialogueQuoteStyle,
+    narrativeLength: { ...DEFAULT_NARRATIVE_LENGTH } as NarrativeLengthSetting,
     realmLayeredMap: false,
     replaceRules: [] as TextReplaceRule[],
     enableNsfwMode: true,
@@ -1175,6 +1255,7 @@ const resetSettings = async () => {
   });
   // 引号口径在纯函数层另存快照（正文清洗与提示词拼装读的是它），必须显式推一次
   setDialogueQuoteStyle(settings.dialogueQuote);
+  setNarrativeLength(settings.narrativeLength);
   await saveSettings();
   toast.info('设置已重置为默认值');
 };

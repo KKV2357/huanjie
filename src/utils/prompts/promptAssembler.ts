@@ -8,6 +8,7 @@ import { PRESET_EXTRA_MAX_CHARS } from '@/services/prompts/stPresetImport';
 import { getRuntimePresetPlan } from '@/services/prompts/stPresetLibrary';
 import { dialogueQuoteRule } from '@/utils/dialogueQuotes';
 import { getDialogueQuoteStyle } from '@/utils/dialogueQuotePref';
+import { narrativeLengthRule } from '@/utils/narrativeLength';
 import {
   joinLayeredSections,
   summarizeLayers,
@@ -287,6 +288,20 @@ export async function buildSystemPromptSections(
     }
   } else {
     skipped.push({ id: 'preset', layer: 'preset', reason: '本局未导入外部预设' });
+  }
+
+  // 4.8 正文篇幅（玩家设置）：刻意放在预设之后 —— 预设正文是后注入的高优先级段，
+  //     字数规则若排在它前面，模型会按预设的「字数要求」写，设置项又成摆设。
+  const lengthRule = narrativeLengthRule();
+  if (lengthRule) {
+    sections.push({
+      id: 'narrativeLength',
+      layer: 'format',
+      content: lengthRule,
+      note: '设置里的正文字数，优先于预设的字数要求',
+    });
+  } else {
+    skipped.push({ id: 'narrativeLength', layer: 'format', reason: '设置为「跟随预设」，不额外规定字数' });
   }
 
   // [本地改造] 模型兼容档放在最末 —— 模型最后读到的是「只输出正文、别漂移」，

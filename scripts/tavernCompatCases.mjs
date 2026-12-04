@@ -3680,6 +3680,48 @@ console.log('\n[预设管线] prompt_order 选取与未列入条目')
   check('位置 1（ABSOLUTE）才进深度注入', buildPresetPlan(absolute, {}).injections.length === 1 && buildPresetPlan(absolute, {}).systemText === '')
 }
 
+console.log('\n[预设条目开关] 面板关掉的条目必须真的不发')
+{
+  const { buildPresetPlan } = await import('../.tmp-test/prompts/presetPipeline.js')
+  const P = (identifier, name, content, extra = {}) => ({ identifier, name, content, role: 'system', ...extra })
+  // 一份典型的 ST 预设：导入那一刻「第二人称」是开的
+  const preset = {
+    prompts: [P('first', '第一人称', '用第一人称。'), P('second', '第二人称', '用第二人称。')],
+    prompt_order: [{ character_id: 100000, order: [{ identifier: 'first', enabled: false }, { identifier: 'second', enabled: true }] }],
+  }
+  const before = buildPresetPlan(preset, {})
+  check('导入时：第二人称在发', before.systemText.includes('用第二人称。'), before.systemText)
+  check('导入时：第一人称没发', !before.systemText.includes('用第一人称。'))
+
+  // 玩家在面板里把「第二人称」关掉、把「第一人称」打开
+  const enabled = new Map([['first', true], ['second', false]])
+  const after = buildPresetPlan(preset, {}, undefined, { enabled })
+  check('关掉第二人称后不再发', !after.systemText.includes('用第二人称。'), after.systemText)
+  check('打开第一人称后才发', after.systemText.includes('用第一人称。'), after.systemText)
+  check('被关掉的条目在诊断里', after.skipped.some((s) => s.name === '第二人称'))
+
+  // 没传开关时保持原行为（旧调用方 / 诊断用）
+  check('不传开关按 raw 走', buildPresetPlan(preset, {}).systemText === before.systemText)
+}
+
+console.log('\n[正文篇幅] 设置项与提示词规则')
+{
+  const L = await import('../.tmp-test/utils/narrativeLength.js')
+  check('默认跟随预设', L.normalizeNarrativeLength(undefined).mode === 'preset')
+  check('跟随预设时不发规则', L.narrativeLengthRule({ mode: 'preset', min: 1200, max: 2000 }) === '')
+  const detailed = L.narrativeLengthRule({ mode: 'detailed', min: 0, max: 0 })
+  check('详尽档写 1200–2000', detailed.includes('1200–2000'), detailed)
+  check('规则声明优先于预设', detailed.includes('优先于预设'), detailed)
+  const std = L.narrativeLengthRule({ mode: 'standard', min: 0, max: 0 })
+  check('标准档写 800–1200', std.includes('800–1200'), std)
+  const custom = L.narrativeLengthRule({ mode: 'custom', min: 900, max: 1500 })
+  check('自定义区间原样写进去', custom.includes('900–1500'), custom)
+  check('上限超过 6000 被夹', L.normalizeNarrativeLength({ mode: 'custom', min: 100, max: 99999 }).max === L.NARRATIVE_LENGTH_MAX)
+  check('下限低于 100 被夹', L.normalizeNarrativeLength({ mode: 'custom', min: 1, max: 800 }).min === L.NARRATIVE_LENGTH_MIN)
+  check('上下限写反会自动换过来', (() => { const n = L.normalizeNarrativeLength({ mode: 'custom', min: 2000, max: 600 }); return n.min === 600 && n.max === 2000 })())
+  check('未知档位回落跟随预设', L.normalizeNarrativeLength({ mode: 'huge' }).mode === 'preset')
+}
+
 console.log('\n[预设正则] 界面型 HTML 面板脚本不入库')
 {
   const { syncEmbeddedRegex } = await import('../.tmp-test/tavern/regexEngine.js')

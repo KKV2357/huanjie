@@ -348,7 +348,10 @@ function buildPlanFor(preset: StPresetData | null, ctx: PresetMarkerContext): Pr
     // 条目级判定（输出格式、宿主锚点、纯注释）由导入时的分类给出，这里原样沿用，
     // 保证「面板显示的样子」与「实际发出去的提示词」一致。
     const skip = new Set(preset.entries.filter((e) => !e.importable).map((e) => e.identifier))
-    return buildPresetPlan(preset.raw, ctx, undefined, { skip })
+    // [条目开关] 面板里的逐条开关必须在这里落地：raw 只记导入那一刻的 prompt_order，
+    // 不把面板状态传进去，玩家关掉的「第二人称」照样会发（2026-12-04 反馈）。
+    const enabled = new Map(preset.entries.map((e) => [e.identifier, e.enabled !== false]))
+    return buildPresetPlan(preset.raw, ctx, undefined, { skip, enabled })
   }
 
   const selected = new Set(preset.entries.filter((e) => e.enabled && e.importable).map((e) => e.identifier))

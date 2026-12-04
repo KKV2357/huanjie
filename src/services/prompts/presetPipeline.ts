@@ -212,6 +212,15 @@ export function buildPresetPlan(
      * 运行时管线与面板必须同判，否则会出现「面板里关着，实际还在发」。
      */
     skip?: Set<string>
+    /**
+     * [条目开关] 玩家在预设面板里改动过的启用状态。
+     *
+     * 之前这里只认原始 JSON 的 prompt_order：面板里关掉一条，写进的是本库
+     * `entries[].enabled`，而运行时仍按 raw 的 order 重算一遍 —— 关不关没区别，
+     * 面板和实际发出去的提示词各说各话（2026-12-04 玩家反馈「导入后关条目不起效果」）。
+     * 传进来后以面板为准，raw 的顺序与 marker 落位照旧。
+     */
+    enabled?: Map<string, boolean>
   }
 ): PresetPlan {
   if (!isStChatPreset(preset)) return EMPTY_PLAN
@@ -237,7 +246,9 @@ export function buildPresetPlan(
   const hasOrder = orderMap.size > 0
   for (const { p, ord } of indexed) {
     const name = p.name || p.identifier
-    const enabled = ord ? ord.enabled : !hasOrder
+    const fromOrder = ord ? ord.enabled : !hasOrder
+    // [条目开关] 面板改过就以面板为准；没改过的条目沿用原始 prompt_order
+    const enabled = opts?.enabled?.has(p.identifier) ? opts.enabled.get(p.identifier)! : fromOrder
     if (!enabled) {
       skipped.push({ name, reason: ord ? '预设里已关闭' : '预设未列入 prompt_order（酒馆同样不发送）' })
       continue
