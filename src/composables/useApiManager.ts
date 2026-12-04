@@ -24,6 +24,10 @@ const readGameSettings = (): Record<string, unknown> => {
 const saveGameSettings = (patch: Record<string, unknown>) =>
   localStorage.setItem('dad_game_settings', JSON.stringify({ ...readGameSettings(), ...patch }));
 
+/** 去掉手滑粘进去的 Bearer 前缀和首尾空白，避免后续 Authorization 变成 Bearer Bearer xxx。 */
+const normalizeKey = (raw: string | undefined): string =>
+  String(raw || '').trim().replace(/^bearer\s+/i, '').trim();
+
 export const providerName = (p: APIProvider | undefined) => (p ? API_PROVIDER_PRESETS[p]?.name || p : '');
 export const providerPreset = (p: APIProvider) => API_PROVIDER_PRESETS[p];
 
@@ -187,9 +191,11 @@ export function useApiManager() {
 
   /** 用编辑中的地址和密钥临时切换配置去拉模型列表，完成后恢复 */
   const fetchModels = async (draft: Partial<APIConfig>): Promise<string[]> => {
-    if (!draft.url || !draft.apiKey) throw new Error('请先填写 API 地址和密钥');
+    const url = String(draft.url || '').trim();
+    const apiKey = normalizeKey(draft.apiKey);
+    if (!url || !apiKey) throw new Error('请先填写 API 地址和密钥');
     if (isImageProvider(draft.provider as APIProvider)) {
-      return listImageModels({ provider: draft.provider as APIProvider, url: draft.url, apiKey: draft.apiKey });
+      return listImageModels({ provider: draft.provider as APIProvider, url, apiKey });
     }
     const saved = aiService.getConfig();
     try {
@@ -197,8 +203,8 @@ export function useApiManager() {
         mode: 'custom',
         customAPI: {
           provider: draft.provider as APIProvider,
-          url: draft.url,
-          apiKey: draft.apiKey,
+          url,
+          apiKey,
           model: draft.model || 'gpt-6-astra',
           temperature: draft.temperature ?? 0.7,
           maxTokens: draft.maxTokens || 16000,
@@ -214,13 +220,15 @@ export function useApiManager() {
     if (!draft.name?.trim()) throw new Error('请填写配置名称');
     const p = (draft.provider || 'openai') as APIProvider;
     const forceJson = JSON_CAPABLE.includes(p) && !!draft.forceJsonOutput;
-    if (id) store.updateAPI(id, { ...draft, forceJsonOutput: forceJson });
+    const url = String(draft.url || API_PROVIDER_PRESETS[p]?.url || 'https://api.openai.com').trim();
+    const apiKey = normalizeKey(draft.apiKey);
+    if (id) store.updateAPI(id, { ...draft, url, apiKey, forceJsonOutput: forceJson });
     else {
       store.addAPI({
         name: draft.name.trim(),
         provider: p,
-        url: draft.url || API_PROVIDER_PRESETS[p]?.url || 'https://api.openai.com',
-        apiKey: draft.apiKey || '',
+        url,
+        apiKey,
         model: draft.model || API_PROVIDER_PRESETS[p]?.defaultModel || 'gpt-6-astra',
         temperature: draft.temperature ?? 0.7,
         maxTokens: draft.maxTokens || API_PROVIDER_PRESETS[p]?.defaultMaxTokens || 16000,

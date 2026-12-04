@@ -226,8 +226,8 @@
 
             <figure class="preview" :aria-label="t('正文预览')">
               <figcaption>{{ t('预览') }}</figcaption>
-              <p class="p-env">【晨光初破，山岚如纱，自赤褐色的山岩裂隙间蒸腾而起。】</p>
-              <p>竹庐之内，千夜盘膝而坐，双手结出引气印，四周游离的火行灵气仿佛受到无形牵引。</p>
+              <p class="p-env">【晨光初起，山间雾气自褐色岩缝间升起。】</p>
+              <p>竹庐之内，千夜盘膝而坐，双手结出引气印，四周游离的火行灵气向他手边聚拢。</p>
               <p>秦岚站在门边，语速极快：<span class="p-dia">{{ quoteSample }}</span><span class="p-psy">此地已非善地。</span></p>
             </figure>
           </section>

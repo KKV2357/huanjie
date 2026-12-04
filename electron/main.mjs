@@ -266,11 +266,11 @@ function registerApiFetch() {
       return { ok: false, status: 0, text: '', error: '仅支持 GET / POST 请求' }
     }
     // 只透传白名单内的请求头：Authorization 用于鉴权，Accept / Content-Type
-    // 用于协商格式，x-api-key 兼容 Anthropic 风格的中转站。
+    // 用于协商格式；x-api-key / x-goog-api-key 兼容 Anthropic、Gemini 风格中转站。
     const headers = {}
     const source = payload?.headers || {}
     for (const key of Object.keys(source)) {
-      if (['authorization', 'accept', 'content-type', 'x-api-key'].includes(key.toLowerCase())) {
+      if (['authorization', 'accept', 'content-type', 'x-api-key', 'x-goog-api-key'].includes(key.toLowerCase())) {
         headers[key] = String(source[key])
       }
     }

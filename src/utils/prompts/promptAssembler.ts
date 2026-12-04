@@ -301,7 +301,7 @@ export async function buildSystemPromptSections(
       note: '设置里的正文字数，优先于预设的字数要求',
     });
   } else {
-    skipped.push({ id: 'narrativeLength', layer: 'format', reason: '设置为「跟随预设」，不额外规定字数' });
+    skipped.push({ id: 'narrativeLength', layer: 'format', reason: '两个输入框都留空，不额外规定字数' });
   }
 
   // [本地改造] 模型兼容档放在最末 —— 模型最后读到的是「只输出正文、别漂移」，

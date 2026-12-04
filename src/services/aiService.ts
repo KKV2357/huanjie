@@ -92,6 +92,21 @@ type CustomAPIConfig = NonNullable<AIConfig['customAPI']>;
 /** 主进程代理回包（桌面版）；浏览器版没有这个通道 */
 type BridgeFetchResult = { ok: boolean; status: number; text: string; error?: string };
 
+/** 用户经常把「Bearer xxx」整段粘进密钥框，统一还原成裸 key。 */
+function normalizeApiKey(raw: string | undefined): string {
+  return String(raw || '').trim().replace(/^bearer\s+/i, '').trim();
+}
+
+/** 错误提示/日志兜底脱敏，避免上游回包把 key 原样带回界面。 */
+function sanitizeModelErrorText(raw: string): string {
+  return String(raw || '')
+    .replace(/\s+/g, ' ')
+    .replace(/\b(sk|cat)-[A-Za-z0-9_-]{6,}/gi, '$1-***REDACTED***')
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]{6,}/gi, '$1***REDACTED***')
+    .replace(/([?&](?:key|api_key|apikey|token)=)[^&\s"']{6,}/gi, '$1***REDACTED***')
+    .slice(0, 240);
+}
+
 /**
  * 模型列表请求失败：保留原始原因给界面，别被外层兜底文案吃掉。
  * status 供 Gemini 判断是否需要从查询参数认证切换到 Bearer 认证。
@@ -162,12 +177,16 @@ async function requestModelsText(
     const r = await bridge.apiFetch({ url, method: 'GET', headers, timeoutMs: 15000 });
     if (!r.ok) {
       let msg = r.status === 0 ? r.error || '网络错误' : `HTTP ${r.status}`;
+      let snippet = '';
       try {
         const body = JSON.parse(r.text);
         msg = body?.error?.message || body?.message || msg;
       } catch {
-        /* 非 JSON 回包用默认文案 */
+        // 网关有时回 HTML/纯文本，只截取一小段并脱敏，帮你判断是 401/404 还是站点维护。
+        snippet = sanitizeModelErrorText(r.text);
+        if (snippet) msg = `${msg}：${snippet}`;
       }
+      console.warn('[AI服务] 模型列表代理请求失败', { url, status: r.status, message: msg });
       throw new ModelFetchError(typeof msg === 'string' ? msg : JSON.stringify(msg).slice(0, 160), r.status);
     }
     return r.text;
@@ -806,8 +825,10 @@ class AIService {
       throw new Error('请先配置API地址和密钥');
     }
 
-    const { provider, url, apiKey } = this.config.customAPI;
-    const baseUrl = url.replace(/\/+$/, '');
+    const { provider, url } = this.config.customAPI;
+    const apiKey = normalizeApiKey(this.config.customAPI.apiKey);
+    if (!apiKey) throw new Error('API 密钥无效，请检查是否误填了 Bearer 前缀或多余空格');
+    const baseUrl = url.trim().replace(/\/+$/, '');
 
     try {
       switch (provider) {
@@ -817,12 +838,17 @@ class AIService {
           const modelsPath = joinApiUrl(baseUrl, modelsRequestPath('gemini'));
           let text = '';
           try {
-            text = await requestModelsText(`${modelsPath}?key=${apiKey}`, {}, this.getAbortSignal());
+            text = await requestModelsText(`${modelsPath}?key=${encodeURIComponent(apiKey)}`, {}, this.getAbortSignal());
           } catch (error) {
             if (error instanceof ModelFetchError && (error.status === 401 || error.status === 403)) {
               text = await requestModelsText(
                 modelsPath,
-                { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+                {
+                  Authorization: `Bearer ${apiKey}`,
+                  'x-goog-api-key': apiKey,
+                  'x-api-key': apiKey,
+                  Accept: 'application/json',
+                },
                 this.getAbortSignal()
               );
             } else {
@@ -856,7 +882,12 @@ class AIService {
           // 硅基流动 Embedding 模型：使用 sub_type=embedding 过滤
           const text = await requestModelsText(
             joinApiUrl(baseUrl, modelsRequestPath('siliconflow-embedding')),
-            { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+            {
+              Authorization: `Bearer ${apiKey}`,
+              'x-api-key': apiKey,
+              'x-goog-api-key': apiKey,
+              Accept: 'application/json',
+            },
             this.getAbortSignal()
           );
           const models = normalizeModelList(parseModelsPayload(text));
@@ -873,7 +904,12 @@ class AIService {
           const modelsEndpoint = this.getModelsEndpoint(baseUrl, provider);
           const text = await requestModelsText(
             modelsEndpoint,
-            { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+            {
+              Authorization: `Bearer ${apiKey}`,
+              'x-api-key': apiKey,
+              'x-goog-api-key': apiKey,
+              Accept: 'application/json',
+            },
             this.getAbortSignal()
           );
           const models = normalizeModelList(parseModelsPayload(text));
