@@ -39,7 +39,7 @@ export interface GameSettings {
    * 选了哪种就全篇只用哪一种：提示词按它写，正文落库前也按它统一改写。
    */
   dialogueQuote: DialogueQuoteStyle;
-  /** 正文字数：跟随预设 / 精简 / 标准 / 详尽 / 自定义区间 */
+  /** 正文字数：下限 / 上限两个数，0 表示不限 */
   narrativeLength: NarrativeLengthSetting;
   realmLayeredMap: boolean;
   debugMode: boolean;

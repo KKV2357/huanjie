@@ -165,6 +165,42 @@
         </section>
 
         <section class="card">
+          <h4 class="c-name">正文篇幅</h4>
+          <p class="c-desc">每回合正文写多长。填了会优先于预设自带的字数要求；两个框都留空就不额外限制，由预设决定</p>
+          <div class="inline length-row">
+            <label class="length-field">
+              <span>下限</span>
+              <input
+                v-model.number="set.narrativeLength.min"
+                class="gm-field"
+                type="number"
+                min="0"
+                :max="NARRATIVE_LENGTH_LIMIT"
+                placeholder="如 1200"
+                aria-label="正文最少字数"
+                @change="commitLength"
+              />
+              <span class="unit">字</span>
+            </label>
+            <label class="length-field">
+              <span>上限</span>
+              <input
+                v-model.number="set.narrativeLength.max"
+                class="gm-field"
+                type="number"
+                min="0"
+                :max="NARRATIVE_LENGTH_LIMIT"
+                placeholder="如 2000"
+                aria-label="正文最多字数"
+                @change="commitLength"
+              />
+              <span class="unit">字</span>
+            </label>
+          </div>
+          <p class="c-desc length-note">留空为不限；两个都填且填反了会自动对调。上限最大 {{ NARRATIVE_LENGTH_LIMIT }}</p>
+        </section>
+
+        <section class="card">
           <div class="c-row">
             <div>
               <h4 class="c-name">物品审计</h4>
@@ -288,6 +324,7 @@ import ScriptLibraryPanel from '@/components/dashboard/ScriptLibraryPanel.vue';
 import { FONT_OPTIONS, NARRATIVE_SIZE_MIN, NARRATIVE_SIZE_MAX, beginUIScaleGesture, endUIScaleGesture, type NarrativeLeading,  type NarrativeWidth } from '@/utils/readingPrefs';
 import RangeSlider from '@/components/common/RangeSlider.vue';
 import { wrapDialogue, type DialogueQuoteStyle } from '@/utils/dialogueQuotes';
+import { NARRATIVE_LENGTH_LIMIT, normalizeNarrativeLength, setNarrativeLength } from '@/utils/narrativeLength';
 import PageTabs from '@/components/game/PageTabs.vue';
 import SealBadge from '@/components/game/SealBadge.vue';
 import TextReplaceRulesModal from '@/components/common/TextReplaceRulesModal.vue';
@@ -344,6 +381,12 @@ const rename = async () => {
 const quoteSample = computed(() => wrapDialogue('师弟，黑砂岭的人至多半个时辰便会搜上岭来。', set.dialogueQuote));
 
 const rulesOpen = ref(false);
+
+/** 字数两个框失去焦点时收口：夹住 0–6000，写反了自动对调，并立刻推给提示词层 */
+const commitLength = () => {
+  set.narrativeLength = normalizeNarrativeLength(set.narrativeLength);
+  setNarrativeLength(set.narrativeLength);
+};
 
 usePageActions([
   { key: 'import', title: '导入', icon: Upload, onClick: s.importSettings },
@@ -470,6 +513,34 @@ usePageActions([
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+
+/* 正文篇幅：两个数字框并排 */
+.length-row {
+  gap: 1rem;
+}
+
+.length-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 13px;
+  color: var(--cc-text-2);
+}
+
+.length-field .gm-field {
+  width: 92px;
+  font-variant-numeric: tabular-nums;
+}
+
+.length-field .unit {
+  color: var(--cc-text-3);
+}
+
+.length-note {
+  margin-top: 0.45rem;
+  font-size: 12px;
+  color: var(--cc-text-3);
 }
 
 .grow {
