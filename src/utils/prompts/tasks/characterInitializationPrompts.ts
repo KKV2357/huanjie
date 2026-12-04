@@ -315,9 +315,9 @@ export function buildCharacterSelectionsSummary(
 ## 基础信息
 姓名: ${name} | 性别: ${gender} | 种族: ${race} | 年龄: ${age}岁
 
-## 开局时间（仙道历，必须照抄）
+## 开局时间（必须照抄）
 ${openingTime
-  ? `仙道 ${openingTime.年} 年 ${openingTime.月} 月 ${openingTime.日} 日${Number.isFinite(Number(openingTime.小时)) ? `，${String(openingTime.小时).padStart(2, '0')}:${String(openingTime.分钟 ?? 0).padStart(2, '0')}` : ''}
+  ? `${openingTime.年} 年 ${openingTime.月} 月 ${openingTime.日} 日${Number.isFinite(Number(openingTime.小时)) ? `，${String(openingTime.小时).padStart(2, '0')}:${String(openingTime.分钟 ?? 0).padStart(2, '0')}` : ''}
 元数据.时间 必须写成这一组数，不得自行改年份；出生年份 = 开局年 − 年龄 = ${openingTime.年 - age} 年。`
   : `（玩家未指定，程序按「年 = 年龄、正月初一」兜底）`}
 

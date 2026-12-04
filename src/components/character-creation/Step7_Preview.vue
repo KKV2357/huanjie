@@ -115,42 +115,48 @@
         <div class="field field-wide">
           <span class="field-label">
             {{ $t('开局年月日') }}
-            <em>{{ $t('仙道历；出生年份由此与年龄反推') }}</em>
+            <em>{{ $t('出生年份由此与年龄反推') }}</em>
           </span>
           <div class="date-control">
             <input
-              v-model.number="store.characterPayload.开局时间.年"
-              type="number"
+              :value="yearText"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
               class="date-input"
-              :min="minOpeningYear"
-              max="99999"
               :aria-label="$t('开局年')"
-              @input="validateOpeningTime"
+              @input="onDatePartInput('year', $event)"
+              @blur="commitOpeningTime"
+              @keydown.enter.prevent="commitOpeningTime"
             />
             <span class="date-unit">{{ $t('年') }}</span>
             <input
-              v-model.number="store.characterPayload.开局时间.月"
-              type="number"
+              :value="monthText"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
               class="date-input"
-              min="1"
-              max="12"
               :aria-label="$t('开局月')"
-              @input="validateOpeningTime"
+              @input="onDatePartInput('month', $event)"
+              @blur="commitOpeningTime"
+              @keydown.enter.prevent="commitOpeningTime"
             />
             <span class="date-unit">{{ $t('月') }}</span>
             <input
-              v-model.number="store.characterPayload.开局时间.日"
-              type="number"
+              :value="dayText"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
               class="date-input"
-              min="1"
-              max="30"
               :aria-label="$t('开局日')"
-              @input="validateOpeningTime"
+              @input="onDatePartInput('day', $event)"
+              @blur="commitOpeningTime"
+              @keydown.enter.prevent="commitOpeningTime"
             />
             <span class="date-unit">{{ $t('日') }}</span>
           </div>
           <p class="field-hint">
-            {{ $t('开局年不得小于年龄 + 1（出生年份要留在 1 年之后）；每月按 30 天算，日最多 30。') }}
+            {{ $t('最早可从 1 年 1 月 1 日开局，出生年份由年龄反推，可以为 0 或负数；每月按 30 天算，日最多 30。') }}
           </p>
         </div>
         <div class="field">
@@ -392,6 +398,9 @@ import { parseRootElements, practiceElements } from '@/data/spiritRoots'
 import { canSenseQiAt, MIN_QI_SENSE_AGE } from '@/constants/cultivationRequirement'
 import { MORTAL_LIFESPAN_MAX, lifespanBonusOf } from '@/constants/lifespan'
 import { toast } from '@/utils/toast'
+import {
+  OPENING_YEAR_MIN, clampOpeningDate, clampOpeningPart, digitsOnly, openingPartInRange,
+} from '@/utils/openingDate'
 
 const store = useCharacterCreationStore()
 
@@ -688,25 +697,80 @@ watch(
 )
 
 // ---------------- 开局年月日 ----------------
-/** 开局年至少要留在「年龄 + 1」，保证反推出的出生年份不小于 1 年 */
-const minOpeningYear = computed(() => Math.max(1, Math.floor(Number(store.characterPayload.current_age) || 0) + 1))
+/**
+ * 输入框里的文本与 store 里的数字分开存。
+ *
+ * 以前是 `v-model.number` + 每次 input 立刻夹取，清空输入框那一瞬间就被写回 1，
+ * 再敲一个 3 就变成 13 → 月份永远只能得到 0/1/2 结尾的数字。现在输入过程只过滤非数字、
+ * 不夹取，失焦（或回车）时才收口。规则本身在 utils/openingDate.ts，便于回归测试。
+ */
+const yearText = ref('')
+const monthText = ref('')
+const dayText = ref('')
+
+const textOf = (v: unknown) => {
+  const n = Math.floor(Number(v))
+  return Number.isFinite(n) ? String(n) : ''
+}
+
+/** 把 store 里的年月日同步成输入框文本（外部改动、失焦收口后调用） */
+function syncOpeningTexts() {
+  const t = store.characterPayload.开局时间
+  yearText.value = textOf(t.年)
+  monthText.value = textOf(t.月)
+  dayText.value = textOf(t.日)
+}
+
+/** 只清非数字，不夹取 */
+function onDatePartInput(part: 'year' | 'month' | 'day', event: Event) {
+  const el = event.target as HTMLInputElement
+  const digits = digitsOnly(el.value)
+  if (digits !== el.value) el.value = digits
+  if (part === 'year') yearText.value = digits
+  else if (part === 'month') monthText.value = digits
+  else dayText.value = digits
+
+  // 已经落在合法区间的立刻写回 store，下面的预览与提交校验读的是它
+  const n = openingPartInRange(part, digits)
+  if (n === null) return
+  const t = store.characterPayload.开局时间
+  if (part === 'year') t.年 = n
+  else if (part === 'month') t.月 = n
+  else t.日 = n
+}
+
+/** 失焦 / 回车：空值给默认，越界夹回，再把结果写回输入框 */
+function commitOpeningTime() {
+  const t = store.characterPayload.开局时间
+  const before = `${t.年}-${t.月}-${t.日}`
+  t.年 = clampOpeningPart('year', yearText.value, OPENING_YEAR_MIN)
+  t.月 = clampOpeningPart('month', monthText.value, 1)
+  t.日 = clampOpeningPart('day', dayText.value, 1)
+  syncOpeningTexts()
+  if (`${t.年}-${t.月}-${t.日}` !== before) {
+    toast.info(`开局时间已调整为 ${t.年} 年 ${t.月} 月 ${t.日} 日`)
+  }
+}
 
 /** 年 / 月 / 日 各自夹到合法区间；游戏历每月 30 天（gameStateStore 的进位口径） */
 function validateOpeningTime(announce = true) {
   const t = store.characterPayload.开局时间
   const before = `${t.年}-${t.月}-${t.日}`
-  const year = Math.floor(Number(t.年))
-  const month = Math.floor(Number(t.月))
-  const day = Math.floor(Number(t.日))
-  t.年 = Number.isFinite(year) ? Math.min(99999, Math.max(minOpeningYear.value, year)) : minOpeningYear.value
-  t.月 = Number.isFinite(month) ? Math.min(12, Math.max(1, month)) : 1
-  t.日 = Number.isFinite(day) ? Math.min(30, Math.max(1, day)) : 1
+  Object.assign(t, clampOpeningDate({ 年: t.年, 月: t.月, 日: t.日 }))
+  syncOpeningTexts()
   if (announce && `${t.年}-${t.月}-${t.日}` !== before) {
-    toast.info(`开局时间已调整为 仙道 ${t.年} 年 ${t.月} 月 ${t.日} 日`)
+    toast.info(`开局时间已调整为 ${t.年} 年 ${t.月} 月 ${t.日} 日`)
   }
 }
 
-// 年龄变大时，开局年不能低于「年龄 + 1」：跟着往上抬，但不弹提示
+onMounted(() => {
+  if (!store.characterPayload.开局时间) {
+    store.characterPayload.开局时间 = { 年: 1000, 月: 1, 日: 1 }
+  }
+  syncOpeningTexts()
+})
+
+// 年龄变大时不再抬开局年（出生年允许为负），只把月日夹一遍，不弹提示
 // （玩家点的是年龄的加减号，弹「开局时间已调整」只会打扰）
 watch(
   () => store.characterPayload.current_age,

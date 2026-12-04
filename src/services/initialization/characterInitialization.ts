@@ -290,8 +290,8 @@ export function calculateInitialAttributes(baseInfo: CharacterBaseInfo, age: num
  * 玩家指定的开局时间（仙道历）。
  *
  * 没指定就沿用旧口径：年 = 年龄、月日 = 正月初一，出生年正好是 0。
- * 指定了就把年月日夹进合法区间，并保证「开局年 ≥ 年龄 + 1」——
- * 否则反推出来的出生年份会是 0 或负数，年龄就再也不对了。
+ * 指定了就把年月日夹进合法区间：最早 1 年 1 月 1 日。出生年由「开局年 − 年龄」
+ * 反推，可以是 0 或负数（玩家想从「元年」开局、角色已修行数十载时就会这样）。
  * 小时 / 分钟仍随机，不打扰玩家。
  */
 function resolveOpeningTime(
@@ -314,7 +314,7 @@ function resolveOpeningTime(
   const 月 = Number(raw?.月);
   const 日 = Number(raw?.日);
   return {
-    年: Math.min(99999, Math.max(Math.round(age) + 1, Math.round(year))),
+    年: Math.min(99999, Math.max(1, Math.round(year))),
     月: Number.isFinite(月) ? Math.min(12, Math.max(1, Math.round(月))) : 1,
     日: Number.isFinite(日) ? Math.min(30, Math.max(1, Math.round(日))) : 1,
     小时,

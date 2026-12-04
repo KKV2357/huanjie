@@ -96,7 +96,9 @@ export function randomBirthday(): { 月: number; 日: number } {
  *
  * 这两种都不是玩家或 AI 给的生辰，不能当成「既有生日」照抄 —— 占位值是 truthy 对象，
  * 拿它当既有值就会绕过随机摇生辰那段，全服主角又回到「人人正月初一」。
- * 真正的 AI 生辰年一定 > 0，所以不会被误判。
+ *
+ * 判定只认「年 === 0 且正月初一」这一种：出生年现在允许是负数（开局 1 年、角色几十岁），
+ * 用「年 <= 0」当占位会把负年份的真实生辰一起误伤。
  */
 export function hasRealBirthday(input: unknown): boolean {
   if (!input || typeof input !== 'object') return false;
@@ -108,7 +110,7 @@ export function hasRealBirthday(input: unknown): boolean {
   // 日按 1~31 收（AI 可能写 30/31 日），真正落到出生日期时由
   // birthdateFromAgeWithBirthday 统一夹到 28，不在这里提前否定。
   if (!(日 >= 1 && 日 <= 31)) return false;
-  return !(年 <= 0 && 月 === 1 && 日 === 1);
+  return !(年 === 0 && 月 === 1 && 日 === 1);
 }
 
 /**

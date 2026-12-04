@@ -476,11 +476,18 @@ async function createCharacter() {
     return;
   }
 
-  // 开局年月日：年份必须让出生年份落在 1 年之后，月日落在 1~12 / 1~30
+  // 开局年月日：最早 1 年 1 月 1 日；出生年由「开局年 − 年龄」反推，允许为 0 或负数
   const openingTime = store.characterPayload.开局时间;
-  const yearFloor = Math.floor(store.characterPayload.current_age) + 1;
-  if (!openingTime || !Number.isFinite(Number(openingTime.年)) || Number(openingTime.年) < yearFloor) {
-    toast.error(`开局年份太早：至少要留在 ${yearFloor} 年，否则反推出的出生年份会小于 1 年。请回到最后一步调整。`);
+  if (
+    !openingTime ||
+    !Number.isFinite(Number(openingTime.年)) ||
+    Number(openingTime.年) < 1 ||
+    Number(openingTime.月) < 1 ||
+    Number(openingTime.月) > 12 ||
+    Number(openingTime.日) < 1 ||
+    Number(openingTime.日) > 30
+  ) {
+    toast.error('开局日期不合规：最早为 1 年 1 月 1 日，月份 1~12、日 1~30。请回到最后一步调整。');
     store.goToStep(6);
     return;
   }
