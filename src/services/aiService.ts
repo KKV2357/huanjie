@@ -89,6 +89,103 @@ export interface AIConfig {
 /** 一次请求实际使用的 API 配置（显式传参，不再临时改写 this.config.customAPI） */
 type CustomAPIConfig = NonNullable<AIConfig['customAPI']>;
 
+/** 主进程代理回包（桌面版）；浏览器版没有这个通道 */
+type BridgeFetchResult = { ok: boolean; status: number; text: string; error?: string };
+
+/**
+ * 模型列表请求失败：保留原始原因给界面，别被外层兜底文案吃掉。
+ * status 供 Gemini 判断是否需要从查询参数认证切换到 Bearer 认证。
+ */
+class ModelFetchError extends Error {
+  status: number;
+  constructor(message: string, status = 0) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/**
+ * 统一解析各家的模型列表返回：
+ * - OpenAI 兼容：{ data: [{ id }] }
+ * - Gemini：{ models: [{ name }] }
+ * - 部分中转站：顶层数组、{ models: ["m"] }、{ data: ["m"] }、{ results: [{ id }] }
+ */
+function normalizeModelList(payload: unknown): string[] {
+  const root = payload as Record<string, unknown> | undefined;
+  const rows: unknown[] = Array.isArray(payload)
+    ? payload
+    : Array.isArray(root?.data) ? root.data
+    : Array.isArray(root?.models) ? root.models
+    : Array.isArray(root?.results) ? root.results
+    : [];
+  const out: string[] = [];
+  for (const row of rows) {
+    const raw = typeof row === 'string'
+      ? row
+      : row && typeof row === 'object'
+        ? String(
+            (row as Record<string, unknown>).id ??
+            (row as Record<string, unknown>).name ??
+            (row as Record<string, unknown>).model ??
+            (row as Record<string, unknown>).model_name ??
+            ''
+          )
+        : '';
+    const id = raw.replace(/^models\//, '').trim();
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/**
+ * 拉取模型列表的原始文本。桌面版优先走主进程代理 —— app:// 自定义源下直连
+ * 第三方 API 会触发 CORS 预检，福利站 / 中转站通常不返回跨域头，请求根本到不了服务端。
+ * 浏览器版没有桥接，回落到 axios。
+ */
+async function requestModelsText(
+  url: string,
+  headers: Record<string, string>,
+  signal?: AbortSignal
+): Promise<string> {
+  const bridge = (window as any).huanJieBridge as
+    | {
+        apiFetch?: (p: {
+          url: string;
+          method: string;
+          headers: Record<string, string>;
+          timeoutMs: number;
+        }) => Promise<BridgeFetchResult>;
+      }
+    | undefined;
+
+  if (bridge?.apiFetch) {
+    const r = await bridge.apiFetch({ url, method: 'GET', headers, timeoutMs: 15000 });
+    if (!r.ok) {
+      let msg = r.status === 0 ? r.error || '网络错误' : `HTTP ${r.status}`;
+      try {
+        const body = JSON.parse(r.text);
+        msg = body?.error?.message || body?.message || msg;
+      } catch {
+        /* 非 JSON 回包用默认文案 */
+      }
+      throw new ModelFetchError(typeof msg === 'string' ? msg : JSON.stringify(msg).slice(0, 160), r.status);
+    }
+    return r.text;
+  }
+
+  const response = await axios.get(url, { headers, signal, timeout: 15000 });
+  return typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
+}
+
+/** 把回包文本解析成 JSON；不是 JSON 时给出能直接看懂的报错 */
+function parseModelsPayload(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new ModelFetchError('模型列表接口返回的不是 JSON，请检查 API 地址是否正确');
+  }
+}
+
 type APIConfigInput = {
   provider: APIProvider;
   url: string;
@@ -716,49 +813,32 @@ class AIService {
       switch (provider) {
         case 'gemini': {
           // Gemini API: GET /v1beta/models?key={apiKey}
-          // 注意：官方Gemini使用查询参数，但某些中转服务可能使用Bearer token
+          // 官方用查询参数；中转站可能改用 Bearer，401/403 时切换一次。
+          const modelsPath = joinApiUrl(baseUrl, modelsRequestPath('gemini'));
+          let text = '';
           try {
-            // 首先尝试使用查询参数方式（官方Gemini格式）
-            const response = await axios.get(`${joinApiUrl(baseUrl, modelsRequestPath('gemini'))}?key=${apiKey}`, {
-              signal: this.getAbortSignal(),
-              timeout: 10000
-            });
-
-            // 过滤出支持 generateContent 的模型
-            const models = response.data.models || [];
-            return models
-              .filter((m: any) => m.supportedGenerationMethods?.includes('generateContent'))
-              .map((m: any) => m.name.replace('models/', ''));
+            text = await requestModelsText(`${modelsPath}?key=${apiKey}`, {}, this.getAbortSignal());
           } catch (error) {
-            // 如果查询参数方式失败，尝试使用Bearer token方式（中转服务可能使用）
-            if (axios.isAxiosError(error) && error.response?.status === 401) {
-              console.warn('[AI服务] Gemini查询参数认证失败，尝试Bearer token方式');
-              try {
-                const response = await axios.get(joinApiUrl(baseUrl, modelsRequestPath('gemini')), {
-                  headers: { 'Authorization': `Bearer ${apiKey}` },
-                  signal: this.getAbortSignal(),
-                  timeout: 10000
-                });
-
-                const models = response.data.models || [];
-                return models
-                  .filter((m: any) => m.supportedGenerationMethods?.includes('generateContent'))
-                  .map((m: any) => m.name.replace('models/', ''));
-              } catch (bearerError) {
-                console.error('[AI服务] Bearer token方式也失败:', bearerError);
-              }
+            if (error instanceof ModelFetchError && (error.status === 401 || error.status === 403)) {
+              text = await requestModelsText(
+                modelsPath,
+                { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+                this.getAbortSignal()
+              );
+            } else {
+              throw error;
             }
-
-            console.error('[AI服务] Gemini模型列表获取失败:', error);
-            // 如果所有方式都失败，返回常用模型
-            console.warn('[AI服务] 返回Gemini预设模型列表');
-            return [
-              'gemini-3.8-flash',
-              'gemini-3.7-flash',
-              'gemini-3.5-flash-lite',
-              'gemini-3.1-pro-preview'
-            ];
           }
+          const payload = parseModelsPayload(text) as { models?: unknown };
+          const rows = Array.isArray(payload?.models) ? payload.models : [];
+          // 中转站常省略 supportedGenerationMethods：字段存在时才按它过滤。
+          const usable = rows.filter((m: any) => {
+            const methods = m && typeof m === 'object' ? m.supportedGenerationMethods : null;
+            return !Array.isArray(methods) || methods.includes('generateContent');
+          });
+          const models = normalizeModelList({ models: usable });
+          if (!models.length) throw new ModelFetchError('该 API 没有返回可用的生成模型');
+          return models;
         }
 
         case 'claude': {
@@ -774,30 +854,14 @@ class AIService {
 
         case 'siliconflow-embedding': {
           // 硅基流动 Embedding 模型：使用 sub_type=embedding 过滤
-          try {
-            const response = await axios.get(joinApiUrl(baseUrl, modelsRequestPath('siliconflow-embedding')), {
-              headers: { 'Authorization': `Bearer ${apiKey}` },
-              signal: this.getAbortSignal(),
-              timeout: 10000
-            });
-
-            const models = response.data.data?.map((m: any) => m.id) || [];
-            if (models.length > 0) {
-              return models;
-            }
-          } catch (fetchError) {
-            console.warn('[AI服务] 获取硅基流动Embedding模型列表失败:', fetchError);
-          }
-          // 返回预设的 Embedding 模型列表
-          return [
-            'BAAI/bge-m3',
-            'Pro/BAAI/bge-m3',
-            'BAAI/bge-large-zh-v1.5',
-            'BAAI/bge-large-en-v1.5',
-            'Qwen/Qwen3-Embedding-8B',
-            'Qwen/Qwen3-Embedding-4B',
-            'Qwen/Qwen3-Embedding-0.6B'
-          ];
+          const text = await requestModelsText(
+            joinApiUrl(baseUrl, modelsRequestPath('siliconflow-embedding')),
+            { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+            this.getAbortSignal()
+          );
+          const models = normalizeModelList(parseModelsPayload(text));
+          if (!models.length) throw new ModelFetchError('该 API 没有返回 Embedding 模型');
+          return models;
         }
 
         case 'openai':
@@ -807,31 +871,21 @@ class AIService {
         default: {
           // OpenAI 兼容 API: 不同提供商的 models 端点可能不同
           const modelsEndpoint = this.getModelsEndpoint(baseUrl, provider);
-          try {
-            const response = await axios.get(modelsEndpoint, {
-              headers: { 'Authorization': `Bearer ${apiKey}` },
-              signal: this.getAbortSignal(),
-              timeout: 10000
-            });
-
-            const models = response.data.data?.map((m: any) => m.id) || [];
-
-            // 如果成功获取到模型列表，返回
-            if (models.length > 0) {
-              return models;
-            }
-
-            // 如果返回空列表，根据provider返回预设列表
-            console.warn('[AI服务] API返回空模型列表，使用预设列表');
-            return this.getPresetModels(provider, baseUrl);
-          } catch (fetchError) {
-            // 如果获取失败，返回预设模型列表
-            console.warn('[AI服务] 获取模型列表失败，使用预设列表:', fetchError);
-            return this.getPresetModels(provider, baseUrl);
+          const text = await requestModelsText(
+            modelsEndpoint,
+            { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+            this.getAbortSignal()
+          );
+          const models = normalizeModelList(parseModelsPayload(text));
+          if (!models.length) {
+            throw new ModelFetchError('该 API 返回的模型列表为空，请检查地址与密钥是否正确');
           }
+          return models;
         }
       }
     } catch (error) {
+      // 明确原因直接透传给界面，不再套一层笼统的「请检查网络和API配置」
+      if (error instanceof ModelFetchError) throw error;
       console.error('[AI服务] 获取模型列表失败:', error);
       if (axios.isAxiosError(error)) {
         if (error.response?.status === 401) {
@@ -846,51 +900,6 @@ class AIService {
       }
       throw new Error('获取模型列表失败，请检查网络连接和API配置');
     }
-  }
-
-  /**
-   * 获取预设模型列表（当API获取失败时使用）
-   */
-  private getPresetModels(provider: APIProvider, baseUrl: string): string[] {
-    // 根据URL判断是否为硅基流动
-    if (baseUrl.includes('siliconflow.cn')) {
-      console.log('[AI服务] 检测到硅基流动API，返回硅基流动预设模型列表');
-      return [
-        'Qwen/Qwen3.5-397B-A17B',
-        'Qwen/Qwen3.5-35B-A3B',
-        'Qwen/Qwen3-Next-80B-A3B-Instruct',
-        'deepseek-ai/DeepSeek-V4.1-Flash',
-        'deepseek-ai/DeepSeek-V4-Pro',
-        'BAAI/bge-m3',
-        'Pro/Qwen/Qwen3.5-397B-A17B',
-        'Pro/deepseek-ai/DeepSeek-V4.1-Flash'
-      ];
-    }
-
-    // DeepSeek预设模型
-    if (provider === 'deepseek' || baseUrl.includes('deepseek.com')) {
-      return [
-        'deepseek-flash',
-        'deepseek-v4-pro'
-      ];
-    }
-
-    // OpenAI预设模型
-    if (provider === 'openai' || baseUrl.includes('openai.com')) {
-      return [
-        'gpt-6-astra',
-        'gpt-6-sol',
-        'gpt-6-luna'
-      ];
-    }
-
-    // 默认返回通用模型列表
-    return [
-      'gpt-6-astra',
-      'gpt-6-sol',
-      'gpt-6-luna',
-      'deepseek-flash'
-    ];
   }
 
   /**

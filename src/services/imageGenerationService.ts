@@ -52,12 +52,41 @@ async function urlToDataUrl(url: string): Promise<string> {
 
 export async function listImageModels(api: Pick<APIConfig, 'provider' | 'url' | 'apiKey'>): Promise<string[]> {
   const url = api.provider === 'nai' ? naiModelsUrl(api.url) : gptModelsUrl(api.url);
-  const response = await axios.get(url, {
-    headers: { ...bearer(api.apiKey), Accept: 'application/json' },
-    timeout: 20_000,
-  });
-  const rows = Array.isArray(response.data?.data) ? response.data.data : [];
-  return rows.map((row: { id?: string }) => String(row?.id || '').trim()).filter(Boolean);
+  const headers = { ...bearer(api.apiKey), Accept: 'application/json' };
+  let text: string;
+  // 桌面版走主进程代理：app:// 自定义源下直连会被 CORS 拦，模型列表同样拿不到。
+  const bridge = (window as any).huanJieBridge as
+    | {
+        apiFetch?: (p: {
+          url: string;
+          method: string;
+          headers: Record<string, string>;
+          timeoutMs: number;
+        }) => Promise<{ ok: boolean; status: number; text: string; error?: string }>;
+      }
+    | undefined;
+  if (bridge?.apiFetch) {
+    const r = await bridge.apiFetch({ url, method: 'GET', headers, timeoutMs: 20_000 });
+    if (!r.ok) throw new Error(r.status === 0 ? r.error || '网络错误' : `HTTP ${r.status}`);
+    text = r.text;
+  } else {
+    const response = await axios.get(url, { headers, timeout: 20_000 });
+    text = typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
+  }
+  let payload: any;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    throw new Error('模型列表接口返回的不是 JSON');
+  }
+  const rows: unknown[] = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.data) ? payload.data
+    : Array.isArray(payload?.models) ? payload.models
+    : [];
+  return rows
+    .map((row) => String(typeof row === 'string' ? row : (row as any)?.id || (row as any)?.name || '').trim())
+    .filter(Boolean);
 }
 
 export async function testImageConnection(api: Pick<APIConfig, 'provider' | 'url' | 'apiKey' | 'name'>): Promise<string[]> {

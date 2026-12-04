@@ -1,5 +1,22 @@
 # 更新日志
 
+## V1.1.5 (2026-12-04)
+
+API 设置页「获取模型列表」在桌面版拿不到真实模型：请求被 `app://` 自定义源的 CORS 拦掉，代码又把异常吞了、返回一批根本不存在的预设模型名，界面还提示「获取成功」。
+
+### 修复
+
+- **模型列表改走主进程代理**：新增通用 API 请求通道 `huanjie-api-fetch`（`electron/main.mjs` + `electron/preload.cjs`），仿照决策模型代理用 `net.fetch` 转发 GET / POST，只放行 http/https 与 `Authorization` / `Accept` / `Content-Type` / `x-api-key` 四类请求头，彻底绕开 `app://huanjie` 下的 CORS 预检。浏览器部署没有桥接时仍回落 axios。
+- **不再编造模型**：OpenAI / DeepSeek / 火山 / 自定义 / 硅基流动 Embedding / Gemini 拉取失败或返回空列表时，把具体原因抛给界面（「该 API 返回的模型列表为空」「模型列表接口返回的不是 JSON」等），不再静默回退到 `gpt-6-astra` / `deepseek-flash` 这类占位模型；界面在失败时清空列表并报错。
+- **兼容多家返回格式**：解析不再只认 `data[].id`，同时支持顶层数组、`models` / `results` 字段，以及字符串数组与 `id` / `name` / `model` / `model_name` 键名；Gemini 的 `supportedGenerationMethods` 改为字段存在时才过滤，中转站省略该字段不再把模型全滤空。
+- **生图渠道同样修**：NAI / GPT 图片配置下的模型列表也走代理通道并兼容多种返回格式。
+- Claude 仍返回常用模型列表（官方没有模型列表端点），这一条保持原行为。
+
+### 打包与工程
+
+- `package.json` / `package-lock.json` 1.1.5，Android `versionCode 115 / versionName 1.1.5`。
+- `vue-tsc` 0 错、生产构建通过；`dist/HuanJie.js` 已核对包含新的报错文案。
+
 ## V1.1.4 (2026-12-04)
 
 两块：开局日期（月份框输不进 3~9、开局年最早只能到「年龄 + 1」、年份前挂着「仙道」），以及功法进度（正文里打坐涨了修为，功法页却一直停在 0）。

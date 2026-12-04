@@ -550,6 +550,7 @@ const loadModels = async () => {
     dropdown.value = true;
     toast.success(`获取到 ${fetched.value.length} 个模型`);
   } catch (e) {
+    fetched.value = [];
     toast.error(`获取模型列表失败：${(e as Error).message}`);
   } finally {
     fetching.value = false;
