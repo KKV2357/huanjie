@@ -22,6 +22,11 @@ import { updateMasteredSkills } from './masteredSkillsCalculator';
 import { explicitSpellEffect } from './spellEffect';
 import { rankOf } from './spellRank';
 import { clampRankToBook, normalizeSpellUnlockLayers } from './techniqueSpellPolicy';
+import {
+  accrueTechniqueExperience,
+  syncTechniqueExperienceFromPct,
+  syncTechniqueExperienceFromPoints,
+} from './techniqueAccrual';
 import { layerFromProgress } from './techniqueLayers';
 import { experienceOf, progressPctOf, totalExperienceOf } from './techniqueExperience';
 import {  assembleSystemPrompt, wrapPresetExtra } from './prompts/promptAssembler';
@@ -3575,6 +3580,19 @@ ${step1Text}
     // ctx 一批指令共用一份：`give` 刚发出去还没落库的东西，同批的 `equip` 也找得到。
     const itemOpCtx = createItemOpContext(saveData);
 
+    /**
+     * 存档里这本书现在的样子（只认功法）。
+     * 修功法物品时要把旧进度带过去：AI 重写一件物品是把整件照抄一遍，
+     * 没改的 `修炼进度 / 经验值` 常被写成 0 或丢掉，照它的新值就等于把进度清零。
+     */
+    const existingBookOf = (id: unknown): any => {
+      const key = typeof id === 'string' ? id.trim() : '';
+      if (!key || !saveData || typeof saveData !== 'object') return undefined;
+      const bag = (saveData as any)?.角色?.背包?.物品;
+      const item = bag && typeof bag === 'object' ? bag[key] : undefined;
+      return item && typeof item === 'object' && item.类型 === '功法' ? item : undefined;
+    };
+
     const normalizeCommandKey = (key: unknown): unknown => {
       if (typeof key !== 'string') return key;
       const trimmed = key.trim();
@@ -3894,7 +3912,7 @@ ${step1Text}
         for (const [id, item] of Object.entries(cmd.value as Record<string, unknown>)) {
           if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
           let itemValue: any = { ...(item as Record<string, any>) };
-          if (itemValue.类型 === '功法') itemValue = this._repairTechniqueItem(itemValue);
+          if (itemValue.类型 === '功法') itemValue = this._repairTechniqueItem(itemValue, existingBookOf(itemValue.物品ID));
           const itemId =
             typeof itemValue.物品ID === 'string' && itemValue.物品ID.trim() ? itemValue.物品ID.trim() : id;
           itemValue.物品ID = itemId;
@@ -3919,7 +3937,7 @@ ${step1Text}
           (typeof (cmd.value as any).类型 === 'string' && (cmd.value as any).类型))
       ) {
         let itemValue: any = cmd.value;
-        if (itemValue.类型 === '功法') itemValue = this._repairTechniqueItem(itemValue);
+        if (itemValue.类型 === '功法') itemValue = this._repairTechniqueItem(itemValue, existingBookOf(itemValue.物品ID));
         const itemId =
           typeof itemValue.物品ID === 'string' && itemValue.物品ID.trim()
             ? itemValue.物品ID.trim()
@@ -3952,7 +3970,7 @@ ${step1Text}
 
         // 若是功法物品，补齐功法技能等字段，避免后续校验/显示异常
         if (itemValue && typeof itemValue === 'object' && itemValue.类型 === '功法') {
-          itemValue = this._repairTechniqueItem(itemValue);
+          itemValue = this._repairTechniqueItem(itemValue, existingBookOf(itemValue.物品ID));
         }
 
         const itemId =
@@ -3999,7 +4017,7 @@ ${step1Text}
           Array.from(inventoryRootKeys).some((root) => cmd.key.startsWith(root + '.')));
 
       if (isInventoryItemCreation && cmd.value && typeof cmd.value === 'object' && cmd.value.类型 === '功法') {
-        out.push({ ...cmd, value: this._repairTechniqueItem(cmd.value) });
+        out.push({ ...cmd, value: this._repairTechniqueItem(cmd.value, existingBookOf((cmd.value as any).物品ID ?? String(cmd.key).split('.').pop())) });
         continue;
       }
 
@@ -4014,44 +4032,12 @@ ${step1Text}
   }
 
   /**
-   * 【功法经验】修炼推进境界时，正在修的那本书同步涨同样的点数。
-   *
-   * 玩家口径：甲以 A 功法修炼，境界涨 X 点修为，A 就涨 X 点经验，B 的进度停滞。
-   * 所以这里有且只有一个入口 —— `add 角色.属性.境界.当前进度` 的正增量，
-   * 不认其它任何路径，杜绝「打坐加了修为、书却没动」和「丹药也灌书」两种偏差。
-   *
-   * 经验攒满即止（夹在总经验上）：书练满了就不再长进，多出的修为只进境界。
+   * 【功法经验】结算规则已挪到 `utils/techniqueAccrual`（不依赖 Vue，能单测）。
+   * 现在的入口不再只看 `add 角色.属性.境界.当前进度`，而是 executeCommand 里
+   * 比对「指令执行前/后」的境界进度取正增量 —— AI 若用 `set` 整块改写境界，
+   * 以前那条 add 专用钩子根本不触发，正文写了打坐、书本一点不动。
    */
-  private _accrueTechniqueExperience(saveData: any, gain: number): void {
-    if (!(gain > 0)) return;
-    const tech = (saveData as any)?.角色?.功法 ?? {};
-    const bag = (saveData as any)?.角色?.背包?.物品 ?? {};
-    const id =
-      tech?.功法套装?.主修 ||
-      tech?.当前功法ID ||
-      (saveData as any)?.角色?.修炼?.修炼功法?.物品ID ||
-      Object.keys(bag).find((k) => (bag as any)[k]?.类型 === '功法' && (bag as any)[k]?.已装备 === true);
-    if (!id) return;
-    const book = (bag as any)[id];
-    if (!book || book.类型 !== '功法') return;
-
-    const total = totalExperienceOf(book);
-    const nextExp = Math.min(total, experienceOf(book) + gain);
-    const pct = progressPctOf(nextExp, total);
-
-    book.经验值 = nextExp;
-    // 旧字段继续镜像：功法页的进度条、存档一致性校验、旧版 AI 指令都还读它们
-    book.修炼进度 = pct;
-    book.当前层 = layerFromProgress(book, pct);
-
-    if (!tech.功法进度 || typeof tech.功法进度 !== 'object') tech.功法进度 = {};
-    const entry = tech.功法进度[id] && typeof tech.功法进度[id] === 'object' ? tech.功法进度[id] : {};
-    entry.熟练度 = pct;
-    if (!Array.isArray(entry.已解锁技能)) entry.已解锁技能 = [];
-    tech.功法进度[id] = entry;
-  }
-
-  private _repairTechniqueItem(item: any): any {
+  private _repairTechniqueItem(item: any, existing?: any): any {
     if (!item || typeof item !== 'object') return item;
     if (item.类型 !== '功法') return item;
 
@@ -4080,13 +4066,24 @@ ${step1Text}
 
     // [功法经验] 权威是 经验值（点数），修炼进度 只作百分比镜像。
     // 旧档没有 经验值 时按 修炼进度 × 总经验 折算一次，之后就以点数为准。
+    //
+    // 这里取「三条来路的最大值」：AI 传的 经验值、AI 传的 修炼进度 折出来的点数、
+    // 以及**存档里这本书原有的经验**。原因：AI 重写一件功法（换个 当前层、补个 已解锁技能）
+    // 时会把整件物品照抄一遍，没改的 修炼进度 常被写成 0 或干脆丢掉，
+    // 要是以它为准，玩家攒下的进度每被重写一次就清零一次。
     const totalXp = totalExperienceOf(repaired);
-    const legacyPct = Math.max(0, Math.min(100, typeof repaired.修炼进度 === 'number' && Number.isFinite(repaired.修炼进度) ? repaired.修炼进度 : 0));
+    const clampPct = (v: unknown) =>
+      Math.max(0, Math.min(100, typeof v === 'number' && Number.isFinite(v) ? v : 0));
+    const legacyPct = clampPct(repaired.修炼进度);
     const rawXp = typeof repaired.经验值 === 'number' && Number.isFinite(repaired.经验值) ? repaired.经验值 : -1;
-    const xp = Math.max(0, Math.min(totalXp, rawXp >= 0 ? rawXp : Math.round((legacyPct / 100) * totalXp)));
+    const incomingXp = rawXp >= 0 ? rawXp : Math.round((legacyPct / 100) * totalXp);
+    const keptXp = existing && typeof existing === 'object' ? experienceOf(existing) : 0;
+    const xp = Math.max(0, Math.min(totalXp, Math.max(incomingXp, keptXp)));
     repaired.经验值 = xp;
     const progress = progressPctOf(xp, totalXp);
     repaired.修炼进度 = progress;
+    // 层数跟着经验走：AI 写死的 当前层 常常一直停在 1，页面就成了「经验在涨、层数不动」
+    repaired.当前层 = layerFromProgress(repaired, progress);
 
     if (!Array.isArray(repaired.功法技能)) {
       repaired.功法技能 = [];
@@ -4326,6 +4323,11 @@ ${step1Text}
         }
       }
     }
+    // [功法经验] 记下这条指令执行前的境界进度：执行完用「前后差」结算功法经验。
+    // 不能只认 `add 角色.属性.境界.当前进度` —— AI 常把境界整块 set（连名称/阶段一起写），
+    // 那时 add 钩子根本不触发，正文里写了打坐、功法页却一动不动。
+    const realmProgressBefore = Number(get(saveData, '角色.属性.境界.当前进度', 0)) || 0;
+
     switch (action) {
       case 'set':
         set(saveData, path, value);
@@ -4366,12 +4368,6 @@ ${step1Text}
               set(saveData, path, max);
             }
           }
-        }
-
-        // [功法经验] 境界修为涨多少，正在修的那本书就涨多少经验。
-        // 只走正增量：突破时进度被重置，那是 set/负数，不会反过来扣书。
-        if (path === '角色.属性.境界.当前进度' && value > 0) {
-          this._accrueTechniqueExperience(saveData, value);
         }
 
         // [时间进位] add 分钟/小时 越界时要真的进位。以前 22:50 + 90 分会落成 22:140，
@@ -4451,26 +4447,46 @@ ${step1Text}
         throw new Error(`未知的操作类型: ${action}`);
     }
 
-    // 功法进度镜像：UI/功法系统主要读取背包物品上的修炼进度/已解锁技能
-    // AI 往往只更新 `角色.功法.功法进度.<功法ID>.*`，导致“变量更新了，但功法面板还不动”。
-    // 仅在物品存在且类型为功法时同步，避免凭空创建背包物品。
+    // ─── [功法经验] 结算：境界进度涨了多少，正在修的那本书就涨多少经验 ───
+    // 用「执行前 / 执行后」的差值，所以 add / set 整块境界 / set 当前进度 都能记上；
+    // 突破时进度归零是负增量，这里不扣书。
+    const realmProgressAfter = Number(get(saveData, '角色.属性.境界.当前进度', 0)) || 0;
+    const realmGain = realmProgressAfter - realmProgressBefore;
+    if (realmGain > 0) {
+      const accrue = accrueTechniqueExperience(saveData, realmGain);
+      if (accrue.bookId && accrue.applied > 0) {
+        console.log(
+          `[功法经验] +${accrue.applied}（${accrue.after}/${accrue.total}，${accrue.pct}%）→ ${accrue.bookId}`,
+        );
+      }
+    }
+
+    // 功法进度镜像：UI/功法系统主要读取背包物品上的 经验值 / 修炼进度 / 已解锁技能
+    //
+    // 以前这里只把 `熟练度`（0-100）抄到物品的 `修炼进度`，可功法页读的是权威字段
+    // `经验值` —— AI 按老口径 add 熟练度时，页面永远停在 0/总经验。现在一律折成
+    // 经验点数写进 `经验值`，而且只升不降（模型照抄旧值/0 不会把进度抹掉）。
     if (action === 'set' || action === 'add' || action === 'push') {
-      const match = path.match(/^角色\.功法\.功法进度\.([^\.]+)\.(熟练度|已解锁技能)$/);
-      if (match) {
-        const itemId = match[1];
-        const field = match[2];
-        const itemPath = `角色.背包.物品.${itemId}`;
+      const leafMatch = path.match(/^角色\.功法\.功法进度\.([^\.]+)\.(熟练度|已解锁技能)$/);
+      const wholeMatch = path.match(/^角色\.功法\.功法进度\.([^\.]+)$/);
+      const itemPctMatch = path.match(/^角色\.背包\.物品\.([^\.]+)\.(修炼进度|经验值)$/);
+
+      const bookIdOf = leafMatch?.[1] ?? wholeMatch?.[1] ?? itemPctMatch?.[1] ?? '';
+      const fieldOf = leafMatch?.[2] ?? (wholeMatch ? '整块' : itemPctMatch?.[2] ?? '');
+
+      if (bookIdOf && fieldOf && fieldOf !== '整块') {
+        const itemPath = `角色.背包.物品.${bookIdOf}`;
         const item = get(saveData, itemPath);
         if (isPlainObject(item) && (item as any).类型 === '功法') {
-          if (field === '熟练度') {
+          if (fieldOf === '熟练度' || fieldOf === '修炼进度') {
+            // 熟练度 / 修炼进度：百分比 → 经验点数（只升不降），再把镜像字段写齐
             const updated = get(saveData, path);
-            const num = typeof updated === 'number' && Number.isFinite(updated) ? updated : 0;
-            const clamped = Math.max(0, Math.min(100, Math.round(num)));
-            if (clamped !== num) {
-              set(saveData, path, clamped);
+            const synced = syncTechniqueExperienceFromPct(saveData, bookIdOf, updated);
+            if (synced) {
+              set(saveData, path, synced.pct);
+              if (fieldOf === '修炼进度') set(saveData, `角色.功法.功法进度.${bookIdOf}.熟练度`, synced.pct);
             }
-            set(saveData, `${itemPath}.修炼进度`, clamped);
-          } else if (field === '已解锁技能') {
+          } else if (fieldOf === '已解锁技能') {
             const updated = get(saveData, path);
             const list = Array.isArray(updated) ? updated : [];
             const normalized = list
@@ -4479,7 +4495,20 @@ ${step1Text}
               .filter((s) => s.length > 0);
             set(saveData, path, normalized);
             set(saveData, `${itemPath}.已解锁技能`, normalized);
+          } else if (fieldOf === '经验值') {
+            // AI 主动写了经验点数：按它折出百分比与层数，保持三处一致（只升不降）
+            const updated = get(saveData, path);
+            const synced = syncTechniqueExperienceFromPoints(saveData, bookIdOf, updated);
+            if (synced) set(saveData, `角色.功法.功法进度.${bookIdOf}.熟练度`, synced.pct);
           }
+        }
+      } else if (bookIdOf && fieldOf === '整块') {
+        // AI 整块 set 一条进度：按里面的 熟练度 折经验，再把镜像补回来
+        const entry = get(saveData, path);
+        if (isPlainObject(entry) && isPlainObject(get(saveData, `角色.背包.物品.${bookIdOf}`))) {
+          const pct = (entry as any).熟练度;
+          const synced = syncTechniqueExperienceFromPct(saveData, bookIdOf, pct);
+          if (synced) set(saveData, path, { ...(entry as any), 熟练度: synced.pct });
         }
       }
     }

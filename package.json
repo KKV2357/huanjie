@@ -57,6 +57,7 @@
     "test:htmlpanel": "node scripts/test-html-panel.mjs",
     "test:playerprofile": "node scripts/test-player-profile.mjs",
     "test:openingdate": "node scripts/test-opening-date.mjs",
+    "test:techniquexp": "node scripts/test-technique-progress.mjs",
     "test:disguisepref": "node scripts/test-disguise-pref.mjs",
     "test:uimodes": "node scripts/test-ui-modes.mjs",
     "test:defaultworlds": "node scripts/test-default-worlds.mjs",

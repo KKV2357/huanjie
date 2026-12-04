@@ -278,7 +278,9 @@ export function currentLayerOf(book: TechniqueBookLike | null | undefined, realm
   const derived = layerFromProgress(book, pct);
   if (explicit > 0) {
     if (pct >= 100) return Math.min(total, Math.max(explicit, derived));
-    return Math.max(1, Math.min(explicit, total));
+    // 进度推出来的层比写的更高时以进度为准：AI 常在书里写死 `当前层: 1` 之后再不更新，
+    // 只看显式值的话，经验一路涨、页面却永远停在第 1 层。
+    return Math.max(1, Math.min(total, Math.max(explicit, derived)));
   }
   return derived;
 }

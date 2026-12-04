@@ -1,0 +1,198 @@
+/**
+ * 功法经验的双记与镜像（正文推进 → 功法进度）。
+ *
+ * 口径（玩家定稿）：以某本书修炼时，**境界涨多少修为，这本书就涨多少经验**；
+ * 没在修的书停滞。所以这里只有两个入口：
+ *
+ *   1. `accrueTechniqueExperience(saveData, 修为增量)` —— 正文里境界推进后调用，
+ *      正增量才记，突破重置（负增量）不记。
+ *   2. `syncTechniqueExperienceFromPct(saveData, 书ID, 百分比)` —— AI 仍按老口径
+ *      写 `熟练度`（0-100）时，把百分比折成经验点数写到权威字段上，并且**只升不降**，
+ *      免得模型随手写个 0 就把攒下的经验抹掉。
+ *
+ * 为什么需要这个模块：`经验值` 是权威字段，`修炼进度` 只是 0-100 的镜像；
+ * 以前 AI 只写 `熟练度`、镜像只回写 `修炼进度`，功法页读的却是 `经验值`，
+ * 于是「正文更新了、功法页一直 0」。
+ *
+ * 本模块只改传进来的存档对象，不依赖 Vue / pinia，能进冒烟测试的单文件编译。
+ */
+import { experienceOf, progressPctOf, totalExperienceOf } from './techniqueExperience';
+import { layerFromProgress } from './techniqueLayers';
+
+const asNum = (v: unknown, d = 0): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : d;
+};
+
+const asId = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+
+/** 背包物品表：`角色.背包.物品` */
+export function bagOf(saveData: any): Record<string, any> {
+  const bag = saveData?.角色?.背包?.物品;
+  return bag && typeof bag === 'object' ? bag : {};
+}
+
+/** 取一本书；不是功法就返回 null */
+export function bookOf(saveData: any, bookId: unknown): any | null {
+  const id = asId(bookId);
+  if (!id) return null;
+  const book = bagOf(saveData)[id];
+  return book && typeof book === 'object' && book.类型 === '功法' ? book : null;
+}
+
+/**
+ * 此刻在修的是哪本书。
+ *
+ * 存档里有四个等价说法：`功法套装.主修`、`功法.当前功法ID`、`修炼.修炼功法.物品ID`，
+ * 以及物品自己的 `已装备 / 修炼中`。按可信度依次读，前一个指向的书不存在就继续往下找 ——
+ * 只认第一个「真的指向一本功法」的指针，避免指针过时导致经验记不进去。
+ */
+export function resolveCultivatingBookId(saveData: any): string | null {
+  const tech = saveData?.角色?.功法 ?? {};
+  const bag = bagOf(saveData);
+
+  const pointers = [
+    tech?.功法套装?.主修,
+    tech?.当前功法ID,
+    saveData?.角色?.修炼?.修炼功法?.物品ID,
+  ];
+  for (const p of pointers) {
+    const id = asId(p);
+    if (id && bookOf(saveData, id)) return id;
+  }
+
+  const keys = Object.keys(bag);
+  const equipped = keys.find((k) => bag[k]?.类型 === '功法' && bag[k]?.已装备 === true);
+  if (equipped) return equipped;
+  const cultivating = keys.find((k) => bag[k]?.类型 === '功法' && bag[k]?.修炼中 === true);
+  return cultivating ?? null;
+}
+
+/** 百分比 → 经验点数（按这本书的总经验折算） */
+export function experienceFromPct(book: any, pct: unknown): number {
+  const total = totalExperienceOf(book);
+  const p = Math.max(0, Math.min(100, asNum(pct, 0)));
+  return Math.round((p / 100) * total);
+}
+
+/**
+ * 把「累计经验」写进存档，并且把所有镜像字段一次写齐：
+ * `经验值`（权威）/ `修炼进度`（0-100）/ `当前层` / `功法.功法进度.<id>.熟练度`。
+ */
+export function applyTechniqueExperience(
+  saveData: any,
+  book: any,
+  bookId: string,
+  experience: unknown,
+): { experience: number; pct: number; layer: number } {
+  const total = totalExperienceOf(book);
+  const xp = Math.max(0, Math.min(total, asNum(experience, 0)));
+  const pct = progressPctOf(xp, total);
+  const layer = layerFromProgress(book, pct);
+
+  book.经验值 = xp;
+  book.修炼进度 = pct;
+  book.当前层 = layer;
+
+  const tech = saveData?.角色?.功法;
+  if (tech && typeof tech === 'object') {
+    if (!tech.功法进度 || typeof tech.功法进度 !== 'object') tech.功法进度 = {};
+    const entry = tech.功法进度[bookId] && typeof tech.功法进度[bookId] === 'object'
+      ? tech.功法进度[bookId]
+      : {};
+    entry.熟练度 = pct;
+    if (!Array.isArray(entry.已解锁技能)) entry.已解锁技能 = [];
+    tech.功法进度[bookId] = entry;
+  }
+
+  return { experience: xp, pct, layer };
+}
+
+export interface AccrualResult {
+  bookId: string | null;
+  /** 实际记进去的点数（书练满后可能小于增量） */
+  applied: number;
+  before: number;
+  after: number;
+  total: number;
+  pct: number;
+}
+
+/**
+ * 境界修为涨了 `gain` 点 → 正在修的那本书同样涨 `gain` 点经验。
+ * 书练满即止，多出来的只留在境界上。
+ */
+export function accrueTechniqueExperience(saveData: any, gain: unknown): AccrualResult {
+  const g = asNum(gain, 0);
+  const empty: AccrualResult = { bookId: null, applied: 0, before: 0, after: 0, total: 0, pct: 0 };
+  if (!(g > 0)) return empty;
+
+  const bookId = resolveCultivatingBookId(saveData);
+  const book = bookOf(saveData, bookId);
+  if (!bookId || !book) return empty;
+
+  const total = totalExperienceOf(book);
+  const before = experienceOf(book);
+  const after = Math.min(total, before + g);
+  if (after === before) {
+    return { bookId, applied: 0, before, after, total, pct: bookProgressOf(book) };
+  }
+  const written = applyTechniqueExperience(saveData, book, bookId, after);
+  return {
+    bookId,
+    applied: written.experience - before,
+    before,
+    after: written.experience,
+    total,
+    pct: written.pct,
+  };
+}
+
+/** 读百分比（与功法页同一口径，老档只有 修炼进度 时自动折算） */
+function bookProgressOf(book: any): number {
+  return progressPctOf(experienceOf(book), totalExperienceOf(book));
+}
+
+/**
+ * AI 直接写了经验点数时用它：按点数重算百分比与层数，三处字段一次写齐。
+ * 同样只升不降。
+ */
+export function syncTechniqueExperienceFromPoints(
+  saveData: any,
+  bookId: unknown,
+  experience: unknown,
+): { experience: number; pct: number; raised: boolean } | null {
+  const id = asId(bookId);
+  const book = bookOf(saveData, id);
+  if (!book) return null;
+
+  const current = experienceOf(book);
+  const target = Math.round(Math.max(0, asNum(experience, 0)));
+  if (target <= current) {
+    return { experience: current, pct: bookProgressOf(book), raised: false };
+  }
+  const written = applyTechniqueExperience(saveData, book, id, target);
+  return { experience: written.experience, pct: written.pct, raised: true };
+}
+
+/**
+ * AI 写了 `熟练度`（0-100 百分比）时用它：折成经验点数写进权威字段。
+ * **只升不降** —— 模型经常把没改过的字段照抄成旧值甚至 0，降档会把攒下的经验抹掉。
+ */
+export function syncTechniqueExperienceFromPct(
+  saveData: any,
+  bookId: unknown,
+  pct: unknown,
+): { experience: number; pct: number; raised: boolean } | null {
+  const id = asId(bookId);
+  const book = bookOf(saveData, id);
+  if (!book) return null;
+
+  const current = experienceOf(book);
+  const target = experienceFromPct(book, pct);
+  if (target <= current) {
+    return { experience: current, pct: bookProgressOf(book), raised: false };
+  }
+  const written = applyTechniqueExperience(saveData, book, id, target);
+  return { experience: written.experience, pct: written.pct, raised: true };
+}
