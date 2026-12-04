@@ -271,13 +271,13 @@ const spiritDensityTooltip = computed(() => {
 })
 
 const gameTime = computed(() => {
-  const fallback = `${t('仙道')}${t('元年')}1${t('月')}1${t('日')} 00:00`
+  const fallback = `1${t('月')}1${t('日')} 00:00`
   try {
     // 显示口径统一在 utils/gameClock：顶栏与回合印记以前各拼一遍，时间一被手动调整
     // 就有一处对不上（还会出现 22:90 这种越界值直接上屏）。
+    // 纪年不再带「仙道」前缀，只留「1000年2月3日 09:00」。
     return (
       formatGameTimeLabel(gameStateStore.gameTime, {
-        前缀: t('仙道'),
         年: t('年'),
         月: t('月'),
         日: t('日'),

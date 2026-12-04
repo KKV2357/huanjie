@@ -2553,10 +2553,10 @@ ${step1Text}
   }
 
   private _formatGameTime(gameTime: GameTime | undefined): string {
-    if (!gameTime) return '【仙历元年】';
+    if (!gameTime) return '【未知时间】';
     // 前缀口径统一在 utils/gameClock：以前这里、TopBar、MainGamePanel 三处各拼一遍，
-    // 时间一被手动调整就有一处对不上。
-    return gameTimePrefix(gameTime) || '【仙历元年】';
+    // 时间一被手动调整就有一处对不上。纪年不再带「仙道」前缀。
+    return gameTimePrefix(gameTime) || '【未知时间】';
   }
 
   /**

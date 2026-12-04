@@ -153,8 +153,8 @@ export function ageFrom(birth: unknown, gameTime: unknown, fallback = 0): number
 
 const pad = (n: unknown) => String(toNumber(n)).padStart(2, '0');
 
-/** 仙道 X年X月X日 HH:mm；withTime=false 时只到日 */
-export function formatGameTime(t: unknown, withTime = true, prefix = '仙道'): string {
+/** X年X月X日 HH:mm；withTime=false 时只到日（前缀默认空，见下方「纪年不带前缀」） */
+export function formatGameTime(t: unknown, withTime = true, prefix = ''): string {
   if (!isObj(t)) return typeof t === 'string' ? t : '';
   const date = `${prefix}${toNumber(t.年)}年${toNumber(t.月, 1)}月${toNumber(t.日, 1)}日`;
   if (!withTime || t.小时 === undefined) return date;
@@ -167,11 +167,12 @@ export function gameTimeValue(t: unknown): number {
   return ((toNumber(t.年) * 12 + toNumber(t.月)) * 30 + toNumber(t.日)) * 1440 + toNumber(t.小时) * 60 + toNumber(t.分钟);
 }
 
-/** 记忆字符串前缀「【仙道X年X月X日 HH:mm】」拆成 时间 + 正文 */
+/** 记忆字符串前缀「【X年X月X日 HH:mm】」拆成 时间 + 正文（旧档的「【仙道…】」同样认得） */
 export function splitTimePrefix(text: string): { time: string; body: string } {
   const m = /^【([^】]{2,40})】\s*/.exec(text || '');
   if (!m) return { time: '', body: text || '' };
-  return { time: m[1], body: text.slice(m[0].length) };
+  // 旧档前缀带「仙道」两字，返回显示用的时间时剥掉（正文原文不动）
+  return { time: m[1].replace(/^仙道\s*/, ''), body: text.slice(m[0].length) };
 }
 
 // ─── 灵根 ────────────────────────────────────────────────

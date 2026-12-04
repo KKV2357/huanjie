@@ -34,7 +34,7 @@ export function exportStamp(): string {
 }
 
 function timeLabel(raw: string): string {
-  const text = String(raw || '').trim()
+  const text = String(raw || '').trim().replace(/^仙道\s*/, '')
   if (!text) return ''
   // 已是「2026-11-11 15:30」这类格式就直接用，避免再套一层
   if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.replace('T', ' ').slice(0, 16)

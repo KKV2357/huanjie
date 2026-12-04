@@ -5,8 +5,8 @@
  *   1) 进位：原先散在 `utils/time.ts` 的 `normalizeGameTime`，但那个文件为了拿类型
  *      引了 `@/types/game`，纯逻辑一进冒烟测试的 tsc 就把半张图片资源图拖进来；
  *      实现搬到这里后 `time.ts` 只做转发，全项目仍只有一份算法；
- *   2) 显示：顶栏与回合印记各拼过一遍「仙道X年X月X日 HH:MM」，格式还不完全一样；
- *   3) 正文前缀：`【仙道X年X月X日 HH:MM】`，写进叙事历史、跟着导出小说，必须单一来源；
+ *   2) 显示：顶栏与回合印记各拼过一遍「X年X月X日 HH:MM」，格式还不完全一样（纪年不再带「仙道」前缀）；
+ *   3) 正文前缀：`【X年X月X日 HH:MM】`，写进叙事历史、跟着导出小说，必须单一来源；
  *   4) 改时间时的连带修改：正文前缀、短期记忆前缀（记忆写法是 `【时间 · 地点】正文`）。
  *
  * 历法口径提醒：本项目每月按 30 天算（仙道历，12 个月），
@@ -131,7 +131,7 @@ export interface GameTimeLabels {
 }
 
 /**
- * `仙道2020年2月9日 22:33`
+ * `2020年2月9日 22:33`
  *
  * 时间缺失时返回空串，由调用方给各自的兜底文案，免得把 i18n 的兜底搬进纯函数。
  */
@@ -139,11 +139,11 @@ export function formatGameTimeLabel(raw: unknown, labels: GameTimeLabels = {}): 
   if (!raw || typeof raw !== 'object') return '';
   const time = settleGameTime(raw);
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${labels.前缀 ?? '仙道'}${time.年}${labels.年 ?? '年'}${time.月}${labels.月 ?? '月'}${time.日}${labels.日 ?? '日'} ${pad(time.小时)}:${pad(time.分钟)}`;
+  return `${labels.前缀 ?? ''}${time.年}${labels.年 ?? '年'}${time.月}${labels.月 ?? '月'}${time.日}${labels.日 ?? '日'} ${pad(time.小时)}:${pad(time.分钟)}`;
 }
 
 /**
- * 正文条目的时间前缀：`【仙道2020年2月9日 22:33】`
+ * 正文条目的时间前缀：`【2020年2月9日 22:33】`
  *
  * 刻意不带 i18n：这个前缀会写进叙事历史、跟着导出成小说，历史上一直是中文，
  * 换显示语言时不该让旧正文里的前缀忽然变形。
@@ -153,13 +153,13 @@ export function gameTimePrefix(raw: unknown): string {
   return label ? `【${label}】` : '';
 }
 
-/** 时间前缀是否像本项目的口径（`【仙道…】` / `【仙历…】`） */
-const TIME_PREFIX_RE = /^【(?:仙道|仙历)[^】]*】/;
+/** 时间前缀是否像本项目的口径（`【2020年2月9日 22:33】`；旧档的 `【仙道…】` / `【仙历…】` 也认） */
+const TIME_PREFIX_RE = /^【(?:(?:仙道|仙历)\s*)?\d{1,6}年[^】]*】/;
 
 /**
  * 把正文开头的时间前缀换成新的。
  *
- * 只认 `【仙道…】`/`【仙历…】`，认不出就原样前置 ——
+ * 只认 `【X年X月X日…】`（旧档 `【仙道…】`/`【仙历…】` 也认），认不出就原样前置 ——
  * 正文里还会有【环境…】这类段落前缀，不能见着【】就替换。
  */
 export function withTimePrefix(content: string, prefix: string): string {

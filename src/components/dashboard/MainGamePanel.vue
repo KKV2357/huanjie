@@ -738,7 +738,7 @@ const gameTimeLabel = computed(() => {
   if (!g) return formatCurrentTime();
   // 口径统一在 utils/gameClock（越界值会先按 30 天月历进位再显示，不会出现 22:90）
   return (
-    formatGameTimeLabel(g, { 前缀: t('仙道'), 年: t('年'), 月: t('月'), 日: t('日') }) ||
+    formatGameTimeLabel(g, { 年: t('年'), 月: t('月'), 日: t('日') }) ||
     formatCurrentTime()
   );
 });
@@ -1178,7 +1178,7 @@ const historyItems = computed(() => {
   const start = showAllHistory.value ? 0 : Math.max(0, history.length - HISTORY_SCAN_LIMIT);
   const items = history
     .slice(start)
-    .map((m) => ({ time: m.time || '', text: normalizeNarrativeText(m.content) }))
+    .map((m) => ({ time: String(m.time || '').replace(/^仙道\s*/, ''), text: normalizeNarrativeText(m.content) }))
     .filter((i) => i.text);
 
   // 按“位置”跳过最后一条，不依赖文本比对：
@@ -1739,7 +1739,8 @@ const recentMemories = computed(() => {
   if (mems && mems.length > 0) {
     // 短期记忆使用push添加，数组本身就是时间顺序（最旧的在前，最新的在后）
     // 返回副本以避免在 computed 中产生副作用
-    return mems.slice();
+    // 旧档条目前缀是「【仙道X年…】」，显示时剥掉这两个字（正文不改，历史数据不动）
+    return mems.map((m: string) => String(m ?? '').replace(/【仙道\s*/, '【'));
   }
   return [];
 });

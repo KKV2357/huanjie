@@ -999,14 +999,14 @@ console.log('\n[势力] 什么算势力')
 
   check(
     '时间格式统一',
-    formatGameTime({ 年: 19, 月: 1, 日: 1, 小时: 9, 分钟: 47 }) === '仙道19年1月1日 09:47',
+    formatGameTime({ 年: 19, 月: 1, 日: 1, 小时: 9, 分钟: 47 }) === '19年1月1日 09:47',
   )
   check('缺时间给兜底', formatGameTime(null) === '未知时间')
 
   const entry = formatMemoryEntry({ time: '仙道19年1月1日 09:47', place: '木曾山居', text: '我劈了一上午柴' })
   check('带地点写法', entry === '【仙道19年1月1日 09:47 · 木曾山居】我劈了一上午柴')
   const parsed = parseMemoryEntry(entry)
-  check('解析出时间', parsed.time === '仙道19年1月1日 09:47')
+  check('解析出时间（旧档前缀里的「仙道」剥掉）', parsed.time === '19年1月1日 09:47')
   check('解析出地点', parsed.place === '木曾山居')
   check('解析出正文', parsed.text === '我劈了一上午柴')
   check('解析出日期键', parsed.dateKey === '19-1-1')
@@ -4453,16 +4453,16 @@ console.log('\n[R83] 时间口径：越界进位不夹断 · 显示单一来源 
   check('加 0 原样返回', show(C.addGameTime(base, 0)) === '970/5/21 11:12')
 
   // ---- 显示：顶栏与回合印记共用一份口径 ----
-  check('标准显示', C.formatGameTimeLabel(base) === '仙道970年5月21日 11:12', C.formatGameTimeLabel(base))
-  check('小时补零', C.formatGameTimeLabel({ ...base, 小时: 9, 分钟: 5 }) === '仙道970年5月21日 09:05')
+  check('标准显示', C.formatGameTimeLabel(base) === '970年5月21日 11:12', C.formatGameTimeLabel(base))
+  check('小时补零', C.formatGameTimeLabel({ ...base, 小时: 9, 分钟: 5 }) === '970年5月21日 09:05')
   check('可换标签', C.formatGameTimeLabel(base, { 前缀: '仙历', 年: '-', 月: '-', 日: '' }) === '仙历970-5-21 11:12')
   check('显示越界也先进位', C.formatGameTimeLabel({ ...base, 小时: 23, 分钟: 90 }).endsWith('22日 00:30'))
   check('缺时间给空串', C.formatGameTimeLabel(null) === '' && C.formatGameTimeLabel('') === '')
-  check('空对象按 1/1/1 显示', C.formatGameTimeLabel({}) === '仙道1年1月1日 00:00')
+  check('空对象按 1/1/1 显示', C.formatGameTimeLabel({}) === '1年1月1日 00:00')
 
   // ---- 正文前缀 ----
   const prefix = C.gameTimePrefix(base)
-  check('前缀带书名号方头', prefix === '【仙道970年5月21日 11:12】', prefix)
+  check('前缀带书名号方头（不带仙道）', prefix === '【970年5月21日 11:12】', prefix)
 
   const oldText = '【仙道970年5月21日 11:12】他推门进来。'
   check('换掉旧时间前缀', C.withTimePrefix(oldText, '【仙道970年5月22日 09:00】') === '【仙道970年5月22日 09:00】他推门进来。')

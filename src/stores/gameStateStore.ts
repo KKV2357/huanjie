@@ -1127,14 +1127,16 @@ export const useGameStateStore = defineStore('gameState', {
         this.memory.中期记忆 = [];
       }
 
-      // 添加时间前缀（使用"仙道"与其他地方保持一致）
+      // 添加时间前缀（纪年不带前缀，与顶栏、正文、记忆三处同口径）
       const gameTime = this.gameTime;
       const minutes = gameTime?.分钟 ?? 0;
       const timePrefix = gameTime
-        ? `【仙道${gameTime.年}年${gameTime.月}月${gameTime.日}日 ${String(gameTime.小时).padStart(2, '0')}:${String(minutes).padStart(2, '0')}】`
+        ? `【${gameTime.年}年${gameTime.月}月${gameTime.日}日 ${String(gameTime.小时).padStart(2, '0')}:${String(minutes).padStart(2, '0')}】`
         : '【未知时间】';
 
-      const hasTimePrefix = content.startsWith('【仙道') || content.startsWith('【未知时间】') || content.startsWith('【仙历');
+      // 旧档的记忆前缀是「【仙道X年…】」，仍然认，免得同一条记忆被套两层前缀
+      const hasTimePrefix =
+        /^【(?:(?:仙道|仙历)\s*)?\d{1,6}年/.test(content) || content.startsWith('【未知时间】');
       // 前缀不计入 100 字配额（limitMemoryEntry 会先剔除前缀再统计正文）
       const finalContent = limitMemoryEntry(hasTimePrefix ? content : `${timePrefix}${content}`, SHORT_TERM_MAX_CHARS);
 

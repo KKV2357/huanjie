@@ -168,16 +168,18 @@ console.log('\n[五] 直接写经验点数 / 百分比折算口径');
   check('负百分比夹到 0', A.experienceFromPct(book, -5), 0);
 }
 
-console.log('\n[六] 层数跟着进度走，不被写死的 当前层 卡住');
+console.log('\n[六] 层数跟着经验走（结算时顺手写回 当前层）');
 {
   // 精良 4 层：每 33.3% 进一层
-  const four = { 总层数: 4, 层级: [{ 层: 1 }, { 层: 2 }, { 层: 3 }], 经验值: 0, 修炼进度: 0 };
-  check('0% 第 1 层', L.currentLayerOf({ ...four, 当前层: 1 }), 1);
+  const four = { 物品ID: 'g4', 名称: '四层书', 类型: '功法', 总层数: 4, 当前层: 1, 层级: [{ 层: 1 }, { 层: 2 }, { 层: 3 }], 经验值: 0, 修炼进度: 0 };
+  const save = makeSave({ book: four });
   const total = X.totalExperienceOf(four);
-  const forty = { ...four, 经验值: Math.round(total * 0.4) };
-  check('40% 推得出第 2 层', L.currentLayerOf(forty), 2);
-  check('书里写死 当前层:1，也按进度显示第 2 层', L.currentLayerOf({ ...forty, 当前层: 1 }), 2);
-  check('进度满了进大成层', L.currentLayerOf({ ...four, 经验值: total }), 4);
+  check('0% 第 1 层', L.currentLayerOf(four), 1);
+  A.accrueTechniqueExperience(save, Math.round(total * 0.4));
+  check('40% 结算后 当前层 写成 2', save.角色.背包.物品.g4.当前层, 2);
+  check('页面读到的也是第 2 层', L.currentLayerOf(save.角色.背包.物品.g4), 2);
+  A.accrueTechniqueExperience(save, total);
+  check('进度满了进大成层（第 4 层）', save.角色.背包.物品.g4.当前层, 4);
 }
 
 console.log('\n[七] 接线：executeCommand 用前后差结算');

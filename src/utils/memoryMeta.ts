@@ -14,7 +14,7 @@
  */
 
 export interface MemoryMeta {
-  /** 完整的时间文本（含仙道前缀），例如「仙道19年1月1日 09:47」 */
+  /** 完整的时间文本，例如「19年1月1日 09:47」（旧档可能还带「仙道」前缀） */
   time: string;
   /** 日期键，用于「同一天」判断：19-1-1 */
   dateKey: string;
@@ -37,7 +37,7 @@ export function placeNameOf(locationDesc: unknown): string {
   return parts.length ? parts[parts.length - 1] : raw;
 }
 
-/** 由游戏时间构造「仙道X年X月X日 HH:MM」时间文本（保留给调用方拼记忆前缀时使用） */
+/** 由游戏时间构造「X年X月X日 HH:MM」时间文本（保留给调用方拼记忆前缀时使用；纪年不带前缀） */
 export function formatGameTime(t: { 年?: number; 月?: number; 日?: number; 小时?: number; 分钟?: number } | null | undefined): string {
   if (!t) return '未知时间';
   // 月 / 日缺失时按 1 起算：与 gameDisplay 的口径保持一致，避免记忆里出现「0 月 0 日」
@@ -46,7 +46,7 @@ export function formatGameTime(t: { 年?: number; 月?: number; 日?: number; �
   const d = num(t.日, 1);
   const hh = String(num(t.小时)).padStart(2, '0');
   const mm = String(num(t.分钟)).padStart(2, '0');
-  return `仙道${y}年${m}月${d}日 ${hh}:${mm}`;
+  return `${y}年${m}月${d}日 ${hh}:${mm}`;
 }
 
 /** 构造一条带时间与地点的记忆字符串 */
@@ -77,7 +77,8 @@ export function parseMemoryEntry(entry: unknown): MemoryMeta {
   const head = hit[1];
   const body = raw.slice(hit[0].length).trim();
   const [timePart, ...rest] = head.split(/\s*[·・|]\s*/);
-  const time = (timePart || '').trim();
+  // 旧档的记忆前缀还带「仙道」两字（【仙道19年1月1日 09:47…】），显示时剥掉，日期键照旧算
+  const time = (timePart || '').trim().replace(/^仙道\s*/, '');
   const place = rest.join(' · ').trim();
   const dateHit = /(\d{1,4})年\s*(\d{1,2})月\s*(\d{1,2})日/.exec(time);
   const dateKey = dateHit
