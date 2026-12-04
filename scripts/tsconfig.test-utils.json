@@ -30,6 +30,7 @@
     "../src/utils/techniqueBonusApply.ts",
     "../src/utils/techniqueExperience.ts",
     "../src/utils/techniqueAccrual.ts",
+    "../src/utils/treasureProgress.ts",
     "../src/utils/factionIdentity.ts",
     "../src/utils/spellCost.ts",
     "../src/utils/spellGrade.ts",

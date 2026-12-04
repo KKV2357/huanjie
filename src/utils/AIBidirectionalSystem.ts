@@ -25,10 +25,12 @@ import { clampRankToBook, normalizeSpellUnlockLayers } from './techniqueSpellPol
 import {
   accrueTechniqueExperience,
   addRealmProgress,
+  clampRealmProgress,
   cultivatingBookExperience,
   syncTechniqueExperienceFromPct,
   syncTechniqueExperienceFromPoints,
 } from './techniqueAccrual';
+import { turnConsumesTreasure } from './treasureProgress';
 import { layerFromProgress } from './techniqueLayers';
 import { experienceOf, progressPctOf, totalExperienceOf } from './techniqueExperience';
 import {  assembleSystemPrompt, wrapPresetExtra } from './prompts/promptAssembler';
@@ -2569,6 +2571,14 @@ ${step1Text}
    */
   private _lastClockCarry: { before: string; after: string } | null = null;
 
+  /**
+   * 本回合是否「吃奇珍/丹药涨的修为」。
+   *
+   * 玩家口径：珍宝催出来的修为不进功法熟练，只有打坐修炼涨的才双记。
+   * 指令批开始前扫一遍（见 `turnConsumesTreasure`），这一回合的境界增量就不记到书上了。
+   */
+  private _turnExternalProgress = false;
+
   /** 取走并清空进位记录（读一次就没了，避免串到下一条指令） */
   private _takeClockCarry(): { before: string; after: string } | null {
     const carry = this._lastClockCarry;
@@ -3031,6 +3041,14 @@ ${step1Text}
     const commandAppliedChanges: StateChange[] = [];
     const commandErrorChanges: StateChange[] = [];
     let hadExecutionError = false;
+
+    // 这一回合若真的吃掉了一件涨修为的奇珍/丹药，涨的修为算外物催出来的，不记功法熟练。
+    // 必须在执行前扫：指令跑完那件东西可能已经不在背包里了。
+    const treasure = turnConsumesTreasure(sortedCommands as any[], saveData);
+    this._turnExternalProgress = treasure.consumed;
+    if (treasure.consumed) {
+      console.log(`[功法经验] 本回合服用 ${treasure.names.join('、')} 得修为，不记功法经验`);
+    }
 
     for (const command of sortedCommands) {
       if (abortRequested()) {
@@ -4519,13 +4537,17 @@ ${step1Text}
       bookXpBefore !== null && bookXpAfter !== null ? Math.max(0, bookXpAfter - bookXpBefore) : 0;
 
     if (realmGain > 0) {
-      const pending = Math.round(realmGain - bookGainByAI);
-      if (pending > 0) {
-        const accrue = accrueTechniqueExperience(saveData, pending);
-        if (accrue.bookId && accrue.applied > 0) {
-          console.log(
-            `[功法经验] +${accrue.applied}（${accrue.after}/${accrue.total}，${accrue.pct}%）→ ${accrue.bookId}`,
-          );
+      if (this._turnExternalProgress) {
+        // 吃珍宝涨的修为：境界照涨，功法不动
+      } else {
+        const pending = Math.round(realmGain - bookGainByAI);
+        if (pending > 0) {
+          const accrue = accrueTechniqueExperience(saveData, pending);
+          if (accrue.bookId && accrue.applied > 0) {
+            console.log(
+              `[功法经验] +${accrue.applied}（${accrue.after}/${accrue.total}，${accrue.pct}%）→ ${accrue.bookId}`,
+            );
+          }
         }
       }
     } else if (realmGain === 0 && bookGainByAI > 0) {
@@ -4533,6 +4555,11 @@ ${step1Text}
       if (raised.applied > 0) {
         console.log(`[功法经验] 反补境界 +${raised.applied} → ${raised.after}${raised.capped ? '（封顶）' : ''}`);
       }
+    }
+    // 境界修满就该等突破：`当前进度` 不越过 `下一级所需`（超出的部分是这回合多写的）
+    const clampedRealm = clampRealmProgress(saveData);
+    if (clampedRealm.clamped) {
+      console.log(`[功法经验] 境界已满，${clampedRealm.before} → ${clampedRealm.after} 封顶`);
     }
 
     // 实时同步位置到 gameStateStore

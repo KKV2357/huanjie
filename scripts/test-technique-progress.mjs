@@ -7,6 +7,8 @@
  *   3. 只记「在修的那本」：主修指针坏了会继续往下找（当前功法ID / 修炼槽 / 已装备 / 修炼中）
  *   4. AI 按老口径写 `熟练度`（0-100）时，折成经验点数写进 `经验值`，且只升不降
  *   5. 百分比 / 层数 / 功法进度 三处镜像跟着权威值一起走
+ *   6. 书满 → 境界单方继续涨；境界满 → 书单方继续涨（互不堵）
+ *   7. 吃奇珍/丹药涨的修为不记功法（`treasureProgress.turnConsumesTreasure`）
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -43,6 +45,7 @@ for (const file of walk(outDir)) {
 const A = await import(pathToFileURL(path.join(outDir, 'utils', 'techniqueAccrual.js')).href + `?v=${Date.now()}`);
 const X = await import(pathToFileURL(path.join(outDir, 'utils', 'techniqueExperience.js')).href + `?v=${Date.now()}`);
 const L = await import(pathToFileURL(path.join(outDir, 'utils', 'techniqueLayers.js')).href + `?v=${Date.now()}`);
+const T = await import(pathToFileURL(path.join(outDir, 'utils', 'treasureProgress.js')).href + `?v=${Date.now()}`);
 
 let pass = 0;
 const fails = [];
@@ -213,10 +216,10 @@ console.log('\n[八] 反方向：书涨经验 → 境界涨同样点数（玩家
 console.log('\n[九] 反补的边界：封顶、零增量、没有境界对象');
 {
   const near = makeSave();
-  near.角色.属性.境界.当前进度 = 390; // 上限 400
+  near.角色.属性.境界.当前进度 = 1655; // 练气初期 需 1660（常量表为准）
   const capped = A.addRealmProgress(near, 30);
-  check('到 下一级所需 就停', near.角色.属性.境界.当前进度, 400);
-  check('applied 只记补进去的 10', capped.applied, 10);
+  check('到 下一级所需 就停', near.角色.属性.境界.当前进度, 1660);
+  check('applied 只记补进去的 5', capped.applied, 5);
   check('capped = true', capped.capped, true);
 
   const zero = makeSave();
@@ -224,15 +227,72 @@ console.log('\n[九] 反补的边界：封顶、零增量、没有境界对象')
   check('负增量不扣境界', A.addRealmProgress(zero, -50).applied, 0);
   check('负增量后仍是 0', zero.角色.属性.境界.当前进度, 0);
 
-  const noNeed = makeSave();
-  delete noNeed.角色.属性.境界.下一级所需;
-  A.addRealmProgress(noNeed, 5000);
-  check('没有 下一级所需 就不封顶', noNeed.角色.属性.境界.当前进度, 5000);
+  const unknown = makeSave();
+  unknown.角色.属性.境界.名称 = '未知境';
+  delete unknown.角色.属性.境界.下一级所需;
+  A.addRealmProgress(unknown, 5000);
+  check('境界名认不出时按凡人门槛兜底 100', unknown.角色.属性.境界.当前进度, 100);
 
   const noRealm = makeSave();
   delete noRealm.角色.属性.境界;
   check('没有境界对象不报错', A.addRealmProgress(noRealm, 30).applied, 0);
   check('没有书时 cultivatingBookExperience = null', A.cultivatingBookExperience({ 角色: { 背包: { 物品: {} } } }), null);
+}
+
+console.log('\n[十] 境界修满封顶：满了就等突破，不堆 130/100');
+{
+  const save = makeSave();
+  save.角色.属性.境界.当前进度 = 500; // 练气初期 需 1660（常量表）
+  const r = A.clampRealmProgress(save);
+  check('没超就不动', [r.clamped, save.角色.属性.境界.当前进度], [false, 500]);
+
+  save.角色.属性.境界.当前进度 = 2000;
+  const c = A.clampRealmProgress(save);
+  check('超了夹回 1660', save.角色.属性.境界.当前进度, 1660);
+  check('clamped = true', c.clamped, true);
+
+  const noRealm = makeSave();
+  delete noRealm.角色.属性.境界;
+  check('没有境界对象不报错', A.clampRealmProgress(noRealm).clamped, false);
+}
+
+console.log('\n[十一] 服用奇珍/丹药涨修为：识别得出来，才不记功法');
+{
+  const makeItemSave = (item, extra = {}) => ({
+    角色: {
+      背包: { 物品: { goods_1: item, ...extra } },
+    },
+  });
+  const dan = makeItemSave({ 物品ID: 'goods_1', 名称: '聚气丹', 类型: '丹药', 数量: 2 });
+  const eat = T.turnConsumesTreasure([{ action: 'delete', key: '角色.背包.物品.goods_1' }], dan);
+  check('吃掉丹药 → 认得', [eat.consumed, eat.names], [true, ['聚气丹']]);
+
+  const minus = T.turnConsumesTreasure([{ action: 'add', key: '角色.背包.物品.goods_1.数量', value: -1 }], dan);
+  check('数量 -1 也算吃掉', minus.consumed, true);
+
+  const plus = T.turnConsumesTreasure([{ action: 'add', key: '角色.背包.物品.goods_1.数量', value: 1 }], dan);
+  check('数量 +1 是买进来，不算', plus.consumed, false);
+
+  const herb = makeItemSave({ 物品ID: 'goods_1', 名称: '千年朱果', 类型: '材料', 使用效果: '服用后修为 +200' });
+  check('奇珍（材料 + 修为字样）→ 认得', T.turnConsumesTreasure([{ action: 'delete', key: '角色.背包.物品.goods_1' }], herb).consumed, true);
+
+  const sword = makeItemSave({ 物品ID: 'goods_1', 名称: '青锋剑', 类型: '材料' });
+  check('普通材料卖掉不算', T.turnConsumesTreasure([{ action: 'delete', key: '角色.背包.物品.goods_1' }], sword).consumed, false);
+
+  const book = makeItemSave({ 物品ID: 'goods_1', 名称: '炼气诀', 类型: '功法' });
+  check('功法书不会被当成珍宝', T.turnConsumesTreasure([{ action: 'delete', key: '角色.背包.物品.goods_1' }], book).consumed, false);
+
+  check('空指令批不误判', T.turnConsumesTreasure([], dan).consumed, false);
+  check('不是物品路径不误判', T.turnConsumesTreasure([{ action: 'add', key: '角色.属性.境界.当前进度', value: 30 }], dan).consumed, false);
+}
+
+console.log('\n[十二] 接线：三条口径都在代码里');
+{
+  const src = fs.readFileSync(path.join(root, 'src/utils/AIBidirectionalSystem.ts'), 'utf8');
+  check('吃珍宝那回合跳过「境界→功法」', src.includes('if (this._turnExternalProgress)'), true);
+  check('指令批开始前扫消耗', src.includes('turnConsumesTreasure(sortedCommands as any[], saveData)'), true);
+  check('境界进度封顶', src.includes('clampRealmProgress(saveData)'), true);
+  check('功法经验满时只涨境界（结算封顶即止）', fs.readFileSync(path.join(root, 'src/utils/techniqueAccrual.ts'), 'utf8').includes('after = Math.min(total, before + g)'), true);
 }
 
 console.log(`\n功法经验回归：${pass} 通过 / ${fails.length} 失败`);

@@ -20,6 +20,7 @@
  */
 import { experienceOf, progressPctOf, totalExperienceOf } from './techniqueExperience';
 import { layerFromProgress } from './techniqueLayers';
+import { requiredProgressFor } from '../constants/cultivationRequirement';
 
 const asNum = (v: unknown, d = 0): number => {
   const n = Number(v);
@@ -213,7 +214,12 @@ export function realmProgressOf(saveData: any): number {
 
 /** 这一小步还差多少（`下一级所需`，缺省 0 表示不封顶） */
 export function realmNeedOf(saveData: any): number {
-  return Math.max(0, asNum(realmOf(saveData)?.下一级所需, 0));
+  const realm = realmOf(saveData);
+  if (!realm) return 0;
+  // 以常量表为准（AI 写飞的 下一级所需 不作数），认不出境界时才退回存档值
+  const fromTable = Number(requiredProgressFor(realm.名称, realm.阶段)) || 0;
+  if (fromTable > 0) return fromTable;
+  return Math.max(0, asNum(realm.下一级所需, 0));
 }
 
 /** 正在修的那本书现在累计了多少经验；没有功法则 null */
@@ -255,4 +261,19 @@ export function addRealmProgress(saveData: any, gain: unknown): RealmAccrualResu
   }
   realm.当前进度 = after;
   return { applied: after - before, before, after, capped };
+}
+
+/**
+ * 境界修为封顶：`当前进度` 不该超过 `下一级所需`（满了就该突破）。
+ *
+ * 与「功法单方增加」配合用 —— 打坐时境界早已修满、功法还没满，这一回合的修为
+ * 只往书上记，境界停在满值，别再堆出 130/100 这种数字。
+ */
+export function clampRealmProgress(saveData: any): { before: number; after: number; clamped: boolean } {
+  const realm = realmOf(saveData);
+  const before = realmProgressOf(saveData);
+  const need = realmNeedOf(saveData);
+  if (!realm || need <= 0 || before <= need) return { before, after: before, clamped: false };
+  realm.当前进度 = need;
+  return { before, after: need, clamped: true };
 }
