@@ -1,12 +1,14 @@
 /**
- * 功法经验的双记与镜像（正文推进 → 功法进度）。
+ * 功法经验的双记与镜像（正文推进 ⇄ 功法进度）。
  *
  * 口径（玩家定稿）：以某本书修炼时，**境界涨多少修为，这本书就涨多少经验**；
- * 没在修的书停滞。所以这里只有两个入口：
+ * 没在修的书停滞。两个方向都记，谁先动都行：
  *
  *   1. `accrueTechniqueExperience(saveData, 修为增量)` —— 正文里境界推进后调用，
  *      正增量才记，突破重置（负增量）不记。
- *   2. `syncTechniqueExperienceFromPct(saveData, 书ID, 百分比)` —— AI 仍按老口径
+ *   2. `addRealmProgress(saveData, 增量)` —— AI 直接写给功法书涨经验时反向补境界，
+ *      两边的点数必须一样（打坐修炼时功法 +N，境界也 +N）。
+ *   3. `syncTechniqueExperienceFromPct(saveData, 书ID, 百分比)` —— AI 仍按老口径
  *      写 `熟练度`（0-100）时，把百分比折成经验点数写到权威字段上，并且**只升不降**，
  *      免得模型随手写个 0 就把攒下的经验抹掉。
  *
@@ -156,8 +158,7 @@ function bookProgressOf(book: any): number {
 /**
  * AI 直接写了经验点数时用它：按点数重算百分比与层数，三处字段一次写齐。
  * 同样只升不降。
- */
-export function syncTechniqueExperienceFromPoints(
+ */export function syncTechniqueExperienceFromPoints(
   saveData: any,
   bookId: unknown,
   experience: unknown,
@@ -195,4 +196,63 @@ export function syncTechniqueExperienceFromPct(
   }
   const written = applyTechniqueExperience(saveData, book, id, target);
   return { experience: written.experience, pct: written.pct, raised: true };
+}
+
+// ───────────────────────── 反方向：功法涨 → 境界涨 ─────────────────────────
+
+/** 境界对象（`角色.属性.境界`） */
+export function realmOf(saveData: any): any {
+  const realm = saveData?.角色?.属性?.境界;
+  return realm && typeof realm === 'object' ? realm : null;
+}
+
+/** 当前修为（点数） */
+export function realmProgressOf(saveData: any): number {
+  return Math.max(0, asNum(realmOf(saveData)?.当前进度, 0));
+}
+
+/** 这一小步还差多少（`下一级所需`，缺省 0 表示不封顶） */
+export function realmNeedOf(saveData: any): number {
+  return Math.max(0, asNum(realmOf(saveData)?.下一级所需, 0));
+}
+
+/** 正在修的那本书现在累计了多少经验；没有功法则 null */
+export function cultivatingBookExperience(saveData: any): number | null {
+  const bookId = resolveCultivatingBookId(saveData);
+  const book = bookOf(saveData, bookId);
+  if (!bookId || !book) return null;
+  return experienceOf(book);
+}
+
+export interface RealmAccrualResult {
+  applied: number;
+  before: number;
+  after: number;
+  /** 是否被「下一级所需」夹住（再多要等突破） */
+  capped: boolean;
+}
+
+/**
+ * 功法经验涨了 `gain` 点 → 境界修为也涨同样多。
+ *
+ * 玩家定的规矩是「打坐修炼时，功法涨多少经验，境界就涨多少」；AI 有时只写
+ * 功法书上的 `经验值 / 熟练度`，没写境界，境界就一直不动。这里反向补齐，
+ * 让两边点数始终一致。上限是 `下一级所需`（到顶就该突破，不能自动跨阶）。
+ */
+export function addRealmProgress(saveData: any, gain: unknown): RealmAccrualResult {
+  const g = Math.round(asNum(gain, 0));
+  const realm = realmOf(saveData);
+  const before = realmProgressOf(saveData);
+  const empty: RealmAccrualResult = { applied: 0, before, after: before, capped: false };
+  if (!realm || !(g > 0)) return empty;
+
+  const need = realmNeedOf(saveData);
+  let after = before + g;
+  let capped = false;
+  if (need > 0 && after > need) {
+    after = need;
+    capped = true;
+  }
+  realm.当前进度 = after;
+  return { applied: after - before, before, after, capped };
 }

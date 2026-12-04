@@ -191,6 +191,48 @@ console.log('\n[七] 接线：executeCommand 用前后差结算');
   check('不再只认 add 钩子', src.includes("path === '角色.属性.境界.当前进度' && value > 0"), false);
   check('修功法物品会带上存档里的旧进度', /_repairTechniqueItem\(itemValue, existingBookOf\(/.test(src), true);
   check('AI 写熟练度时折成经验', src.includes('syncTechniqueExperienceFromPct(saveData, bookIdOf, updated)'), true);
+  check('书涨经验会反补境界', src.includes('addRealmProgress(saveData, bookGainByAI)'), true);
+  check('两边都写时不重复记', src.includes('realmGain - bookGainByAI'), true);
+}
+
+console.log('\n[八] 反方向：书涨经验 → 境界涨同样点数（玩家口径）');
+{
+  const save = makeSave();
+  const xp0 = A.cultivatingBookExperience(save);
+  A.syncTechniqueExperienceFromPoints(save, 'gongfa_1', 30);
+  const gained = A.cultivatingBookExperience(save) - xp0;
+  check('书涨了 30 点', gained, 30);
+
+  const r = A.addRealmProgress(save, gained);
+  check('境界同样 +30', save.角色.属性.境界.当前进度, 30);
+  check('applied = 30', r.applied, 30);
+  check('未被封顶', r.capped, false);
+  check('两边点数一致', [A.cultivatingBookExperience(save), A.realmProgressOf(save)], [30, 30]);
+}
+
+console.log('\n[九] 反补的边界：封顶、零增量、没有境界对象');
+{
+  const near = makeSave();
+  near.角色.属性.境界.当前进度 = 390; // 上限 400
+  const capped = A.addRealmProgress(near, 30);
+  check('到 下一级所需 就停', near.角色.属性.境界.当前进度, 400);
+  check('applied 只记补进去的 10', capped.applied, 10);
+  check('capped = true', capped.capped, true);
+
+  const zero = makeSave();
+  check('零增量不动境界', A.addRealmProgress(zero, 0).applied, 0);
+  check('负增量不扣境界', A.addRealmProgress(zero, -50).applied, 0);
+  check('负增量后仍是 0', zero.角色.属性.境界.当前进度, 0);
+
+  const noNeed = makeSave();
+  delete noNeed.角色.属性.境界.下一级所需;
+  A.addRealmProgress(noNeed, 5000);
+  check('没有 下一级所需 就不封顶', noNeed.角色.属性.境界.当前进度, 5000);
+
+  const noRealm = makeSave();
+  delete noRealm.角色.属性.境界;
+  check('没有境界对象不报错', A.addRealmProgress(noRealm, 30).applied, 0);
+  check('没有书时 cultivatingBookExperience = null', A.cultivatingBookExperience({ 角色: { 背包: { 物品: {} } } }), null);
 }
 
 console.log(`\n功法经验回归：${pass} 通过 / ${fails.length} 失败`);

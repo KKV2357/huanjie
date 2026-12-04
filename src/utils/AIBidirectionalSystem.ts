@@ -24,6 +24,8 @@ import { rankOf } from './spellRank';
 import { clampRankToBook, normalizeSpellUnlockLayers } from './techniqueSpellPolicy';
 import {
   accrueTechniqueExperience,
+  addRealmProgress,
+  cultivatingBookExperience,
   syncTechniqueExperienceFromPct,
   syncTechniqueExperienceFromPoints,
 } from './techniqueAccrual';
@@ -4327,6 +4329,9 @@ ${step1Text}
     // 不能只认 `add 角色.属性.境界.当前进度` —— AI 常把境界整块 set（连名称/阶段一起写），
     // 那时 add 钩子根本不触发，正文里写了打坐、功法页却一动不动。
     const realmProgressBefore = Number(get(saveData, '角色.属性.境界.当前进度', 0)) || 0;
+    // 同一时刻正在修的书的经验，指令执行前先记一份：AI 有时只写书、不写境界，
+    // 要靠这个差值反向把境界补上（玩家口径：功法涨多少，境界涨多少）。
+    const bookXpBefore = cultivatingBookExperience(saveData);
 
     switch (action) {
       case 'set':
@@ -4447,19 +4452,8 @@ ${step1Text}
         throw new Error(`未知的操作类型: ${action}`);
     }
 
-    // ─── [功法经验] 结算：境界进度涨了多少，正在修的那本书就涨多少经验 ───
-    // 用「执行前 / 执行后」的差值，所以 add / set 整块境界 / set 当前进度 都能记上；
-    // 突破时进度归零是负增量，这里不扣书。
-    const realmProgressAfter = Number(get(saveData, '角色.属性.境界.当前进度', 0)) || 0;
-    const realmGain = realmProgressAfter - realmProgressBefore;
-    if (realmGain > 0) {
-      const accrue = accrueTechniqueExperience(saveData, realmGain);
-      if (accrue.bookId && accrue.applied > 0) {
-        console.log(
-          `[功法经验] +${accrue.applied}（${accrue.after}/${accrue.total}，${accrue.pct}%）→ ${accrue.bookId}`,
-        );
-      }
-    }
+    // ─── [功法经验] 结算放在功法镜像之后：先把 AI 写的 经验值 / 熟练度 归一，再比对两边点数 ───
+
 
     // 功法进度镜像：UI/功法系统主要读取背包物品上的 经验值 / 修炼进度 / 已解锁技能
     //
@@ -4510,6 +4504,34 @@ ${step1Text}
           const synced = syncTechniqueExperienceFromPct(saveData, bookIdOf, pct);
           if (synced) set(saveData, path, { ...(entry as any), 熟练度: synced.pct });
         }
+      }
+    }
+
+    // ─── [功法经验] 结算：境界与「正在修的那本书」点数必须一样多 ───
+    // 放在镜像之后，才看得到 AI 用 熟练度 折算出来的经验。两个方向都算上，谁先动都行：
+    //   · 境界涨了 → 书跟着涨（add / set 整块境界 / set 当前进度 都算，突破归零不扣书）；
+    //   · AI 只写了书 → 境界跟着涨同样点数（到 下一级所需 就封顶，跨阶仍要突破）。
+    // 同一条指令两边都写了不重复记：先扣掉 AI 自己写进书里的那一份。
+    const realmProgressAfter = Number(get(saveData, '角色.属性.境界.当前进度', 0)) || 0;
+    const realmGain = realmProgressAfter - realmProgressBefore;
+    const bookXpAfter = cultivatingBookExperience(saveData);
+    const bookGainByAI =
+      bookXpBefore !== null && bookXpAfter !== null ? Math.max(0, bookXpAfter - bookXpBefore) : 0;
+
+    if (realmGain > 0) {
+      const pending = Math.round(realmGain - bookGainByAI);
+      if (pending > 0) {
+        const accrue = accrueTechniqueExperience(saveData, pending);
+        if (accrue.bookId && accrue.applied > 0) {
+          console.log(
+            `[功法经验] +${accrue.applied}（${accrue.after}/${accrue.total}，${accrue.pct}%）→ ${accrue.bookId}`,
+          );
+        }
+      }
+    } else if (realmGain === 0 && bookGainByAI > 0) {
+      const raised = addRealmProgress(saveData, bookGainByAI);
+      if (raised.applied > 0) {
+        console.log(`[功法经验] 反补境界 +${raised.applied} → ${raised.after}${raised.capped ? '（封顶）' : ''}`);
       }
     }
 
