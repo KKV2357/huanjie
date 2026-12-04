@@ -488,6 +488,7 @@ import { diagLog } from '@/utils/consolePatch';
 import FormattedText from '@/components/common/FormattedText.vue';
 import GameTimeEditor from '@/components/common/GameTimeEditor.vue';
 import { formatGameTimeLabel, gameTimePrefix, retimeMemoryEntry, withTimePrefix } from '@/utils/gameClock';
+import { stripNarrativePrefix } from '@/utils/narrativePrefix';
 import type { GameTime } from '@/types/game';
 import { useGameStateStore } from '@/stores/gameStateStore';
 import { clearSnapshots, getSnapshots, loadSnapshots, snapshotVersion } from '@/utils/snapshotManager';
@@ -1135,9 +1136,8 @@ const HISTORY_PAGE_SIZE = 40;
 const HISTORY_SCAN_LIMIT = HISTORY_PAGE_SIZE * 2;
 const showAllHistory = ref(false);
 
-/** 去掉时间前缀后的纯正文，用于和历史对照去重 */
-const normalizeNarrativeText = (raw: string | undefined): string =>
-  (raw || '').replace(/^【.*?】\s*/, '').trim();
+/** 去掉时间前缀后的纯正文，用于和历史对照去重（多段【】一起剥，旧档「仙道」也剥） */
+const normalizeNarrativeText = (raw: string | undefined): string => stripNarrativePrefix(raw);
 
 /* ===================== 本回合边界 ===================== */
 // 判定规则集中在 utils/turnBoundary（纯函数，有回归测试）；这里只负责把响应式数据喂进去。
@@ -1178,7 +1178,7 @@ const historyItems = computed(() => {
   const start = showAllHistory.value ? 0 : Math.max(0, history.length - HISTORY_SCAN_LIMIT);
   const items = history
     .slice(start)
-    .map((m) => ({ time: String(m.time || '').replace(/^仙道\s*/, ''), text: normalizeNarrativeText(m.content) }))
+    .map((m) => ({ time: String(m.time || '').replace(/^(?:仙道|仙历)\s*/, ''), text: normalizeNarrativeText(m.content) }))
     .filter((i) => i.text);
 
   // 按“位置”跳过最后一条，不依赖文本比对：
@@ -1740,7 +1740,7 @@ const recentMemories = computed(() => {
     // 短期记忆使用push添加，数组本身就是时间顺序（最旧的在前，最新的在后）
     // 返回副本以避免在 computed 中产生副作用
     // 旧档条目前缀是「【仙道X年…】」，显示时剥掉这两个字（正文不改，历史数据不动）
-    return mems.map((m: string) => String(m ?? '').replace(/【仙道\s*/, '【'));
+    return mems.map((m: string) => String(m ?? '').replace(/【(?:仙道|仙历)\s*/, '【'));
   }
   return [];
 });

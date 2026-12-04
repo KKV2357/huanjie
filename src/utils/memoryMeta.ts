@@ -77,8 +77,8 @@ export function parseMemoryEntry(entry: unknown): MemoryMeta {
   const head = hit[1];
   const body = raw.slice(hit[0].length).trim();
   const [timePart, ...rest] = head.split(/\s*[·・|]\s*/);
-  // 旧档的记忆前缀还带「仙道」两字（【仙道19年1月1日 09:47…】），显示时剥掉，日期键照旧算
-  const time = (timePart || '').trim().replace(/^仙道\s*/, '');
+  // 旧档的记忆前缀还带纪年字样（【仙道19年1月1日 09:47…】/【仙历…】），显示时剥掉，日期键照旧算
+  const time = (timePart || '').trim().replace(/^(?:仙道|仙历)\s*/, '');
   const place = rest.join(' · ').trim();
   const dateHit = /(\d{1,4})年\s*(\d{1,2})月\s*(\d{1,2})日/.exec(time);
   const dateKey = dateHit

@@ -16,20 +16,35 @@
 const TREASURE_TYPE_RE = /丹药|丹|灵药|灵物|灵材|灵果|灵草|灵芝|奇珍|异宝|宝物|天材|地宝|药材|仙丹|宝药/;
 
 /** 物品文本里出现这些字样，就认为它是奔着修为去的 */
-const PROGRESS_HINT_RE = /修为|境界|功力|灵力|真气|突破/;
+const PROGRESS_HINT_RE = /修为|境界|功力|真气|突破/;
+
+/** 丹药里常见的「涨修为」取名（没有使用效果字段时兜底） */
+const PROGRESS_PILL_NAME_RE = /聚气|聚灵|培元|凝元|凝神|冲窍|洗髓|易筋|筑基丹|大还|还元|养元|固本|开元|通脉/;
 
 const asText = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** 这件东西像不像「吃了能涨修为」的天材地宝 */
+/**
+ * 这件东西像不像「吃了能涨修为」的天材地宝。
+ *
+ * 注意：`类型 === '丹药'` **不能**直接算数 —— 疗伤丹、清心散这类吃了不涨修为的
+ * 也在这一类里，一律当珍宝会让「吃颗疗伤丹 + 打坐」的回合整份修为不记功法
+ * （2026-12-04 筛查报告 P1-1）。所以丹药也要过语义：效果/描述里提到修为境界，
+ * 或者名字本身就是聚气、培元这类。
+ */
 export function isProgressTreasure(item: any): boolean {
   if (!item || typeof item !== 'object') return false;
   if (item.类型 === '功法') return false;
 
   const type = asText(item.类型);
-  const text = `${asText(item.名称)}${asText(item.描述)}${asText(item.使用效果)}${asText(item.效果)}`;
-  if (type === '丹药') return true;
-  if (TREASURE_TYPE_RE.test(type) || TREASURE_TYPE_RE.test(asText(item.名称))) return true;
-  return PROGRESS_HINT_RE.test(text);
+  const name = asText(item.名称);
+  const effect = `${asText(item.使用效果)}${asText(item.效果)}${asText(item.描述)}`;
+  const text = `${name}${effect}`;
+
+  if (PROGRESS_HINT_RE.test(text)) return true;
+  if (type === '丹药' || TREASURE_TYPE_RE.test(type) || TREASURE_TYPE_RE.test(name)) {
+    return PROGRESS_PILL_NAME_RE.test(name);
+  }
+  return false;
 }
 
 const isItemPath = (p: string) => /^角色\.背包\.物品\.[^\.]+(\.|$)/.test(p);

@@ -92,11 +92,6 @@ export interface ReviewSubjectView {
 
 const SEVERITY_ORDER: Record<ReviewSeverity, number> = { error: 0, warn: 1, info: 2 };
 
-/** 旧版匿名槽不进审查（迁移时由 normalizeEquipmentSlots 处理） */
-function isLegacySlot(key: string): boolean {
-  return (LEGACY_SLOT_KEYS as readonly string[]).includes(key);
-}
-
 function isNamedSlot(key: string): boolean {
   return (EQUIP_SLOT_KEYS as readonly string[]).includes(key);
 }

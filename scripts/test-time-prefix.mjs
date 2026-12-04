@@ -15,7 +15,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(root, '.tmp-time-prefix');
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
-for (const f of ['src/utils/gameClock.ts', 'src/utils/memoryMeta.ts']) {
+for (const f of ['src/utils/gameClock.ts', 'src/utils/memoryMeta.ts', 'src/utils/narrativePrefix.ts']) {
   fs.copyFileSync(path.join(root, f), path.join(outDir, path.basename(f)));
 }
 
@@ -25,6 +25,7 @@ execFileSync(
     path.join(root, 'node_modules/typescript/bin/tsc'),
     path.join(outDir, 'gameClock.ts'),
     path.join(outDir, 'memoryMeta.ts'),
+    path.join(outDir, 'narrativePrefix.ts'),
     '--module',
     'esnext',
     '--target',
@@ -98,8 +99,20 @@ check('顶栏不再传「仙道」标签', /前缀: t\('仙道'\)/.test(topSrc),
 check('回合印记不再传「仙道」标签', /前缀: t\('仙道'\)/.test(panelSrc), false);
 check('旧前缀仍被识别', /\(\?:仙道\|仙历\)/.test(clockSrc), true);
 const displaySrc = fs.readFileSync(path.join(root, 'src/utils/gameDisplay.ts'), 'utf8');
-check('拆分前缀时剥掉「仙道」', /replace\(\/\^仙道/.test(displaySrc), true);
+check('拆分前缀时剥掉「仙道/仙历」', /replace\(\/\^\(\?:仙道\|仙历\)/.test(displaySrc), true);
 check('formatGameTime 默认不带前缀', /prefix = ''/.test(displaySrc), true);
+
+console.log('\n[五] 正文前缀剥离：多段【】与旧「仙道/仙历」都剥干净');
+const P = await import(pathToFileURL(path.join(outDir, 'narrativePrefix.js')).href + `?v=${Date.now()}`);
+check('单段时间前缀', P.stripNarrativePrefix('【1000年2月3日 09:05】他推门进来。'), '他推门进来。');
+check('时间 + 环境两段', P.stripNarrativePrefix('【1000年2月3日 09:05 · 木曾山居】【环境：雨夜】他推门进来。'), '他推门进来。');
+check('三段前缀', P.stripNarrativePrefix('【1000年2月3日 09:05】【木曾山居】【雨】他推门进来。'), '他推门进来。');
+check('旧档「仙道」前缀', P.stripNarrativePrefix('【仙道19年1月1日 09:47】他推门进来。'), '他推门进来。');
+check('旧档「仙历」前缀', P.stripNarrativePrefix('【仙历19年1月1日 09:47】他推门进来。'), '他推门进来。');
+check('无前缀剥残留「仙道」', P.stripNarrativePrefix('仙道19年1月1日 09:47 他推门进来。'), '19年1月1日 09:47 他推门进来。');
+check('正文中间的【】是内容，不剥', P.stripNarrativePrefix('【1000年2月3日 09:05】他抬头【环境：雨夜】又低下头。'), '他抬头【环境：雨夜】又低下头。');
+check('空值不报错', P.stripNarrativePrefix(undefined), '');
+check('只剥一层（比对口径）', P.stripOneNarrativePrefix('【1000年2月3日 09:05】【环境：雨夜】他推门进来。'), '【环境：雨夜】他推门进来。');
 
 console.log(`\n纪年前缀回归：${pass} 通过 / ${fails.length} 失败`);
 if (fails.length) {

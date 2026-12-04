@@ -20,7 +20,7 @@ import {
   techniqueTierOfBook,
 } from './techniqueBonus';
 import { techniqueTierText, type TechniqueTierKey } from '../data/techniqueTiers';
-import { currentLayerOf, MAX_LAYER_NODES, speedBonusAtLayer, totalLayersOf } from './techniqueLayers';
+import { currentLayerOf, speedBonusAtLayer, totalLayersOf } from './techniqueLayers';
 import { techniquePointersOf } from './techniqueLearning';
 
 /**

@@ -22,7 +22,6 @@
  * 只读结构、不碰存档；提示词、修复层、测试都读这一份，免得两边各写一套数字。
  */
 import {
-  TECHNIQUE_TIERS,
   techniqueTierOfLayers,
   techniqueTierByName,
   type TechniqueTierKey,

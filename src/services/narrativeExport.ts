@@ -11,6 +11,7 @@ import type { GameMessage } from '@/types/game'
 import { saveBlobToDevice } from './backupService'
 import { dialogueQuotePair, normalizeDialogueQuotes } from '@/utils/dialogueQuotes'
 import { getDialogueQuoteStyle } from '@/utils/dialogueQuotePref'
+import { stripNarrativePrefix } from '@/utils/narrativePrefix'
 
 export type NarrativeFormat = 'txt' | 'html'
 
@@ -56,7 +57,11 @@ export function collectTurns(history: GameMessage[] | null | undefined): Turn[] 
     if (!role) continue
     // [对话引号] 成品里的引号也要跟设置一致：老存档可能两种混着写，
     // 导出前统一一次，免得交出去的小说稿一半「」一半 “”。
-    const text = normalizeDialogueQuotes(String((entry as any)?.content || '').trim(), quoteStyle)
+    // [正文前缀] 叙事条目开头常有【时间 · 地点】【环境…】这类标记，旧档还带「仙道」。
+    // 界面向来会剥掉，导出也要剥 —— 否则成品小说每回合都顶着一行元信息。
+    const text = stripNarrativePrefix(
+      normalizeDialogueQuotes(String((entry as any)?.content || '').trim(), quoteStyle),
+    )
     if (!text) continue
     // 叙事历史通常只存 AI 正文，玩家输入挂在同一条的 playerInput 上；
     // 导出时先补一条「你」，再输出正文。已有显式 user 消息时按文本去重。

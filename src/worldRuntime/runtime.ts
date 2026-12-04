@@ -8,7 +8,6 @@
  *     事实、授予、回执、投影会一起退回，不需要第二套回滚机制。
  *   - 投影（世界纪要 / 新闻 / 未读）是可丢弃的派生视图：删了能从账本重算。
  */
-import type { SaveData } from '@/types/game';
 import {
   LIMITS,
   RUNTIME_SCHEMA_VERSION,

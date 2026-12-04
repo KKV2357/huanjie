@@ -172,7 +172,7 @@ export function splitTimePrefix(text: string): { time: string; body: string } {
   const m = /^【([^】]{2,40})】\s*/.exec(text || '');
   if (!m) return { time: '', body: text || '' };
   // 旧档前缀带「仙道」两字，返回显示用的时间时剥掉（正文原文不动）
-  return { time: m[1].replace(/^仙道\s*/, ''), body: text.slice(m[0].length) };
+  return { time: m[1].replace(/^(?:仙道|仙历)\s*/, ''), body: text.slice(m[0].length) };
 }
 
 // ─── 灵根 ────────────────────────────────────────────────

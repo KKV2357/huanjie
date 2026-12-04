@@ -19,7 +19,6 @@ import { FATE_CN_TO_EN, FATE_MAX_PER_ITEM } from '../constants/fateAttributes';
 import { TRAIT_COUNT_MAX } from '../constants/talentDb';
 import {
   DEFAULT_WORLDS,
-  LOCAL_WORLDS,
   LOCAL_TALENT_TIERS,
   LOCAL_ORIGINS,
   LOCAL_SPIRIT_ROOTS,

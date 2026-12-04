@@ -106,6 +106,21 @@ export function normalizeRealmKey(realm: unknown): QiRealmName | null {
   return REALM_ALIAS[raw] ?? null;
 }
 
+/** 阶段是不是本表认识的那几个（初期/中期/后期/圆满/极境） */
+export function isKnownStage(stage: unknown): boolean {
+  return Object.prototype.hasOwnProperty.call(STAGE_INDEX, String(stage ?? '').trim());
+}
+
+/**
+ * 这套「境界名 + 阶段」能不能按本表算出可靠的修为需求。
+ *
+ * 认不出就别拿 100 当上限 —— 早期版本按 100 兜底，把「引气」「大乘」这类
+ * 非标准写法的进度一路砍到 100（2026-12-04 筛查报告 P0-1）。
+ */
+export function isKnownRealmStage(realm: unknown, stage: unknown): boolean {
+  return normalizeRealmKey(realm) !== null && isKnownStage(stage);
+}
+
 /**
  * 某境某阶段「攒满这一小步」所需的修为。
  * 凡人一律 100（引气入体）；认不出的境界按练气初期给，避免返回 0 让进度永远不满。

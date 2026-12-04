@@ -20,7 +20,7 @@
  */
 import { experienceOf, progressPctOf, totalExperienceOf } from './techniqueExperience';
 import { layerFromProgress } from './techniqueLayers';
-import { requiredProgressFor } from '../constants/cultivationRequirement';
+import { requiredProgressFor, isKnownRealmStage } from '../constants/cultivationRequirement';
 
 const asNum = (v: unknown, d = 0): number => {
   const n = Number(v);
@@ -212,14 +212,31 @@ export function realmProgressOf(saveData: any): number {
   return Math.max(0, asNum(realmOf(saveData)?.当前进度, 0));
 }
 
-/** 这一小步还差多少（`下一级所需`，缺省 0 表示不封顶） */
-export function realmNeedOf(saveData: any): number {
+/**
+ * 这一小步的上限：`{ need, reliable }`。
+ *
+ * `reliable = false` 表示「按常量表算不出可信值」（境界名或阶段认不出），此时
+ * 调用方一律不要夹取、也不要封顶 —— 早期版本认不出就回退到凡人 100，把「引气」
+ * 「大乘」这类非标准写法的进度整段砍掉（2026-12-04 筛查报告 P0-1）。
+ *
+ * 能认出来时取 `max(表值, 存档里的 下一级所需)`：AI 按「整境」写上限（如筑基
+ * 写 16650 而不是小步 3700）时不会把进度截断，只有真的越过上限才夹。
+ */
+export function realmNeedInfo(saveData: any): { need: number; reliable: boolean } {
   const realm = realmOf(saveData);
-  if (!realm) return 0;
-  // 以常量表为准（AI 写飞的 下一级所需 不作数），认不出境界时才退回存档值
+  if (!realm) return { need: 0, reliable: false };
+
+  const saved = Math.max(0, asNum(realm.下一级所需, 0));
+  if (!isKnownRealmStage(realm.名称, realm.阶段)) {
+    return { need: saved, reliable: false };
+  }
   const fromTable = Number(requiredProgressFor(realm.名称, realm.阶段)) || 0;
-  if (fromTable > 0) return fromTable;
-  return Math.max(0, asNum(realm.下一级所需, 0));
+  return { need: Math.max(fromTable, saved), reliable: fromTable > 0 };
+}
+
+/** 这一小步还差多少（不可信时返回存档值或 0，调用方需先看 `realmNeedInfo`） */
+export function realmNeedOf(saveData: any): number {
+  return realmNeedInfo(saveData).need;
 }
 
 /** 正在修的那本书现在累计了多少经验；没有功法则 null */
@@ -252,10 +269,10 @@ export function addRealmProgress(saveData: any, gain: unknown): RealmAccrualResu
   const empty: RealmAccrualResult = { applied: 0, before, after: before, capped: false };
   if (!realm || !(g > 0)) return empty;
 
-  const need = realmNeedOf(saveData);
+  const { need, reliable } = realmNeedInfo(saveData);
   let after = before + g;
   let capped = false;
-  if (need > 0 && after > need) {
+  if (reliable && need > 0 && after > need) {
     after = need;
     capped = true;
   }
@@ -268,12 +285,15 @@ export function addRealmProgress(saveData: any, gain: unknown): RealmAccrualResu
  *
  * 与「功法单方增加」配合用 —— 打坐时境界早已修满、功法还没满，这一回合的修为
  * 只往书上记，境界停在满值，别再堆出 130/100 这种数字。
+ *
+ * 只在上限可信时动手：境界名/阶段认不出（`reliable=false`）一律不夹，
+ * 老存档里「引气」「大乘」这类写法不会因为一次点击就掉回 100。
  */
 export function clampRealmProgress(saveData: any): { before: number; after: number; clamped: boolean } {
   const realm = realmOf(saveData);
   const before = realmProgressOf(saveData);
-  const need = realmNeedOf(saveData);
-  if (!realm || need <= 0 || before <= need) return { before, after: before, clamped: false };
+  const { need, reliable } = realmNeedInfo(saveData);
+  if (!realm || !reliable || need <= 0 || before <= need) return { before, after: before, clamped: false };
   realm.当前进度 = need;
   return { before, after: need, clamped: true };
 }

@@ -231,7 +231,15 @@ console.log('\n[九] 反补的边界：封顶、零增量、没有境界对象')
   unknown.角色.属性.境界.名称 = '未知境';
   delete unknown.角色.属性.境界.下一级所需;
   A.addRealmProgress(unknown, 5000);
-  check('境界名认不出时按凡人门槛兜底 100', unknown.角色.属性.境界.当前进度, 100);
+  // [P0-1] 认不出就不再拿凡人 100 当上限，否则「引气」「大乘」这类写法会被整段砍掉
+  check('境界名认不出时按原样累加 5000', unknown.角色.属性.境界.当前进度, 5000);
+
+  const wrongStage = makeSave();
+  wrongStage.角色.属性.境界.阶段 = '引气';
+  wrongStage.角色.属性.境界.下一级所需 = 900;
+  wrongStage.角色.属性.境界.当前进度 = 900;
+  check('阶段认不出时封顶不生效', A.clampRealmProgress(wrongStage).clamped, false);
+  check('阶段认不出时进度不被夹', wrongStage.角色.属性.境界.当前进度, 900);
 
   const noRealm = makeSave();
   delete noRealm.角色.属性.境界;
@@ -278,6 +286,19 @@ console.log('\n[十一] 服用奇珍/丹药涨修为：识别得出来，才不�
 
   const sword = makeItemSave({ 物品ID: 'goods_1', 名称: '青锋剑', 类型: '材料' });
   check('普通材料卖掉不算', T.turnConsumesTreasure([{ action: 'delete', key: '角色.背包.物品.goods_1' }], sword).consumed, false);
+
+  // [P1-1] 类型=丹药 不等于涨修为：疗伤丹、清心散吃了不涨修为，不该顶掉这回合的功法结算
+  const heal = makeItemSave({ 物品ID: 'goods_1', 名称: '疗伤丹', 类型: '丹药', 使用效果: '恢复气血 30 点' });
+  check('疗伤丹不算涨修为', T.turnConsumesTreasure([{ action: 'delete', key: '角色.背包.物品.goods_1' }], heal).consumed, false);
+
+  const calm = makeItemSave({ 物品ID: 'goods_1', 名称: '清心散', 类型: '丹药', 描述: '凝神静气，祛除心魔杂念' });
+  check('清心散不算涨修为', T.turnConsumesTreasure([{ action: 'delete', key: '角色.背包.物品.goods_1' }], calm).consumed, false);
+
+  const spiritStone = makeItemSave({ 物品ID: 'goods_1', 名称: '下品灵石', 类型: '材料', 描述: '蕴含精纯灵力的石头，可用于布阵' });
+  check('灵石（含「灵力」）不算涨修为', T.turnConsumesTreasure([{ action: 'delete', key: '角色.背包.物品.goods_1' }], spiritStone).consumed, false);
+
+  const unnamedPill = makeItemSave({ 物品ID: 'goods_1', 名称: '培元丹', 类型: '丹药' });
+  check('培元丹（名字认得）→ 认得', T.turnConsumesTreasure([{ action: 'delete', key: '角色.背包.物品.goods_1' }], unnamedPill).consumed, true);
 
   const book = makeItemSave({ 物品ID: 'goods_1', 名称: '炼气诀', 类型: '功法' });
   check('功法书不会被当成珍宝', T.turnConsumesTreasure([{ action: 'delete', key: '角色.背包.物品.goods_1' }], book).consumed, false);

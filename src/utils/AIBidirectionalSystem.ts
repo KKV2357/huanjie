@@ -4164,6 +4164,22 @@ ${step1Text}
     return repaired;
   }
 
+  /**
+   * `delete` 命中「一堆数量 > 1」的背包物品时，改成数量 −1，返回 true 表示已处理。
+   *
+   * 只认物品本身（`…背包.物品.<ID>`），改物品里的某个字段（如 `.数量`）走原逻辑。
+   */
+  private _deletedStackBecameOne(saveData: SaveData, path: string): boolean {
+    if (!/^(?:.*\.)?背包\.物品\.[^\.]+$/.test(path)) return false;
+    const item = get(saveData, path);
+    if (!isPlainObject(item)) return false;
+    const count = Number((item as any).数量);
+    if (!Number.isFinite(count) || count <= 1) return false;
+    (item as any).数量 = Math.max(0, Math.floor(count) - 1);
+    console.log(`[物品] delete 一堆数量 ${count} 的物品，改为数量 −1（${path}）`);
+    return true;
+  }
+
   private executeCommand(
     command: { action: string; key: string; value?: unknown },
     saveData: SaveData,
@@ -4433,6 +4449,10 @@ ${step1Text}
       }
 
       case 'delete':
+        // [堆叠保护] `delete 角色.背包.物品.X` 命中一堆数量 > 1 的东西时，模型十有八九
+        // 只是想用掉一个，整件 unset 会把整堆抹掉（2026-12-04 筛查报告 P1-3）。
+        // 只剩 1 个（或没有 数量 字段）才真的删掉；批量清空仍可用 set 数量 0 或 delete 整张物品表。
+        if (this._deletedStackBecameOne(saveData, path)) break;
         unset(saveData, path);
         break;
 
