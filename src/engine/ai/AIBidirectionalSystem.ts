@@ -112,7 +112,7 @@ import { dialogueQuoteRule, normalizeDialogueQuotes } from '@/engine/parse/dialo
 import { getDialogueQuoteStyle } from '@/engine/prompt/dialogueQuotePref';
 import { narrativeLengthRule } from '@/engine/prompt/narrativeLength';
 import { cultivationGainFromSave, estimateBreakthroughTime } from '@/engine/rules/technique/cultivationSpeedCalculator';
-import { requiredProgressFor } from '@/shared/constants/cultivationRequirement';
+import { realmProgressOf } from '@/engine/rules/character/realmProgress';
 import { lifespanCapOf } from '@/shared/constants/lifespan';
 import { currentAgeOf } from '@/engine/rules/character/lifespanCalculator';
 import { FATE_ATTRIBUTES, normalizeFateAttributes } from '@/shared/constants/fateAttributes';
@@ -1123,7 +1123,10 @@ class AIBidirectionalSystemClass {
 
         if (attributes.境界) {
           const realm = attributes.境界;
-          coreStatusSummary += `\n- 境界: ${realm.名称}-${realm.阶段} (${realm.当前进度}/${realm.下一级所需})`;
+          // 需求用权威表值：存档里的「下一级所需」可能是旧表值或 AI 写飞的值，
+          // 直接报给 AI 会让它把 888/18500 误读成 888/1000，提前写突破剧情。
+          const realmP = realmProgressOf(realm);
+          coreStatusSummary += `\n- 境界: ${realm.名称}-${realm.阶段} (${realmP.cur}/${realmP.need})`;
         }
 
         if (attributes.声望) {
@@ -1197,9 +1200,11 @@ class AIBidirectionalSystemClass {
         ) as Record<string, number>;
         const gain = cultivationGainFromSave(stateForAI, finalFate.悟性);
         const realmNow = (attributes?.境界 ?? {}) as Record<string, any>;
-        // 需求以 constants/cultivationRequirement 的表为准，存档里的「下一级所需」只在境界名认不出时兜底
-        const need = requiredProgressFor(realmNow.名称, realmNow.阶段) || (Number(realmNow.下一级所需) || 0);
-        const remain = need - (Number(realmNow.当前进度) || 0);
+        // 需求与进度统一走 realmProgressOf（表值优先，未知境界才回落存档值）。
+        // 原先的 `requiredProgressFor(...) || 存档值` 拿不到兜底：该函数对认不出的境界
+        // 返回的是凡人门槛 100，永远不会是 0。
+        const realmP = realmProgressOf(realmNow);
+        const remain = realmP.need - realmP.cur;
         const eta = gain.可否修炼 && remain > 0
           ? `｜距突破${estimateBreakthroughTime(remain, gain.修为获取)}`
           : '';

@@ -259,7 +259,9 @@ function isStepDone(n: number): boolean {
     case 1: return Boolean(store.selectedWorld);
     case 2: return Boolean(store.selectedWorldMap);
     case 3: return Boolean(store.selectedSpiritRoot);
-    case 4: return Boolean(store.selectedOrigin);
+    // 出身默认就是「随机出身」：store 用 origin_id === null 表示它，
+    // 所以这里不能用 Boolean(selectedOrigin) 判断，否则随机出身永远显示未定。
+    case 4: return true;
     case 5: return Boolean(store.characterExtras.identity_id);
     case 6: return store.characterExtras.trait_ids.length > 0;
     case 7: return true;
@@ -387,7 +389,9 @@ const isNextDisabled = computed(() => {
   if (store.currentStep === 1 && !store.selectedWorld) return true;
   if (store.currentStep === 2 && !store.selectedWorldMap) return true;
   if (store.currentStep === 3 && !store.selectedSpiritRoot) return true;
-  if (store.currentStep === 4 && !store.selectedOrigin) return true;
+  // 第 4 步不设限：「随机出身」在 store 里就是 origin_id === null，
+  // 用 !store.selectedOrigin 判断会把它当成「还没选」，选随机后就永远进不了下一步。
+  // 出身本身没有空值语义 —— null 即随机，是合法选择。
   return false;
 })
 
@@ -1286,8 +1290,37 @@ async function onLoadCompleted(result: { success: boolean; message: string; pres
     height: calc(var(--app-vh) * 0.96 - 1.2rem);
   }
 
+  /* 原先只靠 flex-wrap 硬折：三个预设按钮各占一行 + 天道点单独一行，
+     顶栏被撑到 180px 左右（接近屏幕五分之一）。这里明确分成两行：
+     第一行标题，第二行「天道点 + 三个按钮」，按钮三等分。 */
+  .shell-head {
+    flex-wrap: wrap;
+    row-gap: 0.45rem;
+    padding: 0.6rem 0.7rem;
+  }
+
+  .head-id {
+    flex: 1 1 100%;
+  }
+
   .head-tools {
-    gap: 0.35rem;
+    flex: 1 1 100%;
+    width: 100%;
+    gap: 0.4rem;
+    margin-left: 0;
+  }
+
+  .preset-tools {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+
+  /* 三个预设按钮在窄屏均分剩余宽度，不再各自折行 */
+  .preset-tools > * {
+    flex: 1 1 0;
+    min-width: 0;
   }
 
   .head-title {

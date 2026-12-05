@@ -5,6 +5,7 @@ import { computed } from 'vue';
 import { useGameStateStore } from '@/app/stores/gameStateStore';
 import { formatRealmWithStage } from '@/engine/rules/technique/realmUtils';
 import { calculateFinalAttributes } from '@/engine/rules/character/attributeCalculation';
+import { realmProgressOf } from '@/engine/rules/character/realmProgress';
 import { applyTechniqueVitals, techniqueBonusLines, techniqueLayerTotals } from '@/engine/rules/technique/techniqueBonusApply';
 import { deriveFate, fateEffectSummary, isCultivator } from '@/engine/rules/character/fateDerived';
 import {
@@ -61,19 +62,17 @@ export function useCharacterSheet() {
 
   const realm = computed(() => {
     const r = (gs.attributes as any)?.境界;
-    // 需求以 cultivationRequirement 的表为准，存档值只在境界名认不出时兜底
-    const need = requiredProgressFor(r?.名称, r?.阶段) || toNumber(r?.下一级所需);
-    const cur = toNumber(r?.当前进度);
-    const hasProgress = need > 0;
-    const percent = hasProgress ? Math.max(0, Math.min(100, Math.round((cur / need) * 100))) : 0;
+    // 进度口径统一在 engine/rules/character/realmProgress —— 右侧栏与本页共用同一份算法，
+    // 避免一处读表值、一处读存档值而出现 5% / 89% 这种自相矛盾。
+    const progress = realmProgressOf(r);
     return {
       text: formatRealmWithStage(r),
-      hasProgress,
-      cur,
-      need,
-      percent,
+      hasProgress: progress.hasProgress,
+      cur: progress.cur,
+      need: progress.need,
+      percent: progress.percent,
       desc: String(r?.突破描述 || ''),
-      flag: !hasProgress ? '' : percent >= 100 ? '可突破' : percent >= 90 ? '可冲刺' : '',
+      flag: progress.flag,
     };
   });
 

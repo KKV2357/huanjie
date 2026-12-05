@@ -68,7 +68,8 @@
     "shot:theme": "node scripts/shot-theme.mjs",
     "dist:portable": "npm run build && electron-builder --win portable --x64",
     "test:kernel": "node scripts/test-command-kernel.mjs",
-    "test:all": "node scripts/runAllTests.mjs"
+    "test:all": "node scripts/runAllTests.mjs",
+    "test:realm": "node scripts/test-realm-progress.mjs"
   },
   "build": {
     "appId": "local.huanjie.portable",

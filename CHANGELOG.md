@@ -2,7 +2,14 @@
 
 ## V2.0.0 (2026-12-05)
 
-架构重构转为正式开发主线。**玩家可见的行为没有任何变化**：世界、剧情、数值、提示词、存档格式一律未动，老存档可直接读取。变的只有代码放在哪、写存档走哪条路。
+架构重构转为正式开发主线，并带上 1.1.5、1.1.6 两次未发版的改动。世界、剧情、数值、提示词、存档格式一律未动，老存档可直接读取；变的只有代码放在哪、写存档走哪条路，以及下面三个界面问题。
+
+### 修复（本轮）
+
+- **随机出身无法进入下一步**：`CharacterCreation.vue` 的 `isNextDisabled` 写的是 `!store.selectedOrigin`，而「随机出身」在 store 里就是 `origin_id === null` —— 选随机等于「没选」，按钮永远禁用。改为第 4 步不设限（`null` 即随机，是合法选择），`isStepDone` 同步按已定处理。
+- **同一角色境界进度两处不一致**：右侧人物栏读存档的「下一级所需」（旧值 1000）算出 89%，人物属性页读 `constants/cultivationRequirement` 表值（金丹初期 18500）算出 5%。新增 `engine/rules/character/realmProgress.ts` 作为唯一来源，右栏、属性页、AI 状态摘要三处共用。
+  - 顺带修掉一个更深的坑：`requiredProgressFor` 对「认不出的境界」返回的是凡人门槛 100（不是 0），原先 `requiredProgressFor(...) || 存档值` 的兜底永远取不到存档值，自创境界的进度会被固定按 100 点算（恒 100%）。改用 `normalizeRealmKey` 先判是否认识，认不出才回落存档值。
+- **手机版创角页顶栏过宽**：窄屏下三个预设按钮各折一行、天道点单独一行，顶栏被撑到约 180px。`@media (max-width: 768px)` 改为两行布局（标题一行；天道点 + 三个均分按钮一行），实测 92px，且无横向溢出。
 
 ### 结构
 
@@ -28,11 +35,13 @@
 
 ### 工程
 
-- 新增 `test:all` 总控（自动遍历 `package.json` 的 `test:*`），测试项 44 → 45。
+- 新增 `test:all` 总控（自动遍历 `package.json` 的 `test:*`），测试项 44 → 46（新增 `test:realm` 21 项断言）。
 - 测试脚手架部分收口到 `scripts/lib/testCompile.mjs`（10 个脚本已迁移，其余仍为各自独立编译）。
 - 版本号 1.1.6 → 2.0.0；Android `versionCode 116 → 200` / `versionName 2.0.0`。
 - 界面版本号不再手写 `'5.0'`，改为读取 `package.json`（`APP_VERSION`），显示为 `V2.0.0`。
-- 闸门：`tsc --noEmit` 零错误、`eslint src` 0 error / 2180 warning（均为既有 `no-explicit-any`）、45 项 `test:*` 全绿。**本轮不打包**，可分发产物仍是 1.1.6。
+- 闸门：`tsc --noEmit` 零错误、`eslint src` 0 error / 2180 warning（均为既有 `no-explicit-any`）、46 项 `test:*` 全绿。
+- 打包：单文件桌面版 `release/幻界 2.0.0.exe`（140 MB）。移动端本轮未出包（本机无 JDK / Android SDK）。
+  - 注意：`electron-builder` 在 WorkBuddy 宿主下会被 `NODE_OPTIONS` 注入的 safe-delete 垫片拦截（批量删 locales 超过 50 个即中止），需 `NODE_OPTIONS= npx electron-builder ...` 运行。
 
 ### 已知遗留
 

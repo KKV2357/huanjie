@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "module": "esnext",
+    "target": "es2022",
+    "moduleResolution": "node",
+    "skipLibCheck": true,
+    "strict": true,
+    "baseUrl": "..",
+    "paths": {
+      "@/*": ["src/*"]
+    },
+    "outDir": "../.tmp-realm",
+    "rootDir": "../src"
+  },
+  "files": [
+    "../src/engine/rules/character/realmProgress.ts",
+    "../src/shared/constants/cultivationRequirement.ts"
+  ]
+}

@@ -143,6 +143,7 @@ import { useGameStateStore } from '@/app/stores/gameStateStore';
 import { useUIStore } from '@/app/stores/uiStore';
 import type { StatusEffect } from '@/schema/game.ts';
 import { formatRealmWithStage } from '@/engine/rules/technique/realmUtils';
+import { realmProgressOf } from '@/engine/rules/character/realmProgress';
 import { calculateAgeFromBirthdate } from '@/engine/rules/character/lifespanCalculator';
 import { useI18n } from '@/ui/i18n';
 import { effectiveLifespan } from '@/shared/constants/lifespan';
@@ -282,19 +283,13 @@ const formatTimeDisplay = (time: string | undefined): string => {
 
 
 
-// 计算百分比的工具方法
-const realmProgressPercent = computed(() => {
-  if (!gameStateStore.attributes?.境界) return 0;
-  const progress = gameStateStore.attributes.境界.当前进度;
-  const maxProgress = gameStateStore.attributes.境界.下一级所需;
-  if (!maxProgress || maxProgress <= 0) return 0;
-  return Math.max(0, Math.min(100, Math.round((progress / maxProgress) * 100)));
-});
+// 境界进度与「人物属性」页共用 engine/rules/character/realmProgress 的算法。
+// 存档里的「下一级所需」可能是旧表值或 AI 写飞的值，直接拿它算会让两处百分比对不上
+// （实测同一角色：本栏 89%、属性页 5%）。
+const realmProgress = computed(() => realmProgressOf(gameStateStore.attributes?.境界));
+const realmProgressPercent = computed(() => realmProgress.value.percent);
 
-const isRealmProgressAvailable = computed(() => {
-  const maxProgress = gameStateStore.attributes?.境界?.下一级所需;
-  return typeof maxProgress === 'number' && maxProgress > 0;
-});
+const isRealmProgressAvailable = computed(() => realmProgress.value.hasProgress);
 
 // 根据进度百分比返回CSS类名
 const getRealmProgressClass = (): string => {
