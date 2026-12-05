@@ -31,8 +31,8 @@ const ok = (name, cond, extra = '') => {
   }
 };
 
-const mgr = read('src/utils/gameMapManager.ts');
-const page = read('src/views/game/WorldMapPage.vue');
+const mgr = read('src/engine/rules/world/gameMapManager.ts');
+const page = read('src/ui/views/game/WorldMapPage.vue');
 
 console.log('\n[一] 道路必须画在「区域之上、地点之下」');
 
@@ -83,7 +83,7 @@ console.log('\n[四] 导入 → 应用的最后一公里不能悄悄失效');
 
 {
   // 地图库「应用到存档」写的就是 worldInfo / realmMapCollection，缺一个就会「导入了但地图没变」
-  const lib = read('src/components/dashboard/WorldMapLibraryPanel.vue');
+  const lib = read('src/ui/components/dashboard/WorldMapLibraryPanel.vue');
   ok('库面板有「应用到存档」', lib.includes('应用到存档'));
   ok('应用时写 worldInfo', /applyMapToSave[\s\S]{0,900}updateState\('worldInfo'/.test(lib));
   ok('分层地图时同步写当前境界', /realmMapCollection = \{ \.\.\.collection/.test(lib));
@@ -99,14 +99,14 @@ console.log('\n[五] 两处 SVG 预览必须共用同一个组件');
 {
   // 2026-11-24：游戏内调通了 roads 与配色，创角页却还是灰的、也没有道路 ——
   // 因为两处各写了一份 SVG 预览。这里锁住「只有一份实现」。
-  const shared = read('src/components/map/WorldMapPreview.vue');
-  const step = read('src/components/character-creation/Step_WorldMapSelection.vue');
-  const lib = read('src/components/dashboard/WorldMapLibraryPanel.vue');
+  const shared = read('src/ui/components/map/WorldMapPreview.vue');
+  const step = read('src/ui/components/character-creation/Step_WorldMapSelection.vue');
+  const lib = read('src/ui/components/dashboard/WorldMapLibraryPanel.vue');
 
   ok('共享预览组件存在', shared.length > 3000);
-  ok('创角页引用共享组件', /import WorldMapPreview from '@\/components\/map\/WorldMapPreview\.vue'/.test(step));
+  ok('创角页引用共享组件', /import WorldMapPreview from '@\/ui\/components\/map\/WorldMapPreview\.vue'/.test(step));
   ok('创角页把 info 交给共享组件', /<WorldMapPreview[\s\S]{0,400}:info="selectedMap\.info"/.test(step));
-  ok('库面板引用共享组件', /import WorldMapPreview from '@\/components\/map\/WorldMapPreview\.vue'/.test(lib));
+  ok('库面板引用共享组件', /import WorldMapPreview from '@\/ui\/components\/map\/WorldMapPreview\.vue'/.test(lib));
   ok('库面板把 info 交给共享组件', /<WorldMapPreview[\s\S]{0,200}:info="activeMap\?\.info"/.test(lib));
 
   // 宿主里不能再出现自己画的 SVG（发现 <svg + polygon 就说明又写了一套）
@@ -141,6 +141,19 @@ console.log('\n[六] 道路不能跟着地点图标反向缩放');
   // 一旦被 applyPlaceScale 按原点缩放，就会整张越出街区（创角 SVG 预览没有这个问题）。
   ok('同步缩放只处理带 labelSprite 的地点', /if \(\(child as any\)\.labelSprite\) this\.applyPlaceScale/.test(mgr));
   ok('applyPlaceScale 对无 labelSprite 的对象提前返回', /const label = \(container as any\)\.labelSprite[\s\S]{0,120}if \(!label\) return;[\s\S]{0,160}container\.scale\.set/.test(mgr));
+}
+
+console.log('\n[七] 出生点只由点击移动，划出地图不能改点');
+
+{
+  const preview = read('src/ui/components/map/WorldMapPreview.vue');
+  // 2026-12-03：pointerleave / pointercancel 原来直接挂 onPointerUp，
+  // 鼠标划出地图（去右侧改选项）时拿「离开那一刻的坐标」跑一次命中检测，
+  // 出生点就被改到边缘 —— 看起来像「点位跟着鼠标跑」。
+  ok('离开/取消走专门的收尾函数', /@pointerleave="onPointerAbort"/.test(preview) && /@pointercancel="onPointerAbort"/.test(preview));
+  ok('离开/取消不再触发点选', !/@pointerleave="onPointerUp"/.test(preview) && !/@pointercancel="onPointerUp"/.test(preview));
+  ok('收尾函数不碰 hitTest', /function onPointerAbort\(\)[\s\S]{0,300}?\n\}/.test(preview) && !/function onPointerAbort\(\)[\s\S]{0,200}hitTest/.test(preview));
+  ok('只有在图上按下过才算点选', /let downOnStage = false/.test(preview) && /if \(!downOnStage\) return/.test(preview));
 }
 
 console.log(`\n地图渲染回归：${pass} 通过 / ${fail} 失败`);

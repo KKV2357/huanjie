@@ -15,6 +15,35 @@
 
 ---
 
+## 〇、代码结构
+
+本版做过一次整体重构，`src/` 按职责分为六层，依赖只允许单向：
+
+```
+ui  →  app  →  platform  →  engine  →  shared / schema
+```
+
+| 层 | 放什么 |
+| --- | --- |
+| `src/engine/` | 纯逻辑，零 UI 依赖，可在 Node 里直接跑（AI 通道、提示词、解析、结算、领域规则、记忆） |
+| `src/platform/` | 平台适配（HTTP 通道三级降级、原生桥、存档存储） |
+| `src/app/` | Pinia store、路由、组合式函数 |
+| `src/ui/` | views / components / styles / i18n / assets |
+| `src/shared/` | 共享常量与工具 |
+| `src/schema/` | 数据契约类型 |
+
+跨目录一律用 `@/` 绝对别名。越界依赖会被 ESLint 直接拦下。
+完整说明（映射表、指令内核、新写入链路、遗留项）见 **`docs/重构说明.md`**。
+
+```bash
+npm run type-check   # tsc --noEmit
+npm run lint:check   # 含架构边界规则
+npm run test:all     # 45 项回归
+npm run test:kernel  # 指令内核 46 项断言（纯 Node）
+```
+
+---
+
 ## 一、API 与功能分配（唯一工作模式）
 
 酒馆的做法是「一个模型跑完全流程」。本项目的每次调用都必须落到下面某个功能槽位之一，

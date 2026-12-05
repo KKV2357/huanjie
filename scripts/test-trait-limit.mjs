@@ -18,13 +18,13 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
-const talentDb = read('src/constants/talentDb.ts');
-const creationStore = read('src/stores/characterCreationStore.ts');
-const traitStep = read('src/components/character-creation/Step_TraitSelection.vue');
-const characterStore = read('src/stores/characterStore.ts');
-const dataRepair = read('src/utils/dataRepair.ts');
-const creationView = read('src/views/CharacterCreation.vue');
-const defs = read('src/utils/prompts/definitions/dataDefinitions.ts');
+const talentDb = read('src/shared/constants/talentDb.ts');
+const creationStore = read('src/app/stores/characterCreationStore.ts');
+const traitStep = read('src/ui/components/character-creation/Step_TraitSelection.vue');
+const characterStore = read('src/app/stores/characterStore.ts');
+const dataRepair = read('src/engine/settle/dataRepair.ts');
+const creationView = read('src/ui/views/CharacterCreation.vue');
+const defs = read('src/engine/prompt/assembly/definitions/dataDefinitions.ts');
 
 let pass = 0;
 const fails = [];

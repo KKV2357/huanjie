@@ -25,7 +25,7 @@ const outDir = path.join(root, '.tmp-memory-person')
 fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
 fs.copyFileSync(
-  path.join(root, 'src/utils/memoryPersonRewrite.ts'),
+  path.join(root, 'src/engine/memory/memoryPersonRewrite.ts'),
   path.join(outDir, 'memoryPersonRewrite.ts'),
 )
 

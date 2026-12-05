@@ -75,6 +75,9 @@ api-seed.json
 .workbuddy/
 .workbuddy
 
+# 重构前的源码快照（48M，仅本地回查用，不属于仓库内容）
+.src-before-refactor/
+
 # 本机一次性的探针/截图/采集脚本（回归测试脚本仍在版本库内）
 scripts/probe-create-dom.mjs
 scripts/probe-home-layout.mjs

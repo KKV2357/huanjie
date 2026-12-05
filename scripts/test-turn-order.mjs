@@ -22,6 +22,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { resolveTmp } from './lib/testCompile.mjs'
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = path.join(root, '.tmp-turn')
 const tscBin = path.join(root, 'node_modules/typescript/bin/tsc')
@@ -36,13 +38,13 @@ try {
   })
 } catch (e) {
   const msg = String((e && (e.stdout || e.stderr)) || '')
-  if (!fs.existsSync(path.join(outDir, 'utils/turnBoundary.js'))) {
+  if (!fs.existsSync(resolveTmp(outDir, 'turnBoundary.js'))) {
     console.error('编译失败，产物没有生成：\n' + msg)
     process.exit(1)
   }
 }
 
-const M = await import(pathToFileURL(path.join(outDir, 'utils/turnBoundary.js')).href)
+const M = await import(pathToFileURL(resolveTmp(outDir, 'turnBoundary.js')).href)
 const {
   isRoundNarrativeProduced,
   isRoundAwaitingNarrative,

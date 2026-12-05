@@ -10,5 +10,5 @@
     "rootDir": "../src",
     "types": []
   },
-  "include": ["../src/utils/streamRetryGuard.ts"]
+  "include": ["../src/engine/ai/streamRetryGuard.ts"]
 }

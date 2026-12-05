@@ -17,15 +17,15 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8')
 
-const defs = read('src/utils/prompts/definitions/dataDefinitions.ts')
-const coreRules = read('src/utils/prompts/definitions/coreRules.ts')
-const defaultPrompts = read('src/services/prompts/defaultPrompts.ts')
-const aiSystem = read('src/utils/AIBidirectionalSystem.ts')
-const dataRepair = read('src/utils/dataRepair.ts')
-const characterStore = read('src/stores/characterStore.ts')
-const initPrompts = read('src/utils/prompts/tasks/characterInitializationPrompts.ts')
-const writingRules = read('src/utils/prompts/definitions/writingRules.ts')
-const npcMemoryPrompts = read('src/utils/prompts/tasks/npcMemoryPrompts.ts')
+const defs = read('src/engine/prompt/assembly/definitions/dataDefinitions.ts')
+const coreRules = read('src/engine/prompt/assembly/definitions/coreRules.ts')
+const defaultPrompts = read('src/engine/prompt/library/defaultPrompts.ts')
+const aiSystem = read('src/engine/ai/AIBidirectionalSystem.ts')
+const dataRepair = read('src/engine/settle/dataRepair.ts')
+const characterStore = read('src/app/stores/characterStore.ts')
+const initPrompts = read('src/engine/prompt/assembly/tasks/characterInitializationPrompts.ts')
+const writingRules = read('src/engine/prompt/assembly/definitions/writingRules.ts')
+const npcMemoryPrompts = read('src/engine/prompt/assembly/tasks/npcMemoryPrompts.ts')
 
 let pass = 0
 const fails = []
@@ -109,8 +109,8 @@ check(
 check('AIBidirectionalSystem 不再调用整档记忆改写', !/migrateSaveNpcMemoriesToThirdPerson\(/.test(aiSystem))
 check('dataRepair 不再调用单档记忆改写', !/rewriteNpcMemoriesToThirdPerson\(/.test(dataRepair))
 check('characterStore 不再调用整档记忆改写', !/migrateSaveNpcMemoriesToThirdPerson\(/.test(characterStore))
-check('dataRepair 不再 import 记忆改写工具', !/from '@\/utils\/memoryPersonRewrite'/.test(dataRepair))
-check('characterStore 不再 import 记忆改写工具', !/from '@\/utils\/memoryPersonRewrite'/.test(characterStore))
+check('dataRepair 不再 import 记忆改写工具', !/from '@\/engine\/memory\/memoryPersonRewrite'/.test(dataRepair))
+check('characterStore 不再 import 记忆改写工具', !/from '@\/engine\/memory\/memoryPersonRewrite'/.test(characterStore))
 
 // ── 7. 玩家自己的记忆仍然是第一人称（两条线本来就应该相反）───────
 check('玩家中期记忆仍要求第一人称', /一律第一人称「我」/.test(defaultPrompts))

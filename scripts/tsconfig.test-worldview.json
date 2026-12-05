@@ -10,5 +10,5 @@
     "rootDir": "../src",
     "types": []
   },
-  "include": ["../src/utils/narrativeWorldView.ts"]
+  "include": ["../src/engine/parse/narrativeWorldView.ts"]
 }

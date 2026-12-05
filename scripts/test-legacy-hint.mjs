@@ -20,7 +20,7 @@ const outDir = path.join(root, '.tmp-legacy-hint')
 fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
 fs.copyFileSync(
-  path.join(root, 'src/utils/legacyRestoreHint.ts'),
+  path.join(root, 'src/platform/storage/legacyRestoreHint.ts'),
   path.join(outDir, 'legacyRestoreHint.ts'),
 )
 

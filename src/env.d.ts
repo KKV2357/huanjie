@@ -21,7 +21,7 @@ declare module '*.mp4' {
 declare const APP_VERSION: string;
 
 // Augment Window with TavernHelper from tavernCore
-type TavernHelper = import('./utils/tavernCore').TavernHelper;
+type TavernHelper = import('@/engine/ai/tavernCore').TavernHelper;
 interface Window {
   TavernHelper?: TavernHelper;
 }

@@ -12,5 +12,5 @@
     "outDir": "../.tmp-fallback",
     "rootDir": "../src"
   },
-  "files": ["../src/utils/instructionFallback.ts"]
+  "files": ["../src/engine/parse/instructionFallback.ts"]
 }

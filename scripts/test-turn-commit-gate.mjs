@@ -24,7 +24,7 @@ const outDir = path.join(root, '.tmp-commit-gate')
 fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
 
-fs.copyFileSync(path.join(root, 'src/utils/turnCommitGate.ts'), path.join(outDir, 'turnCommitGate.ts'))
+fs.copyFileSync(path.join(root, 'src/engine/settle/turnCommitGate.ts'), path.join(outDir, 'turnCommitGate.ts'))
 execFileSync(
   process.execPath,
   [

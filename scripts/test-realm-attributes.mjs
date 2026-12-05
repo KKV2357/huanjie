@@ -19,6 +19,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { resolveTmp } from './lib/testCompile.mjs'
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = path.join(root, '.tmp-attrs')
 const tscBin = path.join(root, 'node_modules/typescript/bin/tsc')
@@ -62,9 +64,9 @@ for (const file of walk(outDir)) {
   if (patched !== src) fs.writeFileSync(file, patched)
 }
 
-const A = await import(pathToFileURL(path.join(outDir, 'utils/attributeCalculation.js')).href)
-const R = await import(pathToFileURL(path.join(outDir, 'constants/realmProgression.js')).href)
-const C = await import(pathToFileURL(path.join(outDir, 'constants/charmClothing.js')).href)
+const A = await import(pathToFileURL(resolveTmp(outDir, 'attributeCalculation.js')).href)
+const R = await import(pathToFileURL(resolveTmp(outDir, 'realmProgression.js')).href)
+const C = await import(pathToFileURL(resolveTmp(outDir, 'charmClothing.js')).href)
 
 const { calculateFinalAttributes } = A
 const { finalTierOf, spiritAgeBonus } = R
@@ -177,7 +179,7 @@ const EARLY_QI = { 名称: '练气', 阶段: '初期' }
 
 // ── 9. 旧存档读回时按刻度对齐（只升不降）────────────────────────────
 {
-  const V = await import(pathToFileURL(path.join(outDir, 'utils/vitalFields.js')).href)
+  const V = await import(pathToFileURL(resolveTmp(outDir, 'vitalFields.js')).href)
   const { raiseVitalCapsToTier } = V
 
   const owner = { 先天八司: { ...INNATE } }

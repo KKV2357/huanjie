@@ -1,0 +1,207 @@
+/**
+ * 统一请求通道
+ *
+ * 全项目只有这里直接碰「怎么把请求发出去」。上层只管要什么，不关心：
+ *   - 桌面版要走主进程代理（app:// 自定义源直连第三方 API 会被 CORS 预检拦掉）
+ *   - 移动版要走 CapacitorHttp（WebView 的 fetch 同样受跨域限制）
+ *   - 浏览器版才真的用 fetch
+ *
+ * 之前的写法是每个服务各写一份 `(window as any).huanJieBridge` 取值 + 各自的兜底，
+ * 结果同一个问题（拿不到模型 / 连不上接口）在不同模块表现不一样、修的时候要改好几处。
+ */
+
+export interface BridgeFetchResult {
+  ok: boolean;
+  status: number;
+  text: string;
+  error?: string;
+}
+
+export interface NativeBridge {
+  apiFetch?: (payload: {
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    body?: string;
+    timeoutMs: number;
+  }) => Promise<BridgeFetchResult>;
+  getApiSeed?: () => Promise<string | null>;
+}
+
+export interface ChannelRequest {
+  url: string;
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export interface ChannelResponse {
+  ok: boolean;
+  status: number;
+  text: string;
+  error?: string;
+  /** 实际走通的通道，排查问题时很有用 */
+  via: 'bridge' | 'capacitor' | 'fetch';
+}
+
+const DEFAULT_TIMEOUT = 30000;
+
+/** 桌面版 / 移动版注入的桥；浏览器版没有 */
+export function getNativeBridge(): NativeBridge | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (window as unknown as { huanJieBridge?: NativeBridge }).huanJieBridge;
+}
+
+function isCapacitorNative(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  try {
+    return cap?.isNativePlatform?.() === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 发一个请求。
+ *
+ * 任何通道抛错都收敛成 `{ ok:false, status:0, error }`，调用方只需要看返回值，
+ * 不用为「桌面 / 移动 / 浏览器」分别写 try/catch。
+ */
+export async function httpRequest(req: ChannelRequest): Promise<ChannelResponse> {
+  const method = req.method ?? 'GET';
+  const headers = req.headers ?? {};
+  const timeoutMs = Math.min(Math.max(req.timeoutMs ?? DEFAULT_TIMEOUT, 1000), 120000);
+
+  const bridge = getNativeBridge();
+  if (bridge?.apiFetch) {
+    try {
+      const r = await bridge.apiFetch({ url: req.url, method, headers, body: req.body, timeoutMs });
+      return { ok: r.ok, status: r.status, text: r.text, ...(r.error ? { error: r.error } : {}), via: 'bridge' };
+    } catch (error) {
+      return {
+        ok: false,
+        status: 0,
+        text: '',
+        error: error instanceof Error ? error.message : String(error),
+        via: 'bridge',
+      };
+    }
+  }
+
+  if (isCapacitorNative()) {
+    try {
+      const { CapacitorHttp } = await import('@capacitor/core');
+      const res = await CapacitorHttp.request({
+        url: req.url,
+        method,
+        headers,
+        data: req.body,
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs,
+      });
+      const text = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? '');
+      return { ok: res.status >= 200 && res.status < 300, status: res.status, text, via: 'capacitor' };
+    } catch (error) {
+      return {
+        ok: false,
+        status: 0,
+        text: '',
+        error: error instanceof Error ? error.message : String(error),
+        via: 'capacitor',
+      };
+    }
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const abortRelay = () => controller.abort();
+    req.signal?.addEventListener('abort', abortRelay);
+    try {
+      const res = await fetch(req.url, {
+        method,
+        headers,
+        ...(req.body !== undefined ? { body: req.body } : {}),
+        signal: controller.signal,
+      });
+      const text = await res.text();
+      return { ok: res.ok, status: res.status, text, via: 'fetch' };
+    } finally {
+      clearTimeout(timer);
+      req.signal?.removeEventListener('abort', abortRelay);
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      status: 0,
+      text: '',
+      error: error instanceof Error ? error.message : String(error),
+      via: 'fetch',
+    };
+  }
+}
+
+// ── API 地址与鉴权 ────────────────────────────────────────────
+
+/**
+ * 把用户填的 API 地址规整成可以拼路径的基地址。
+ *
+ * 用户常见输入：
+ *   apifuli.com             -> https://apifuli.com
+ *   https://x/v1/           -> https://x
+ *   https://x/v1/chat/completions -> https://x
+ */
+export function normalizeApiBase(raw: string): string {
+  let url = String(raw ?? '').trim();
+  if (!url) return '';
+  if (!/^https?:\/\//i.test(url)) {
+    // 本机 / 内网地址用 http，其余一律 https
+    const isLocal = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(url);
+    url = `${isLocal ? 'http' : 'https'}://${url}`;
+  }
+  url = url.replace(/\/+$/, '');
+  url = url.replace(/\/(v1|v1beta|openai|api)\/(chat\/completions|completions|responses|messages|models)$/i, '');
+  url = url.replace(/\/(chat\/completions|completions|responses|messages)$/i, '');
+  url = url.replace(/\/v1$/i, '');
+  return url.replace(/\/+$/, '');
+}
+
+/**
+ * 模型列表的候选地址。
+ *
+ * 大多数中转站给 `/v1/models`，但确实有一批只认 `/models`；
+ * 两个都试一遍比让玩家自己猜地址靠谱。
+ */
+export function modelEndpointCandidates(base: string): string[] {
+  const b = base.replace(/\/+$/, '');
+  const out = [`${b}/v1/models`];
+  if (!/\/v1$/i.test(b)) out.push(`${b}/models`);
+  return out;
+}
+
+export type AuthFlavor = 'openai' | 'anthropic' | 'gemini';
+
+/**
+ * 按服务商风格构造鉴权头。
+ *
+ * 中转站经常同一把 key 既认 Bearer 也认 x-api-key，干脆一起带上 —— 多带一个
+ * 无害的头，比让玩家在三种前缀之间猜要省事。
+ */
+export function buildAuthHeaders(apiKey: string, flavor: AuthFlavor = 'openai'): Record<string, string> {
+  const key = String(apiKey ?? '').trim().replace(/^bearer\s+/i, '').trim();
+  if (!key) return { Accept: 'application/json' };
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (flavor === 'gemini') {
+    headers['x-goog-api-key'] = key;
+    headers.Authorization = `Bearer ${key}`;
+    return headers;
+  }
+  headers.Authorization = `Bearer ${key}`;
+  headers['x-api-key'] = key;
+  if (flavor === 'anthropic') headers['anthropic-version'] = '2023-06-01';
+  return headers;
+}

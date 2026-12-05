@@ -1,6 +1,6 @@
 {
   "name": "huanjie",
-  "version": "1.1.1",
+  "version": "2.0.0",
   "description": "幻界 · 本地单人修仙叙事引擎（Vue3 + Electron，SillyTavern 世界书/预设/正则兼容 + API 功能分配，可打包 Android APK）",
   "private": true,
   "type": "module",
@@ -54,6 +54,11 @@
     "test:spirit": "node scripts/test-spirit-settlement.mjs",
     "test:worldruntime": "node scripts/test-world-runtime.mjs",
     "test:htmlsafe": "node scripts/test-html-safe.mjs",
+    "test:htmlpanel": "node scripts/test-html-panel.mjs",
+    "test:playerprofile": "node scripts/test-player-profile.mjs",
+    "test:openingdate": "node scripts/test-opening-date.mjs",
+    "test:techniquexp": "node scripts/test-technique-progress.mjs",
+    "test:timeprefix": "node scripts/test-time-prefix.mjs",
     "test:disguisepref": "node scripts/test-disguise-pref.mjs",
     "test:uimodes": "node scripts/test-ui-modes.mjs",
     "test:defaultworlds": "node scripts/test-default-worlds.mjs",
@@ -61,7 +66,9 @@
     "test:review": "node scripts/test-variable-review.mjs",
     "probe:theme": "node scripts/probe-theme.mjs",
     "shot:theme": "node scripts/shot-theme.mjs",
-    "dist:portable": "npm run build && electron-builder --win portable --x64"
+    "dist:portable": "npm run build && electron-builder --win portable --x64",
+    "test:kernel": "node scripts/test-command-kernel.mjs",
+    "test:all": "node scripts/runAllTests.mjs"
   },
   "build": {
     "appId": "local.huanjie.portable",
@@ -159,4 +166,3 @@
     "yaml": "^2.8.2"
   }
 }
-

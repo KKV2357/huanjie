@@ -29,9 +29,9 @@ const check = (name, actual, expected) => {
 }
 
 // ---- 提示词接线 ----
-const dataDefs = read('src/utils/prompts/definitions/dataDefinitions.ts')
-const bidir = read('src/utils/AIBidirectionalSystem.ts')
-const defaultPrompts = read('src/services/prompts/defaultPrompts.ts')
+const dataDefs = read('src/engine/prompt/assembly/definitions/dataDefinitions.ts')
+const bidir = read('src/engine/ai/AIBidirectionalSystem.ts')
+const defaultPrompts = read('src/engine/prompt/library/defaultPrompts.ts')
 
 check('结构定义里有 [NPC心理活动] 专节', dataDefs.includes('[NPC心理活动]'), true)
 check('结构定义写明 80~150 字', dataDefs.includes('80~150'), true)
@@ -44,7 +44,7 @@ check('实时关注NPC 仍写 当前内心想法 字段', bidir.includes('当前
 check('主规则里也写明 80~150 字独白', /80~150/.test(defaultPrompts), true)
 
 // ---- 界面接线 ----
-const npcsPage = read('src/views/game/NpcsPage.vue')
+const npcsPage = read('src/ui/views/game/NpcsPage.vue')
 check('详情页有「心理活动」栏', npcsPage.includes('nd-thought'), true)
 check('「心理活动」标签文案在', /gm-label">心理活动</.test(npcsPage), true)
 check('心理活动读的是 当前内心想法', npcsPage.includes('当前内心想法'), true)
@@ -53,7 +53,7 @@ check('心理活动读的是 当前内心想法', npcsPage.includes('当前内�
 fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
 fs.copyFileSync(
-  path.join(root, 'src/utils/memoryPersonRewrite.ts'),
+  path.join(root, 'src/engine/memory/memoryPersonRewrite.ts'),
   path.join(outDir, 'memoryPersonRewrite.ts'),
 )
 execFileSync(

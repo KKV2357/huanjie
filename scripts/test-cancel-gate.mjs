@@ -16,6 +16,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveTmp } from './lib/testCompile.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,7 +30,7 @@ execFileSync(process.execPath, [tscBin, '-p', path.join(root, 'scripts/tsconfig.
 });
 
 const { createCancelGate, shouldDropStreamChunk, isGenerationBlocked } = await import(
-  pathToFileURL(path.join(outDir, 'utils/generationCancelGate.js')).href
+  pathToFileURL(resolveTmp(outDir, 'generationCancelGate.js')).href
 );
 
 let pass = 0;
@@ -134,9 +135,9 @@ console.log('\n[一] 行为：取消闸门本身');
 
 console.log('\n[二] 接线：底层闸门必须接在正确位置');
 
-const aiSrc = read('src/services/aiService.ts');
-const panelSrc = read('src/components/dashboard/MainGamePanel.vue');
-const initSrc = read('src/services/initialization/characterInitialization.ts');
+const aiSrc = read('src/engine/ai/aiService.ts');
+const panelSrc = read('src/ui/components/dashboard/MainGamePanel.vue');
+const initSrc = read('src/engine/setup/characterInitialization.ts');
 
 {
   const cancelBlock = aiSrc.slice(
@@ -181,7 +182,7 @@ console.log('\n[三] 接线：玩家动作才解除，切换/离开必须真 abo
 
 {
   // 玩家叫停导致的结算失败不该弹「数值结算失败」——那是预期内的不结算。
-  const sysSrc = read('src/utils/AIBidirectionalSystem.ts');
+  const sysSrc = read('src/engine/ai/AIBidirectionalSystem.ts');
   const settleAt = sysSrc.indexOf('private startSettlementInBackground');
   const settleBody = sysSrc.slice(settleAt, settleAt + 6000);
   ok('结算 catch 会识别取消', /const cancelled =\s*[\s\S]{0,400}取消\|cancel\|abort/.test(settleBody));
@@ -236,7 +237,7 @@ console.log('\n[三] 接线：玩家动作才解除，切换/离开必须真 abo
   // 开局生成：先前的取消不能把创角流程卡死
   ok('创角开始前解除粘滞取消', initSrc.includes('aiService.beginNewRound()'));
   ok('创角取消改成同步 abort（原来动态 import 有延迟）', /requestCreationCancel[\s\S]{0,300}aiService\.cancelAllRequests\(\)/.test(initSrc));
-  ok('创角不再用动态 import 取消', !initSrc.includes("import('@/services/aiService')"));
+  ok('创角不再用动态 import 取消', !initSrc.includes("import('@/engine/ai/aiService')"));
 }
 
 console.log(`\n取消闸门回归：${pass} 通过 / ${fail} 失败`);

@@ -23,7 +23,7 @@ fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
 
 // aiErrorGuide 没有项目内依赖，直接原样编译
-fs.copyFileSync(path.join(root, 'src/utils/aiErrorGuide.ts'), path.join(outDir, 'aiErrorGuide.ts'))
+fs.copyFileSync(path.join(root, 'src/engine/ai/aiErrorGuide.ts'), path.join(outDir, 'aiErrorGuide.ts'))
 // 走本地 typescript 包里的 bin，避免 Windows 下 npx.cmd 的 spawn 兼容问题
 execFileSync(
   process.execPath,

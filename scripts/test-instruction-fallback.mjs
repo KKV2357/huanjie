@@ -19,6 +19,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { resolveTmp } from './lib/testCompile.mjs'
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = path.join(root, '.tmp-fallback')
 const tscBin = path.join(root, 'node_modules/typescript/bin/tsc')
@@ -33,13 +35,13 @@ try {
   })
 } catch (e) {
   const msg = String((e && (e.stdout || e.stderr)) || '')
-  if (!fs.existsSync(path.join(outDir, 'utils/instructionFallback.js'))) {
+  if (!fs.existsSync(resolveTmp(outDir, 'instructionFallback.js'))) {
     console.error('编译失败，产物没有生成：\n' + msg)
     process.exit(1)
   }
 }
 
-const M = await import(pathToFileURL(path.join(outDir, 'utils/instructionFallback.js')).href)
+const M = await import(pathToFileURL(resolveTmp(outDir, 'instructionFallback.js')).href)
 const { pickInstructionFallback } = M
 
 let pass = 0

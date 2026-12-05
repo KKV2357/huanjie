@@ -12,7 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(root, '.tmp-disguise-pref');
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
-fs.copyFileSync(path.join(root, 'src/utils/disguisePref.ts'), path.join(outDir, 'disguisePref.ts'));
+fs.copyFileSync(path.join(root, 'src/engine/prompt/disguisePref.ts'), path.join(outDir, 'disguisePref.ts'));
 
 execFileSync(
   process.execPath,
@@ -71,11 +71,11 @@ console.log('\n[四] 接线（源码静态检查）');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const app = read('src/App.vue');
 check('App 按开关决定初始锁定状态', /const\s+appUnlocked\s*=\s*ref\(\s*!isDisguiseLoginEnabled\(\)\s*\)/.test(app), true);
-check('App 引入了开关读取函数', /import\s*\{\s*isDisguiseLoginEnabled\s*\}\s*from\s*'\.\/utils\/disguisePref'/.test(app), true);
-const panel = read('src/components/dashboard/SettingsPanel.vue');
+check('App 引入了开关读取函数', /import\s*\{\s*isDisguiseLoginEnabled\s*\}\s*from\s*'@\/engine\/prompt\/disguisePref'/.test(app), true);
+const panel = read('src/ui/components/dashboard/SettingsPanel.vue');
 check('设置面板有开关行并绑定同一字段', panel.includes('v-model="settings.disguiseEnabled"'), true);
 check('设置面板把该字段登记进 reactive settings', /disguiseEnabled:\s*false/.test(panel), true);
-const useGame = read('src/composables/useGameSettings.ts');
+const useGame = read('src/app/composables/useGameSettings.ts');
 check('设置读写把非 true 视为关闭', useGame.includes('disguiseEnabled: s.disguiseEnabled === true'), true);
 check('默认值里登记为关闭', /disguiseEnabled:\s*false/.test(useGame), true);
 

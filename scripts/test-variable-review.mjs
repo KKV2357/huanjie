@@ -18,6 +18,8 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
+import { rewriteAliasSpecifiers } from './lib/testCompile.mjs'
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const workDir = path.join(root, '.tmp-review')
 const outDir = path.join(workDir, 'out')
@@ -51,10 +53,10 @@ fs.writeFileSync(
       },
       files: [
         './shims.d.ts',
-        '../src/services/variableReview.ts',
-        '../src/utils/imageAnchorRecord.ts',
-        '../src/utils/imageAnchor.ts',
-        '../src/constants/equipmentSlots.ts'
+        '../src/engine/settle/variableReview.ts',
+        '../src/engine/rules/npc/imageAnchorRecord.ts',
+        '../src/engine/rules/npc/imageAnchor.ts',
+        '../src/shared/constants/equipmentSlots.ts'
       ]
     },
     null,
@@ -65,13 +67,17 @@ fs.writeFileSync(
 const tscBin = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc')
 execFileSync(process.execPath, [tscBin, '-p', '.tmp-review/tsconfig.json'], { cwd: root, stdio: 'inherit' })
 
+// tsc 不会把 `@/...` 改写成相对路径，这里把产物的 require 说明符就地换算，
+// 否则 commonjs 下 require('@/shared/constants/equipmentSlots') 直接找不到模块。
+rewriteAliasSpecifiers(outDir, { jsExtension: false })
+
 // 根 package.json 是 "type": "module"，编译产物是 commonjs，就近放一份 package.json 声明作用域
 fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify({ type: 'commonjs' }))
 
 const require = createRequire(import.meta.url)
-const review = require(path.join(outDir, 'services', 'variableReview.js'))
-const anchorRecord = require(path.join(outDir, 'utils', 'imageAnchorRecord.js'))
-const slots = require(path.join(outDir, 'constants', 'equipmentSlots.js'))
+const review = require(path.join(outDir, 'engine', 'settle', 'variableReview.js'))
+const anchorRecord = require(path.join(outDir, 'engine', 'rules', 'npc', 'imageAnchorRecord.js'))
+const slots = require(path.join(outDir, 'shared', 'constants', 'equipmentSlots.js'))
 
 let failed = 0
 let passed = 0

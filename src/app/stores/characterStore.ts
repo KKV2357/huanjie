@@ -1,0 +1,2571 @@
+/**
+ * 幻界 (HuanJie) - 角色数据管理
+ * @author 千夜 | GitHub: qianye60 | Bilibili: 477576651
+ * @license CC BY-NC-SA 4.0 - 商业使用需授权
+ */
+import { ref, computed, triggerRef } from 'vue';
+import { defineStore } from 'pinia';
+import { set as setLodash, cloneDeep } from 'lodash';
+import { toast } from '@/shared/utils/toast';
+import { debug } from '@/shared/utils/debug';
+import { useUIStore } from '@/app/stores/uiStore'; // 导入UI Store
+import { useCharacterCreationStore } from '@/app/stores/characterCreationStore'; // 导入创角Store
+import * as storage from '@/platform/storage/indexedDBManager';
+import { getTavernHelper, clearAllCharacterData, isTavernEnv } from '@/engine/ai/tavern';
+import { ensureSaveDataHasTavernNsfw } from '@/engine/prompt/nsfw';
+import { initializeCharacter } from '@/engine/setup/characterInitialization';
+import { getAIDataRepairSystemPrompt } from '@/engine/prompt/assembly/tasks/dataRepairPrompts';
+import { updateLifespanFromGameTime, updateNpcLifespanFromGameTime } from '@/engine/rules/character/lifespanCalculator'; // <-- 导入寿命计算工具
+import { updateMasteredSkills } from '@/engine/rules/technique/masteredSkillsCalculator'; // <-- 导入掌握技能计算工具
+import { migrateLegacySpellUnlock } from '@/engine/rules/technique/spellUnlockMigration';
+import { detectLegacySaveData, isSaveDataV3, migrateSaveDataToLatest, extractSaveDisplayInfo } from '@/platform/storage/saveMigration';
+import { validateSaveDataV3 } from '@/platform/storage/saveValidationV3';
+import { repairSaveShape } from '@/platform/storage/saveContract';
+import { canPractice, elementRequirementText, missingRootsOf } from '@/shared/data/spiritRoots';
+import { rootElementsOf } from '@/engine/rules/character/spiritRootAccess';
+import { isSkillUnlocked } from '@/engine/rules/technique/techniqueLayers';
+import { useGameStateStore } from '@/app/stores/gameStateStore';
+import { CUSTOM_COMPANION_COST } from '@/shared/data/creationExtras';
+import { TRAIT_COUNT_MAX } from '@/shared/constants/talentDb';
+import SaveMigrationModal from '@/ui/components/dashboard/components/SaveMigrationModal.vue';
+import type { World} from '@/schema';
+import type { LocalStorageRoot, CharacterProfile, CharacterBaseInfo, SaveSlot, SaveData, StateChangeLog, Realm, NpcProfile, Item } from '@/schema/game';
+import { buildRawSaveScope, buildSaveScopeId } from '@/platform/storage/saveIdentity';
+
+// 假设的创角数据包，实际应从创角流程获取
+interface CreationPayload {
+  charId: string; // e.g., 'char_' + Date.now()
+  baseInfo: CharacterBaseInfo;
+  world: World; // 世界数据
+  age: number; // 开局年龄
+}
+
+// Tavern命令类型
+interface TavernCommand {
+  action: string;
+  key: string;
+  value?: unknown;
+}
+
+/**
+ * 删除存档对应的本地记忆索引（RAG）。失败不影响存档删除。
+ */
+async function deleteMemoryIndexes(charId: string, slotIds: string[]): Promise<void> {
+  if (slotIds.length === 0) return;
+  try {
+    const { localMemoryIndex } = await import('@/engine/memory/localMemoryIndex');
+    for (const slotId of slotIds) {
+      await localMemoryIndex.deleteScope(buildSaveScopeId(charId, slotId), buildRawSaveScope(charId, slotId));
+    }
+  } catch (error) {
+    console.warn('[角色商店] 清理本地记忆索引失败（非致命）:', error);
+  }
+}
+
+/**
+ * 绑定当前存档的本地记忆索引，并在后台同步长期记忆。
+ * RAG 只是增强，不能阻塞或打断存档加载。
+ */
+function bindMemoryIndexInBackground(charId: string, slotKey: string, saveData: SaveData): void {
+  void (async () => {
+    try {
+      const { vectorMemoryService } = await import('@/engine/memory/vectorMemoryService');
+      await vectorMemoryService.init(buildRawSaveScope(charId, slotKey));
+      if (vectorMemoryService.isEnabled()) {
+        const existingMemories = (saveData as any)?.社交?.记忆?.长期记忆 || [];
+        if (existingMemories.length > 0) {
+          debug.log('角色商店', `同步 ${existingMemories.length} 条长期记忆到本地检索索引`);
+          await vectorMemoryService.syncFromLongTermMemories(existingMemories);
+        }
+      }
+    } catch (e) {
+      console.warn('[角色商店] 初始化本地记忆索引失败（非致命）:', e);
+    }
+  })();
+}
+
+export const useCharacterStore = defineStore('characterV3', () => {
+  // --- 状态 (State) ---
+  // Store的核心状态直接镜像本地存储的根对象
+  const rootState = ref<LocalStorageRoot>({
+    当前激活存档: null,
+    角色列表: {}
+  });
+  // 新增：用于暂存角色创建时的初始状态变更
+  const initialCreationStateChanges = ref<StateChangeLog | null>(null);
+
+  // 切换存档期间（激活存档已变、游戏状态尚未载入新存档）禁止保存，避免把旧状态写进新槽位
+  let isSwitchingSave = false;
+  // 保存串行化：同一时间只执行一次保存，期间的新请求合并为一次后续保存
+  let saveInFlight: Promise<boolean> | null = null;
+  let saveQueued: Promise<boolean> | null = null;
+
+  // 异步初始化：从 IndexedDB 加载数据
+  const initialized = ref(false);
+  // 读库失败标记。置位后禁止任何写回操作，直到某次重试成功为止。
+  // 原因：读失败曾被当成"没有存档"，得到空角色列表，之后任意一次提交就把空列表
+  // 写回库里 —— 一次读失败 = 全部角色档案永久丢失。
+  const storageLoadFailed = ref(false);
+  // 并发保护：store 创建时会自动跑一次初始化，App.vue 挂载时又会 await 一次。
+  // 没有这个锁的话两次会各自执行 migrateData + loadRootData，甚至各写一遍库。
+  let initInFlight: Promise<void> | null = null;
+
+  const runInitialize = async () => {
+    try {
+      // 1. 先尝试数据迁移
+      const migrated = await storage.migrateData();
+      if (migrated) {
+        debug.log('角色商店', '数据已迁移到IndexedDB');
+      }
+
+      // 2. 加载数据
+      rootState.value = await storage.loadRootData();
+
+      // 3. 兼容性迁移：将旧版本的存档结构迁移到新结构
+      let needsSave = false;
+      Object.entries(rootState.value.角色列表).forEach(([charId, profile]) => {
+        const anyProfile = profile as any;
+        const roleNameForLog = anyProfile.角色?.名字 || anyProfile.角色基础信息?.名字 || charId;
+
+        // 3.0 迁移角色字段：角色基础信息 → 角色（v3.7.x -> v4.0）
+        if (!anyProfile.角色 && anyProfile.角色基础信息) {
+          anyProfile.角色 = anyProfile.角色基础信息;
+          delete anyProfile.角色基础信息;
+          needsSave = true;
+        }
+
+        // 3.0.1 确保存档列表存在（新结构要求）
+        if (!anyProfile.存档列表 || typeof anyProfile.存档列表 !== 'object') {
+          anyProfile.存档列表 = {};
+          needsSave = true;
+        }
+
+        // 3.1 旧版单档结构 profile.存档 → 存档列表.存档1
+        // 早期联机版把唯一存档放在 存档列表['云端修行']（或更早的 '存档'），
+        // 这里不再区分模式，也不再改名：那些 key 现在就是普通槽位名，
+        // 改 key 反而会让 IndexedDB 里的正文记录对不上。
+        if (profile.存档 && !profile.存档列表?.['存档1']) {
+          debug.log('角色商店', `迁移角色「${roleNameForLog}」的旧版本存档结构`);
+
+          // 初始化存档列表
+          profile.存档列表 = profile.存档列表 || {};
+
+          // 将旧的单个存档迁移到"存档1"槽位
+          profile.存档列表['存档1'] = {
+            ...profile.存档,
+            存档名: '存档1',
+          };
+
+          // 添加"上次对话"槽位
+          if (!profile.存档列表['上次对话']) {
+            profile.存档列表['上次对话'] = {
+              存档名: '上次对话',
+              保存时间: null,
+              存档数据: null
+            };
+          }
+
+          // 添加"时间点存档"槽位
+          if (!profile.存档列表['时间点存档']) {
+            profile.存档列表['时间点存档'] = {
+              存档名: '时间点存档',
+              保存时间: null,
+              存档数据: null
+            };
+          }
+
+          // 删除废弃字段
+          delete profile.存档;
+          needsSave = true;
+
+          debug.log('角色商店', `角色「${roleNameForLog}」旧版本存档结构迁移完成`);
+        }
+
+        // 3.3 确保所有角色都有必要的存档槽位
+        if (profile.存档列表 && !profile.存档列表['上次对话']) {
+          profile.存档列表['上次对话'] = {
+            存档名: '上次对话',
+            保存时间: null,
+            存档数据: null
+          };
+          needsSave = true;
+        }
+
+        if (profile.存档列表 && !profile.存档列表['时间点存档']) {
+          profile.存档列表['时间点存档'] = {
+            存档名: '时间点存档',
+            保存时间: null,
+            存档数据: null
+          };
+          needsSave = true;
+        }
+      });
+
+      // 如果有迁移，保存到存储
+      if (needsSave) {
+        await storage.saveRootData(rootState.value);
+        debug.log('角色商店', '迁移后的数据已保存');
+      }
+
+      storageLoadFailed.value = false;
+      initialized.value = true;
+      debug.log('角色商店', 'Store初始化完成，数据已加载');
+    } catch (error) {
+      debug.error('角色商店', 'Store初始化失败', error);
+      // 关键：绝对不能把 rootState 重置成空对象。
+      // 空根一旦被 commitMetadataToStorage 写回，用户所有角色档案就永久消失了。
+      // 这里保留当前内存状态（首次启动时本来就是空），置位失败标记，
+      // 并保持 initialized=false，使后续调用还能重试（例如用户点一次重试按钮）。
+      storageLoadFailed.value = true;
+      initialized.value = false;
+      throw error;
+    }
+  };
+
+  const initializeStore = async (): Promise<void> => {
+    if (initialized.value) return;
+    if (initInFlight) return initInFlight;
+
+    const task = runInitialize();
+    initInFlight = task;
+    try {
+      await task;
+    } finally {
+      if (initInFlight === task) initInFlight = null;
+    }
+  };
+
+  // 立即执行初始化。失败不打断模块加载（初始化失败由失败标记统一拦截写操作），
+  // 但必须吞掉这里的 rejection，否则会变成 unhandled rejection。
+  void initializeStore().catch(() => {});
+
+  /**
+   * 确保角色库已成功加载。
+   * 任何写库动作前都要过这一关：初始化未完成时 rootState 仍是空壳，
+   * 此时落盘会把真实数据覆盖成空的。
+   */
+  const ensureStorageReady = async (): Promise<void> => {
+    if (initialized.value && !storageLoadFailed.value) return;
+    try {
+      await initializeStore();
+    } catch (error) {
+      debug.error('角色商店', '角色库加载失败，已阻止写入以保护现有存档', error);
+      throw new Error('角色库读取失败：为保护现有存档，本次写入已被阻止。请检查磁盘空间后重试。');
+    }
+    if (storageLoadFailed.value) {
+      throw new Error('角色库读取失败：为保护现有存档，本次写入已被阻止。请检查磁盘空间后重试。');
+    }
+  };
+
+  // --- 计算属性 (Getters) ---
+
+  // 获取所有角色Profile的列表
+  const allCharacterProfiles = computed(() => Object.values(rootState.value.角色列表));
+
+  // 获取当前激活的角色Profile
+  const activeCharacterProfile = computed((): CharacterProfile | null => {
+    const active = rootState.value.当前激活存档;
+    if (!active) return null;
+    return rootState.value.角色列表[active.角色ID] || null;
+  });
+
+  // 获取当前激活的存档槽位数据
+  const activeSaveSlot = computed((): SaveSlot | null => {
+    const active = rootState.value.当前激活存档;
+    const profile = activeCharacterProfile.value;
+    if (!active || !profile) return null;
+
+    return profile.存档列表?.[active.存档槽位] || null;
+  });
+
+  // 获取存档槽位列表
+  const saveSlots = computed((): SaveSlot[] => {
+    const profile = activeCharacterProfile.value;
+    if (!profile?.存档列表) return [];
+
+    // 为每个存档添加必要的展示信息
+    return Object.entries(profile.存档列表).map(([key, slot]) => {
+      // 修复：使用 extractSaveDisplayInfo 兼容旧格式和 V3 格式
+      const displayInfo = extractSaveDisplayInfo(slot.存档数据 as any);
+      const enhancedSlot = {
+        ...slot,
+        id: key,
+        角色名字: slot.角色名字 || displayInfo.角色名字 || profile.角色?.名字 || '未知',
+        境界: slot.境界 || displayInfo.境界 || '凡人',
+        位置: slot.位置 || displayInfo.位置 || '未知',
+        保存时间: slot.保存时间 || null,
+        最后保存时间: slot.最后保存时间 ?? slot.保存时间 ?? null,
+        游戏时长: slot.游戏时长 || 0
+      };
+      return enhancedSlot;
+    });
+  });
+
+  // --- 核心行动 (Actions) ---
+
+  // 元数据提交串行化队列。
+  // 两次提交各自快照 rootState 再写盘，落盘顺序不受控：后启动的那次可能先写，
+  // 先启动的那次随后用旧快照覆盖，刚加的槽位/刚清掉的冲突标记就没了。
+  // 排成队列、快照在队列里取，最后一次提交看到的永远是最新状态。
+  let metadataCommitQueue: Promise<void> = Promise.resolve();
+
+  /**
+   * [核心] 保存当前状态到本地存储
+   * 确保任何修改后都能持久化
+   */
+  const commitMetadataToStorage = (): Promise<void> => {
+    const run = metadataCommitQueue.then(async () => {
+      // 初始化未完成或读库失败时，rootState 里可能是空壳（也可能是上一次的残留），
+      // 此时落盘等于拿不完整的数据覆盖真实存档。必须先确认库已成功加载。
+      await ensureStorageReady();
+      try {
+        // 新架构：只保存元数据，不保存庞大的存档数据
+        const metadataRoot = JSON.parse(JSON.stringify(rootState.value));
+        Object.values(metadataRoot.角色列表).forEach((profile: any) => {
+          if (profile.存档列表) {
+            Object.values(profile.存档列表).forEach((slot: any) => {
+              delete slot.存档数据; // 移除存档数据
+            });
+          }
+          // 兼容清理：清理旧的 profile.存档（如果还存在）
+          if (profile.存档) {
+            delete profile.存档;
+          }
+        });
+
+        await storage.saveRootData(metadataRoot);
+        debug.log('角色商店', '角色元数据已提交到存储');
+
+        // 触发响应式更新
+        rootState.value = { ...rootState.value };
+      } catch (error) {
+        debug.error('角色商店', '持久化元数据到IndexedDB失败', error);
+        throw error;
+      }
+    });
+    // 队列只负责排序：上一次失败不能把后面所有提交一起卡死
+    metadataCommitQueue = run.catch(() => {});
+    return run;
+  };
+
+
+  /**
+   * 保存当前激活存档。
+   * 存档正文统一写入 IndexedDB，根状态只保存列表元数据，避免正文被元数据提交逻辑丢弃。
+   */
+  const saveToStorage = async (options?: { changedPaths?: string[] }): Promise<void> => {
+    const active = rootState.value.当前激活存档;
+    const profile = activeCharacterProfile.value;
+    const slot = activeSaveSlot.value;
+
+    if (!active || !profile || !slot?.存档数据) {
+      debug.warn('角色商店', '[同步] 没有激活的存档数据');
+      return;
+    }
+
+    try {
+      // 1. 先更新年龄信息
+      try {
+        const 更新后年龄 = updateLifespanFromGameTime(slot.存档数据);
+        debug.log('角色商店', `[同步] 自动更新玩家年龄: ${更新后年龄}岁`);
+
+        // 更新所有NPC的年龄（添加安全检查，避免访问已删除的NPC）
+        const npcMap = (slot.存档数据 as any)?.社交?.关系;
+        const gameTime = (slot.存档数据 as any)?.元数据?.时间;
+        if (npcMap && typeof npcMap === 'object' && gameTime) {
+          let npcCount = 0;
+          Object.entries(npcMap as Record<string, any>).forEach(([key, npc]) => {
+            const npcProfile = npc as NpcProfile;
+            // 添加详细的安全检查
+            if (!npcProfile || typeof npcProfile !== 'object') {
+              debug.warn('角色商店', `[同步] 跳过无效的NPC数据: ${key}`);
+              return;
+            }
+            if (!npcProfile.名字) {
+              debug.warn('角色商店', `[同步] 跳过缺少名字的NPC: ${key}`);
+              return;
+            }
+
+            try {
+              if (slot.存档数据) {
+                updateNpcLifespanFromGameTime(npcProfile, gameTime);
+                npcCount++;
+              }
+            } catch (npcError) {
+              debug.warn('角色商店', `[同步] 更新NPC ${npcProfile.名字} 年龄失败:`, npcError);
+            }
+          });
+          debug.log('角色商店', `[同步] 自动更新${npcCount}个NPC年龄`);
+        }
+      } catch (error) {
+        debug.warn('角色商店', '[同步] 自动更新年龄失败（非致命）:', error);
+      }
+
+      // 正文必须先落盘，再提交只含元数据的根状态。
+      await storage.saveSaveData(active.角色ID, active.存档槽位, slot.存档数据);
+      debug.log('角色商店', `[同步] 存档正文已保存到 IndexedDB${options?.changedPaths?.length ? `（${options.changedPaths.length} 个字段）` : ''}`);
+
+      // 3. 更新存档槽位的保存时间和元数据
+      // 注意：保存时间（创建时间）只在创建时设置，不再修改
+      slot.保存时间 = new Date().toISOString();
+
+      // 提取元数据用于存档列表显示
+      slot.角色名字 = (slot.存档数据 as any).角色?.身份?.名字;
+      const playerAttributes = (slot.存档数据 as any).角色?.属性 ?? null;
+      const playerLocation = (slot.存档数据 as any).角色?.位置 ?? null;
+      if (playerAttributes) {
+        // 境界统一为 Realm 对象
+        slot.境界 = playerAttributes.境界?.名称 || '凡人';
+
+        // 计算修为进度百分比（从境界的当前进度获取）
+        if (typeof playerAttributes.境界 === 'object' && playerAttributes.境界 !== null) {
+          const realm = playerAttributes.境界 as Realm;
+          if (realm.下一级所需 > 0) {
+            slot.修为进度 = Math.floor((realm.当前进度 / realm.下一级所需) * 100);
+          }
+        }
+      }
+
+      slot.位置 = playerLocation?.描述 || '未知';
+
+      // 时间
+      const time = (slot.存档数据 as any)?.元数据?.时间;
+      if (time) {
+        slot.游戏内时间 = `${time.年}年${time.月}月${time.日}日`;
+      }
+
+      // 4. 将修改写回 rootState（触发响应式）
+      if (profile.存档列表) {
+        // 注意：不再在这里备份到"上次对话"，已改为在发送消息前备份
+        rootState.value.角色列表[active.角色ID].存档列表 = {
+          ...profile.存档列表,
+          [active.存档槽位]: { ...slot } // 创建新对象触发响应式
+        };
+      }
+
+      // 强制触发响应式更新
+      triggerRef(rootState);
+
+      // 5. 保存到本地存储
+      await commitMetadataToStorage();
+
+      debug.log('角色商店', '[同步] 数据已保存到本地，元数据已更新');
+    } catch (error) {
+      debug.error('角色商店', '[同步] 保存到本地存储失败', error);
+      throw error;
+    }
+  };
+
+  /**
+   * [新增] 设置角色创建时的初始状态变更日志
+   * @param changes 从 characterInitialization 服务传递过来的变更日志
+   */
+  const setInitialCreationStateChanges = (changes: StateChangeLog) => {
+    debug.log('角色商店', '暂存初始角色创建的状态变更', changes);
+    initialCreationStateChanges.value = changes;
+  };
+
+  /**
+   * [新增] 消费（获取并清除）初始状态变更日志
+   * 这是一个“一次性”的 getter，确保日志只被主面板使用一次
+   * @returns 暂存的变更日志，如果没有则返回 null
+   */
+  const consumeInitialCreationStateChanges = (): StateChangeLog | null => {
+    const changes = initialCreationStateChanges.value;
+    if (changes) {
+      debug.log('角色商店', '消费初始状态变更日志', changes);
+      initialCreationStateChanges.value = null; // 获取后立即清除
+    }
+    return changes;
+  };
+
+  /**
+   * 重新从本地存储加载数据，覆盖当前状态
+   * 读失败会抛出，此时保留内存中的现有状态，不会被空数据冲掉。
+   */
+  const reloadFromStorage = async () => {
+    rootState.value = await storage.loadRootData();
+    storageLoadFailed.value = false;
+    debug.log('角色商店', '已从乾坤宝库重新同步所有数据');
+  };
+
+  /**
+   * 创建一个全新的角色 (AI增强版)
+   * @param payload 包含角色和世界数据的数据包
+   * @returns 创建成功则返回角色的基础信息，否则返回 undefined
+   */
+  const createNewCharacter = async (payload: CreationPayload): Promise<CharacterBaseInfo | undefined> => {
+    const uiStore = useUIStore();
+    const creationStore = useCharacterCreationStore(); // 导入创角状态
+    let { charId } = payload;
+    const { baseInfo, world, age } = payload;
+
+    // 如果 ID 已存在，自动生成新 ID（避免因时间戳冲突导致创建失败）
+    if (rootState.value.角色列表[charId]) {
+      const newCharId = `char_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
+      debug.log('角色商店', `角色ID ${charId} 已存在，自动生成新ID: ${newCharId}`);
+      charId = newCharId;
+    }
+
+    // [核心修复] 从创角store中提取最权威、最完整的数据，覆盖传入的payload
+    // 这是为了确保即使用户界面和payload构建逻辑有误，最终发送给AI的数据也是绝对正确的
+    const authoritativeBaseInfo: CharacterBaseInfo = {
+      ...baseInfo, // 保留玩家输入的名字、性别等（含 境界/外貌/性格/开局场景）
+      世界: creationStore.selectedWorld!,
+      // 天赋层已从创角流程删除，selectedTalentTier 恒为 null；不能用非空断言把 null 写进存档，
+      // 否则角色管理页读 天资.name 会崩出黑屏
+      天资: creationStore.selectedTalentTier || baseInfo.天资 || { name: '凡品' },
+      出生: creationStore.selectedOrigin || '随机出身',
+      灵根: creationStore.selectedSpiritRoot || '随机灵根',
+      // 开局出生点：payload 里丢了就直接从创角 store 兜底（首幕正文据此落点）
+      出生地: baseInfo.出生地 ?? creationStore.selectedBirthPlace ?? null,
+      // 天赋 = 创世神殿所选天赋 + 特质词条（词条映射成天赋结构，供 AI 与角色面板使用）
+      天赋: [...creationStore.selectedTalents, ...creationStore.selectedTraitTalents],
+      // 创角扩展选择的兜底：payload 里丢了就直接从创角 store 取
+      // 宗门类身份：带上玩家在开局信息里填写的宗门名（留空则由初始化流程随机分配）
+      开局身份: (() => {
+        const picked = baseInfo.开局身份 ?? (creationStore.selectedIdentity
+          ? {
+              名称: creationStore.selectedIdentity.name,
+              分类: creationStore.selectedIdentity.category,
+              点数调整: creationStore.selectedIdentity.point_adjustment,
+              描述: creationStore.selectedIdentity.description,
+            }
+          : null);
+        if (!picked) return null;
+        const typedSectName = String(creationStore.characterExtras.sectName || '').trim();
+        return typedSectName ? { ...picked, 宗门名称: typedSectName } : picked;
+      })(),
+      特质: (baseInfo.特质 ?? creationStore.selectedExtraTraits.map(t => ({
+        名称: t.name,
+        品级: t.tier,
+        点数: t.cost,
+        描述: t.description,
+        效果: t.effect,
+        属性: [...t.bonuses],
+      }))).slice(0, TRAIT_COUNT_MAX),
+      开局伙伴: baseInfo.开局伙伴 ?? (() => {
+        const c = creationStore.characterExtras.custom_companion;
+        if (creationStore.isCustomCompanionSelected && c.name.trim()) {
+          return {
+            名称: c.name.trim(), 修为: c.realm.trim() || '凡人',
+            身份: c.identity.trim() || '来历不明的同行者', 好感度: 50,
+            背景: c.background.trim(), 是否自定义: true, 点数: CUSTOM_COMPANION_COST,
+          };
+        }
+        return null;
+      })(),
+      // 创角新增四项兜底：payload 里丢了就直接从创角 store 取
+      境界: baseInfo.境界 || creationStore.characterPayload.realm || '凡人',
+      外貌: baseInfo.外貌 ?? creationStore.characterPayload.appearance ?? '',
+      性格: baseInfo.性格 ?? creationStore.characterPayload.personality ?? '',
+      开局场景: baseInfo.开局场景 ?? creationStore.characterPayload.openingScene ?? '',
+      // 确保后天八司存在且初始化为0（开局默认全为0）
+      后天八司: baseInfo.后天八司 || {
+        气血: 0, 体魄: 0, 灵性: 0, 精神: 0, 身法: 0, 悟性: 0, 气运: 0, 魅力: 0,
+      },
+    };
+    debug.log('角色商店', '构建权威创角信息:', authoritativeBaseInfo);
+
+    // const toastId = `create-char-${charId}`; // 不再需要独立的toastId
+    try {
+      uiStore.updateLoadingText('即将开始角色创建...');
+
+      // [核心改造] 1. 创建角色前，彻底清理酒馆环境
+      await clearAllCharacterData(); // 不再需要传递toastId
+
+      // 2. 使用AI增强的初始化服务创建完整的存档数据
+      console.log('[角色商店] 准备调用initializeCharacter...');
+      let initialSaveData: SaveData | null = null;
+      try {
+        console.log('[角色商店] 调用initializeCharacter,参数:', { charId, baseInfo: authoritativeBaseInfo, world: world.name, age, useStreaming: creationStore.useStreamingStart, generateMode: creationStore.generateMode, splitResponseGeneration: creationStore.splitResponseGeneration });
+        initialSaveData = await initializeCharacter(charId, authoritativeBaseInfo, world, age, creationStore.useStreamingStart, creationStore.generateMode, creationStore.splitResponseGeneration);
+        console.log('[角色商店] initializeCharacter返回成功,数据有效:', !!initialSaveData);
+      } catch (e) {
+        console.error('[角色商店] initializeCharacter失败:', e);
+        // 修复：AI生成失败时直接抛出错误，不再自动回退到离线初始化
+        // 让上层（App.vue）处理错误，显示重试对话框让用户选择
+        const errorMessage = e instanceof Error ? e.message : String(e);
+        throw new Error(`角色初始化失败: ${errorMessage}`);
+      }
+
+      // Tavern 兜底：确保系统NSFW配置与“角色.身体”骨架存在（避免界面不展示/路径缺失）
+      if (isTavernEnv() && initialSaveData) {
+        initialSaveData = ensureSaveDataHasTavernNsfw(initialSaveData) as SaveData;
+      }
+
+      const now = new Date().toISOString();
+      const newProfile: CharacterProfile = {
+        角色: (initialSaveData as any)?.角色?.身份 || authoritativeBaseInfo, // 仅存静态身份信息
+        存档列表: {
+          '存档1': {
+            存档名: '存档1',
+            保存时间: now,
+            游戏内时间: '修仙元年 春',
+            角色名字: authoritativeBaseInfo.名字,
+            境界: '凡人',
+            位置: '未知',
+            修为进度: 0,
+            存档数据: initialSaveData
+          },
+          '上次对话': {
+            存档名: '上次对话',
+            保存时间: null,
+            存档数据: null
+          }
+        },
+      };
+
+      rootState.value.角色列表[charId] = newProfile;
+
+      // 2. 设置为当前激活存档
+      const slotKey = '存档1';
+      rootState.value.当前激活存档 = { 角色ID: charId, 存档槽位: slotKey };
+
+      // [核心修复] 必须先将完整的初始存档数据持久化，再保存元数据
+      // 这样可以确保原子性，避免出现元数据存在但存档数据丢失的情况
+      await saveActiveCharacterToStorage(charId);
+      await commitMetadataToStorage();
+
+      // [新架构] 将初始存档加载到 gameStateStore
+      const gameStateStore = useGameStateStore();
+      gameStateStore.loadFromSaveData(initialSaveData);
+      debug.log('角色商店', '初始存档已加载到 gameStateStore');
+
+      // 最终的成功提示由App.vue处理
+      return authoritativeBaseInfo;
+    } catch (error) {
+      debug.error('角色商店', '角色创建失败', error);
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      // 错误也由App.vue处理
+      throw new Error(`角色创建失败: ${errorMessage}`);
+    }
+  };
+
+  /**
+   * 删除一个角色及其所有存档
+   * @param charId 要删除的角色ID
+   */
+  const deleteCharacter = async (charId: string) => {
+    console.log('[角色商店-删除] 开始删除角色:', charId);
+    console.log('[角色商店-删除] 删除前角色列表:', Object.keys(rootState.value.角色列表));
+
+    if (!rootState.value.角色列表[charId]) {
+      console.warn('[角色商店-删除] 角色不存在，无法删除');
+      return;
+    }
+
+    const characterName = rootState.value.角色列表[charId]?.角色.名字 || charId;
+
+    // [新架构] 如果删除的是当前激活的角色，清理 gameStateStore
+    if (rootState.value.当前激活存档?.角色ID === charId) {
+      console.log('[角色商店-删除] 删除的是当前激活角色，重置 gameStateStore');
+      const gameStateStore = useGameStateStore();
+      gameStateStore.resetState();
+      rootState.value.当前激活存档 = null;
+    }
+
+    // [核心修复] 级联删除：清理 IndexedDB 中该角色的所有存档数据
+    try {
+      console.log('[角色商店-删除] 开始清理 IndexedDB 中的所有存档数据...');
+      const knownSlots = Object.keys(rootState.value.角色列表[charId]?.存档列表 || {});
+      const deletedCount = await storage.deleteAllSaveDataForCharacter(charId, Object.keys(rootState.value.角色列表));
+      await deleteMemoryIndexes(charId, knownSlots);
+      console.log(`[角色商店-删除] 已清理 ${deletedCount} 个存档记录`);
+    } catch (error) {
+      console.error('[角色商店-删除] 清理 IndexedDB 存档数据失败:', error);
+      toast.warning('清理存档数据时出现错误，部分数据可能未删除');
+    }
+
+    // 从 rootState 中删除角色数据
+    console.log('[角色商店-删除] 执行 delete 操作');
+    delete rootState.value.角色列表[charId];
+
+    console.log('[角色商店-删除] 删除后角色列表:', Object.keys(rootState.value.角色列表));
+    console.log('[角色商店-删除] 开始保存到 IndexedDB');
+
+    // 持久化到 IndexedDB
+    await commitMetadataToStorage();
+
+    console.log('[角色商店-删除] IndexedDB 保存完成');
+
+    toast.success(`角色【${characterName}】已从本地数据库删除。`);
+    console.log('[角色商店-删除] 删除角色完成');
+  };
+
+  /**
+   * 加载一个游戏存档到Tavern (设置其为激活状态并同步聊天记录)
+   * @param charId 角色ID
+   * @param slotKey 存档槽位关键字 (e.g., "存档1")
+   */
+  const loadGame = async (charId: string, slotKey: string) => {
+      debug.log('角色商店', `开始加载游戏，角色ID: ${charId}, 存档槽: ${slotKey}`);
+      const uiStore = useUIStore();
+
+      const profile = rootState.value.角色列表[charId];
+      if (!profile) {
+        debug.error('角色商店', '找不到要加载的角色', charId);
+        toast.error('找不到要加载的角色');
+        return false;
+      }
+
+      // 存档一律从 存档列表 取。早期联机版的槽位名（云端修行 / 存档）现在就是普通槽位名，
+      // 老档照样能在这里命中，不需要单开一条分支。
+      const targetSlot: SaveSlot | undefined = profile.存档列表?.[slotKey];
+
+      if (!targetSlot) {
+        debug.error('角色商店', '找不到指定的存档槽位', slotKey);
+        toast.error('找不到指定的存档槽位');
+        return false;
+      }
+
+      // [关键修复] 如果存档数据不在内存中，先从 IndexedDB 加载
+      if (!targetSlot.存档数据) {
+        console.log('=== [诊断日志-loadGame] 从IndexedDB加载 ===')
+        console.log('[14] 加载Key:', { 角色ID: charId, 存档槽位: slotKey })
+        debug.log('角色商店', `存档数据不在内存中，从 IndexedDB 加载: ${charId}/${slotKey}`);
+        try {
+          const saveData = await storage.loadSaveData(charId, slotKey);
+          if (saveData) {
+            console.log('[15] 从IndexedDB加载的角色.背包.灵石数据:', (saveData as any).角色?.背包?.灵石)
+            targetSlot.存档数据 = saveData;
+            debug.log('角色商店', `已从 IndexedDB 加载存档数据`);
+          } else {
+            debug.error('角色商店', `IndexedDB 中不存在存档数据: ${charId}/${slotKey}`);
+            toast.error('存档数据不存在');
+            return false;
+          }
+        } catch (error) {
+          debug.error('角色商店', '从 IndexedDB 加载存档数据失败', error);
+          toast.error('加载存档数据失败');
+          return false;
+        }
+      }
+
+      // V3 迁移：检测到旧结构必须先迁移（写回同槽位），否则不允许加载
+      if (targetSlot.存档数据) {
+        const detection = detectLegacySaveData(targetSlot.存档数据);
+        if (detection.needsMigration) {
+          const shouldContinue = await new Promise<boolean>((resolve) => {
+            uiStore.showDetailModal({
+              title: '存档迁移（必须）',
+              component: SaveMigrationModal,
+              props: {
+                characterId: charId,
+                saveSlot: slotKey,
+                legacyKeysFound: detection.legacyKeysFound,
+                onConfirm: async () => {
+                  try {
+                    const original = targetSlot!.存档数据 as SaveData;
+                    const backupSlot = `__backup__${slotKey}__${new Date().toISOString().replace(/[:.]/g, '-')}`;
+                    await storage.saveSaveData(charId, backupSlot, original);
+
+                    const { migrated, report } = migrateSaveDataToLatest(original);
+                    const validation = validateSaveDataV3(migrated as any);
+                    if (!validation.isValid) {
+                      console.error('[存档迁移] 迁移后校验失败:', validation.errors, report);
+                      toast.error('迁移失败：新结构校验不通过，请查看控制台');
+                      resolve(false);
+                      return;
+                    }
+
+                    if (validation.warnings.length > 0) {
+                      console.warn('[存档迁移] 迁移告警:', validation.warnings);
+                    }
+
+                    await storage.saveSaveData(charId, slotKey, migrated as any);
+                    targetSlot!.存档数据 = migrated as any;
+                    debug.log('角色商店', `[存档迁移] 已写回 V3：${charId}/${slotKey}`);
+                    resolve(true);
+                  } catch (e) {
+                    console.error('[存档迁移] 迁移过程异常:', e);
+                    toast.error('迁移失败：发生异常，请查看控制台');
+                    resolve(false);
+                  } finally {
+                    uiStore.hideDetailModal();
+                  }
+                },
+                onCancel: () => {
+                  uiStore.hideDetailModal();
+                  resolve(false);
+                },
+              }
+            });
+          });
+
+          if (!shouldContinue) {
+            toast.info('已取消迁移，存档未加载');
+            return false;
+          }
+        }
+      }
+
+      // 在加载前执行数据骨架验证
+      // if (targetSlot.存档数据) {
+      //   const validationResult = validateGameData(targetSlot.存档数据, profile);
+      //   if (!validationResult.isValid) {
+      //     debug.error('角色商店', '存档数据验证失败', validationResult.errors);
+      //     uiStore.showDataValidationErrorDialog(
+      //       validationResult.errors,
+      //       () => {
+      //         // [核心改造] 用户确认后，调用AI进行智能修复
+      //         repairCharacterDataWithAI(charId, slotKey);
+      //       },
+      //       'loading' // [核心改造] 明确告知UI这是"加载"场景
+      //     );
+      //     return false; // 中断加载流程
+      //   }
+      // }
+
+      try {
+        uiStore.startLoading('开始加载存档...');
+        // [核心改造] 1. 加载游戏前，彻底清理酒馆变量环境
+        await clearAllCharacterData();
+
+        uiStore.updateLoadingText('天机重置完毕，正在加载存档...');
+
+        // 2. 设置激活存档（切换期间禁止保存，直到新存档载入 gameStateStore）
+        debug.log('角色商店', '设置当前激活存档');
+      if (saveInFlight) {
+        await saveInFlight.catch(() => undefined);
+      }
+      isSwitchingSave = true;
+      try {
+      rootState.value.当前激活存档 = { 角色ID: charId, 存档槽位: slotKey };
+      await commitMetadataToStorage(); // 立即保存激活状态
+
+      // 3. 将加载的存档数据同步到 gameStateStore
+      debug.log('角色商店', '将存档数据加载到 gameStateStore');
+      const gameStateStore = useGameStateStore();
+      if (targetSlot.存档数据) {
+        let patched = isTavernEnv() ? (ensureSaveDataHasTavernNsfw(targetSlot.存档数据) as SaveData) : targetSlot.存档数据;
+
+        // [存档契约] 读档先自愈：类型错、数值越界、关键字段缺失都在这里一次性修正，
+        // 后面的迁移与加载看到的都是结构合法的数据。修过的条目会记进日志，便于回溯。
+        try {
+          const healed = repairSaveShape(patched);
+          if (healed.repaired > 0) {
+            debug.warn('角色商店', `[存档契约] 读档自动修正 ${healed.repaired} 处`, healed.notes.slice(0, 12));
+            patched = healed.data;
+          }
+        } catch (error) {
+          // 契约本身出问题不能挡读档，退回原始数据
+          debug.error('角色商店', '[存档契约] 修复失败，按原样加载', error);
+        }
+
+        targetSlot.存档数据 = patched;
+
+        // [R67 读档放行] 旧档里被压到后面层的法术，打开存档那一刻就该能用。
+        // 这条链路不走 repairSaveData（读档只做 V3 迁移 + loadFromSaveData），所以必须在这里单独跑一次，
+        // 否则玩家读完档点开功法页还是「未解锁」——那就是 R67 第一版的样子。
+        try {
+          const unlock = migrateLegacySpellUnlock(patched as any);
+          if (unlock.changed) {
+            // 书里的解锁层改了，掌握技能（法术列表）还是旧的：不重算就一直挂着「锁定」
+            const updatedSkills = updateMasteredSkills(patched as any);
+            (gameStateStore as any).masteredSkills = JSON.parse(JSON.stringify(updatedSkills)) as any;
+            if ((gameStateStore as any).skillState && typeof (gameStateStore as any).skillState === 'object') {
+              ((gameStateStore as any).skillState as any).掌握技能 = (gameStateStore as any).masteredSkills;
+            }
+            await storage.saveSaveData(charId, slotKey, patched as any);
+            debug.log('角色商店', `[R67] 读档放行功法法术：${unlock.books} 本 / ${unlock.released} 道`);
+          }
+        } catch (error) {
+          // 迁移失败不能挡读档：老档照样进游戏，只是法术还锁着
+          debug.warn('角色商店', '[R67] 读档放行法术失败（不影响加载）', error);
+        }
+
+        gameStateStore.loadFromSaveData(patched);
+        debug.log('角色商店', '存档数据已加载到 gameStateStore');
+
+        // 绑定本存档的本地记忆索引（后台执行，失败不影响加载）
+        bindMemoryIndexInBackground(charId, slotKey, patched);
+      }
+      } finally {
+        isSwitchingSave = false;
+      }
+
+      debug.log('角色商店', '加载完成');
+      toast.success(`已载入【${profile.角色?.名字 || '未知角色'}】的存档：${targetSlot.存档名 || slotKey}`);
+      return true;
+
+    } catch (error) {
+      debug.error('角色商店', '加载过程出错', error);
+      const errorMessage = error instanceof Error ? error.message : '未知错误';
+      toast.error(`存档加载失败：${errorMessage}`);
+      return false;
+    } finally {
+      uiStore.stopLoading();
+    }
+  };
+
+  /**
+   * [架构重构] 将激活存档保存到 IndexedDB
+   * @param charId 要设置为激活的角色ID
+   */
+  const saveActiveCharacterToStorage = async (charId: string) => {
+    const profile = rootState.value.角色列表[charId];
+    if (!profile) {
+      throw new Error(`[存档核心] 无法找到ID为 ${charId} 的角色档案`);
+    }
+
+    // 必须获取当前激活的存档数据，因为这是唯一的数据源
+    const currentSlot = activeSaveSlot.value;
+    if (!currentSlot || !currentSlot.存档数据) {
+      // 这是一个警告而不是错误，因为新角色可能还没有存档数据
+      debug.warn('角色商店', `角色 ${charId} 没有可用的存档数据来保存`);
+      return;
+    }
+
+    try {
+      const active = rootState.value.当前激活存档;
+      if (!active) {
+        throw new Error('[存档核心] 没有激活的存档');
+      }
+
+      // 新架构：直接保存到 IndexedDB
+      debug.log('角色商店', '保存存档数据到 IndexedDB');
+
+      // 直接将存档数据保存到 IndexedDB
+      await storage.saveSaveData(active.角色ID, active.存档槽位, currentSlot.存档数据);
+
+      // 保存后从内存中移除存档数据，保持与saveCurrentGame一致
+      delete currentSlot.存档数据;
+
+      debug.log('角色商店', `已将【${profile.角色?.名字 || '未知角色'}】的存档保存至 IndexedDB`);
+
+    } catch (error) {
+      debug.error('角色商店', '保存角色存档失败', error);
+      toast.error('保存角色存档失败，请检查控制台。');
+      // 重新抛出错误，以便调用堆栈可以捕获它
+      throw error;
+    }
+  };
+
+  /**
+   * [新增] 直接更新存档数据（用于AI命令执行后立即更新UI）
+   * 不从酒馆重新加载，直接使用传入的SaveData，确保数据实时性
+   * @param updatedSaveData AI命令执行后的最新SaveData
+   */
+  const updateSaveDataDirectly = async (updatedSaveData: SaveData) => {
+    const active = rootState.value.当前激活存档;
+    const profile = activeCharacterProfile.value;
+    const slot = activeSaveSlot.value;
+
+    if (!active || !profile || !slot || !updatedSaveData) {
+      debug.warn('角色商店', '[直接更新] 缺少必要参数，跳过更新');
+      return;
+    }
+
+    const charId = active.角色ID;
+    const slotId = active.存档槽位;
+
+    debug.log('角色商店', '[直接更新] 开始更新存档数据到Store...');
+
+    // 保留本地专有数据（叙事历史）
+    const localNarrativeHistory = slot.存档数据?.历史?.叙事;
+    if (localNarrativeHistory && Array.isArray(localNarrativeHistory) && localNarrativeHistory.length > 0) {
+      updatedSaveData.历史 = {
+        ...(updatedSaveData.历史 ?? {}),
+        叙事: localNarrativeHistory,
+      };
+      debug.log('角色商店', `[直接更新] 保留本地叙事历史数据 (${localNarrativeHistory.length}条)`);
+    }
+
+    // 响应式更新存档数据
+    if (profile.存档列表) {
+      rootState.value.角色列表[charId].存档列表 = {
+        ...profile.存档列表,
+        [slotId]: {
+          ...profile.存档列表[slotId],
+          存档数据: updatedSaveData,
+          保存时间: new Date().toISOString()
+        }
+      };
+    }
+
+    // 立即持久化到localStorage
+    await commitMetadataToStorage();
+
+    debug.log('角色商店', '[直接更新] 存档数据已更新到Store并持久化');
+  };
+
+  /**
+   * [核心改造] 保存当前游戏进度到激活的存档槽
+   * 使用分片加载替代完整SaveData
+   * @returns 是否真的写成功。失败时内部已弹过一次错误提示，调用方不要重复弹；
+   *          但**不能**在返回 false 时对用户说"已保存"。
+   */
+  const saveCurrentGame = (options?: { notifyIfNoActive?: boolean }): Promise<boolean> => {
+    if (!saveInFlight) {
+      saveInFlight = saveCurrentGameNow(options).finally(() => {
+        saveInFlight = null;
+      });
+      return saveInFlight;
+    }
+    // 已有保存在执行：合并为一次后续保存，保证调用方拿到的是“调用之后”的最新状态
+    if (!saveQueued) {
+      saveQueued = saveInFlight
+        .catch(() => undefined)
+        .then(() => {
+          saveQueued = null;
+          return saveCurrentGame(options);
+        });
+    }
+    return saveQueued;
+  };
+
+  const saveCurrentGameNow = async (options?: { notifyIfNoActive?: boolean }): Promise<boolean> => {
+    // 存档库没加载成功时绝不落盘：rootState 可能还是空壳，写回去就是全量覆盖。
+    try {
+      await ensureStorageReady();
+    } catch (error) {
+      debug.error('角色商店', '存档库不可用，已跳过本次保存', error);
+      toast.error('存档库读取失败，为避免覆盖现有存档已暂停保存，请检查磁盘空间后重启', { id: 'save-store-unavailable' });
+      return false;
+    }
+    if (isSwitchingSave) {
+      debug.warn('角色商店', '正在切换存档，跳过本次保存（避免把旧状态写入新槽位）');
+      return false;
+    }
+    const active = rootState.value.当前激活存档;
+    const profile = activeCharacterProfile.value;
+    const slot = activeSaveSlot.value;
+    const gameStateStore = useGameStateStore();
+
+    if (!active || !profile || !slot) {
+      if (options?.notifyIfNoActive && gameStateStore.isGameLoaded) {
+        toast.error('没有激活的存档，无法保存', { id: 'save-no-active' });
+      }
+      debug.warn('角色商店', '当前没有激活的存档，跳过保存');
+      return false;
+    }
+
+    const saveId = `save-game-${Date.now()}`;
+    try {
+      // 静默保存，不显示loading
+      // toast.loading('正在保存进度...', { id: saveId });
+
+      console.log('=== [诊断日志-characterStore] 开始保存游戏 ===')
+      console.log('[10] 当前激活存档:', { 角色ID: active.角色ID, 存档槽位: active.存档槽位 })
+
+      // 1. 从 gameStateStore 获取最新、最完整的游戏状态
+      const currentSaveData = gameStateStore.toSaveData();
+
+      if (!currentSaveData) {
+        throw new Error('无法生成存档数据，游戏状态不完整。');
+      }
+
+      console.log('[11] toSaveData()返回的角色.背包.灵石数据:', (currentSaveData as any).角色?.背包?.灵石)
+
+      // 2. 自动更新年龄、技能等派生数据
+      updateLifespanFromGameTime(currentSaveData);
+      {
+        const updatedSkills = updateMasteredSkills(currentSaveData);
+        // 同步到当前内存态，避免"已掌握技能"UI需要重载才更新
+        try {
+          gameStateStore.masteredSkills = JSON.parse(JSON.stringify(updatedSkills)) as any;
+          if (gameStateStore.skillState && typeof gameStateStore.skillState === 'object') {
+            (gameStateStore.skillState as any).掌握技能 = gameStateStore.masteredSkills;
+          }
+          // 同步已解锁技能到 gameStateStore.inventory，确保前端显示正确
+          const saveItems = (currentSaveData as any)?.角色?.背包?.物品;
+          const storeItems = gameStateStore.inventory?.物品;
+          if (saveItems && storeItems) {
+            for (const [itemId, item] of Object.entries(saveItems as Record<string, any>)) {
+              if ((item as any)?.类型 === '功法' && (item as any)?.已解锁技能 && storeItems[itemId]) {
+                (storeItems[itemId] as any).已解锁技能 = [...(item as any).已解锁技能];
+              }
+            }
+          }
+        } catch {
+          // 保底：不影响保存流程
+        }
+      }
+      if ((currentSaveData as any).社交?.关系 && (currentSaveData as any).元数据?.时间) {
+        Object.values((currentSaveData as any).社交.关系).forEach((npc) => {
+          if (npc && typeof npc === 'object') {
+            updateNpcLifespanFromGameTime(npc as NpcProfile, (currentSaveData as any).元数据.时间);
+          }
+        });
+      }
+
+      console.log('[12] 即将保存到IndexedDB的数据:', {
+        角色ID: active.角色ID,
+        存档槽位: active.存档槽位,
+        背包灵石: (currentSaveData as any).角色?.背包?.灵石
+      })
+
+      // 3. 核心变更：将巨大的SaveData独立保存到IndexedDB
+      await storage.saveSaveData(active.角色ID, active.存档槽位, currentSaveData);
+      console.log('[13] IndexedDB保存完成')
+      debug.log('角色商店', `存档内容已保存到 IndexedDB (Key: ${active.角色ID}_${active.存档槽位})`);
+
+      // 4. 更新Pinia Store中的 *元数据*
+      slot.保存时间 = new Date().toISOString();
+      const playerAttributes = (currentSaveData as any).角色?.属性;
+      const playerLocation = (currentSaveData as any).角色?.位置;
+      slot.境界 = playerAttributes?.境界?.名称 || '凡人';
+      slot.位置 = playerLocation?.描述 || '未知';
+      if ((currentSaveData as any).元数据?.时间) {
+        const time = (currentSaveData as any).元数据.时间;
+        slot.游戏内时间 = `${time.年}年${time.月}月${time.日}日`;
+      }
+      // 确保存档数据在内存中也被移除，以保持一致性
+      delete slot.存档数据;
+
+      // 5. 将元数据变更写回 rootState 并持久化
+      if (profile.存档列表) {
+        profile.存档列表[active.存档槽位] = slot;
+      }
+      await commitMetadataToStorage();
+
+      debug.log('角色商店', `存档【${slot.存档名}】元数据已更新`);
+      return true;
+
+    } catch (error) {
+      debug.error('角色商店', '存档保存过程出错', error);
+      const errorMessage = error instanceof Error ? error.message : '未知错误';
+      // 这里已经弹过错误提示；返回 false 让调用方不要再说"已保存"
+      toast.error(`存档保存失败：${errorMessage}`, { id: saveId });
+      return false;
+    }
+  };
+
+  /**
+   * 删除指定角色的指定存档
+   * @param charId 角色ID
+   * @param slotKey 存档槽位关键字
+   */
+  const deleteSave = async (charId: string, slotKey: string) => {
+    console.log('[角色商店-删除存档] 开始删除存档:', { charId, slotKey });
+
+    const profile = rootState.value.角色列表[charId];
+    if (!profile || !profile.存档列表) {
+      console.warn('[角色商店-删除存档] 无法删除：角色不存在或没有存档列表');
+      toast.error('无法删除存档：角色不存在或没有存档列表');
+      return;
+    }
+
+    console.log('[角色商店-删除存档] 当前存档列表:', Object.keys(profile.存档列表));
+
+    // 检查是否为最后一个可删除的存档
+    const deletableSavesCount = Object.entries(profile.存档列表).filter(
+      ([key, slot]) => slot && key !== '上次对话'
+    ).length;
+
+    console.log('[角色商店-删除存档] 可删除存档数量:', deletableSavesCount);
+
+    if (deletableSavesCount <= 1) {
+      console.warn('[角色商店-删除存档] 最后一个存档不能删除');
+      toast.error('最后一个存档不能删除');
+      return;
+    }
+
+    // 检查是否存在该存档
+    const saveName = profile.存档列表?.[slotKey]?.存档名 || slotKey;
+    if (!profile.存档列表?.[slotKey]) {
+      console.warn('[角色商店-删除存档] 存档不存在:', slotKey);
+      toast.error(`存档【${saveName}】不存在`);
+      return;
+    }
+
+    // 检查是否为当前激活的存档
+    const active = rootState.value.当前激活存档;
+    if (active?.角色ID === charId && active?.存档槽位 === slotKey) {
+      console.log('[角色商店-删除存档] 删除的是当前激活存档，清理酒馆环境');
+      try {
+        await clearAllCharacterData();
+        toast.info(isTavernEnv() ? '当前存档已激活，同步清理酒馆环境变量。' : '当前存档已激活，已清理环境变量。');
+      } catch (error) {
+        debug.error('角色商店', '删除激活存档时清理酒馆数据失败', error);
+        toast.error(isTavernEnv() ? '清理酒馆环境变量失败，建议刷新页面。' : '清理环境变量失败，建议刷新页面。');
+      }
+      rootState.value.当前激活存档 = null;
+    }
+
+    // [核心修复] 从 IndexedDB 删除存档数据
+    try {
+      console.log(`[角色商店-删除存档] 从 IndexedDB 删除存档: ${charId}/${slotKey}`);
+      await storage.deleteSaveData(charId, slotKey);
+      console.log('[角色商店-删除存档] IndexedDB 存档数据已删除');
+      await deleteMemoryIndexes(charId, [slotKey]);
+      // 这个槽位的回合快照一起清掉：档都没了，留着快照只会占磁盘
+      void import('@/platform/storage/snapshotManager')
+        .then(({ clearSnapshots }) => clearSnapshots(charId, slotKey))
+        .catch((error) => debug.warn('角色商店', '清理回合快照失败（非致命）', error));
+    } catch (error) {
+      console.error('[角色商店-删除存档] 删除 IndexedDB 存档数据失败:', error);
+      toast.warning('清理存档数据时出现错误');
+    }
+
+    // 删除存档
+    console.log('[角色商店-删除存档] 执行 delete 操作');
+    delete profile.存档列表[slotKey];
+
+    // 触发响应式更新
+    profile.存档列表 = { ...profile.存档列表 };
+
+    console.log('[角色商店-删除存档] 删除后存档列表:', Object.keys(profile.存档列表));
+    console.log('[角色商店-删除存档] 开始保存到 IndexedDB');
+
+    await commitMetadataToStorage();
+
+    console.log('[角色商店-删除存档] IndexedDB 保存完成');
+
+    toast.success('存档已删除');
+    console.log('[角色商店-删除存档] 删除存档完成');
+  };
+
+  /**
+   * 为指定角色创建新的存档槽位
+   * @param charId 角色ID
+   * @param saveName 存档名称
+   */
+  const createNewSave = async (charId: string, saveName: string) => {
+    const profile = rootState.value.角色列表[charId];
+    if (!profile) {
+      toast.error('无法创建存档：角色不存在');
+      return;
+    }
+
+    if (!profile.存档列表) {
+      profile.存档列表 = {};
+    }
+
+    // 检查存档名是否已存在
+    if (profile.存档列表[saveName]) {
+      toast.error('存档名称已存在');
+      return;
+    }
+
+    // 创建新的空存档槽位
+    profile.存档列表[saveName] = {
+      存档名: saveName,
+      保存时间: null,
+      存档数据: null
+    };
+
+    await commitMetadataToStorage();
+    toast.success(`存档【${saveName}】已创建`);
+  };
+
+  /**
+   * [新增] 将当前游戏进度另存为新的存档槽位
+   * @param saveName 新存档的名称
+   * @returns 新存档的槽位ID，失败返回 null
+   */
+  const saveAsNewSlot = async (saveName: string): Promise<string | null> => {
+    const active = rootState.value.当前激活存档;
+    const profile = activeCharacterProfile.value;
+
+    if (!active || !profile) {
+      toast.error('没有激活的游戏进度');
+      return null;
+    }
+
+    if (!profile.存档列表) {
+      profile.存档列表 = {};
+    }
+
+    // 检查存档名是否已存在
+    if (profile.存档列表[saveName]) {
+      toast.error('存档名称已存在');
+      return null;
+    }
+
+    try {
+      // 修复：从 gameStateStore 获取当前游戏状态，而不是依赖 activeSaveSlot
+      const gameStateStore = useGameStateStore();
+      const currentSaveData = gameStateStore.toSaveData();
+
+      if (!currentSaveData) {
+        toast.error('无法获取当前游戏状态');
+        return null;
+      }
+
+      // 1. 创建新存档槽位，基于当前游戏状态
+      const now = new Date().toISOString();
+      const playerAttributes = (currentSaveData as any).角色?.属性;
+      const playerLocation = (currentSaveData as any).角色?.位置;
+
+      const newSlot: SaveSlot = {
+        存档名: saveName,
+        保存时间: now,
+        角色名字: (currentSaveData as any).角色?.身份?.名字,
+        境界: playerAttributes?.境界?.名称 || '凡人',
+        位置: playerLocation?.描述 || '未知',
+        // 深拷贝存档数据
+        存档数据: JSON.parse(JSON.stringify(currentSaveData))
+      };
+
+      // 计算修为进度
+      if (playerAttributes?.境界 && playerAttributes.境界.下一级所需 > 0) {
+        newSlot.修为进度 = Math.floor((playerAttributes.境界.当前进度 / playerAttributes.境界.下一级所需) * 100);
+      }
+
+      // 更新时间
+      if ((currentSaveData as any).元数据?.时间) {
+        const time = (currentSaveData as any).元数据.时间;
+        newSlot.游戏内时间 = `${time.年}年${time.月}月${time.日}日`;
+      }
+
+      //2. 先写正文，再登记槽位。若顺序相反，正文写入失败（以配额不足最为常见）会在存档列表中
+      // 留下一个点击即报错的空槽，且其占用名称，玩家既无法删除也无法使用。
+      await storage.saveSaveData(active.角色ID, saveName, currentSaveData);
+      profile.存档列表[saveName] = newSlot;
+
+      // 3. 保存元数据到本地存储
+      await commitMetadataToStorage();
+
+      toast.success(`已另存为新存档：${saveName}`);
+      debug.log('角色商店', `已创建新存档槽位: ${saveName}`);
+
+      return saveName;
+    } catch (error) {
+      // 名字已被占用性检查挡在前面，这个名字的槽位只可能由本次调用创建，直接撤掉
+      if (profile.存档列表) delete profile.存档列表[saveName];
+      debug.error('角色商店', '另存为新存档失败', error);
+      toast.error('另存为新存档失败');
+      return null;
+    }
+  };
+
+  /**
+   * [新增] 将当前游戏进度保存到指定的存档槽位
+   * @param slotName 存档槽位名称（如"上次对话"等）
+   *
+   * 注意：
+   * - "上次对话"是特殊存档，用于对话回滚
+   */
+  const saveToSlot = async (slotName: string): Promise<void> => {
+    const active = rootState.value.当前激活存档;
+    const profile = activeCharacterProfile.value;
+
+    if (!active || !profile) {
+      const errorMsg = `没有激活的角色，无法保存到 ${slotName}`;
+      debug.error('角色商店', `[saveToSlot] ${errorMsg}`);
+      console.error(`[saveToSlot] ${errorMsg}`, { active, profile });
+      throw new Error(errorMsg);
+    }
+
+    if (!profile.存档列表) {
+      profile.存档列表 = {};
+    }
+
+    try {
+      // 1. 从 gameStateStore 获取最新的游戏数据
+      const gameStateStore = useGameStateStore();
+      const currentSaveData = gameStateStore.getCurrentSaveData();
+
+      if (!currentSaveData) {
+        throw new Error('无法获取当前存档数据');
+      }
+
+      // 2. 自动更新年龄
+      try {
+        updateLifespanFromGameTime(currentSaveData);
+        if ((currentSaveData as any).社交?.关系 && (currentSaveData as any).元数据?.时间) {
+          Object.values((currentSaveData as any).社交.关系).forEach((npc) => {
+            if (npc && typeof npc === 'object') {
+              updateNpcLifespanFromGameTime(npc as NpcProfile, (currentSaveData as any).元数据.时间);
+            }
+          });
+        }
+      } catch (error) {
+        debug.warn('角色商店', '[saveToSlot] 自动更新年龄失败（非致命）:', error);
+      }
+
+      // 3. 提取元数据
+      const playerAttributes = (currentSaveData as any).角色?.属性;
+      const playerLocation = (currentSaveData as any).角色?.位置;
+      const now = new Date().toISOString();
+
+      const targetSlotList = profile.存档列表;
+
+      console.log(`[saveToSlot] 保存到槽位 "${slotName}"`, {
+        角色ID: active.角色ID,
+        角色名: profile.角色?.名字,
+        当前激活槽位: active.存档槽位,
+        目标槽位: slotName,
+        说明: '特殊存档不受当前激活存档影响，始终保存到角色级别'
+      });
+
+      // 4. 构建完整的槽位数据
+      const newSlotData: SaveSlot = {
+        存档名: slotName,
+        保存时间: now,
+        存档数据: currentSaveData,
+        角色名字: (currentSaveData as any).角色?.身份?.名字,
+        境界: playerAttributes?.境界?.名称 || '凡人',
+        位置: playerLocation?.描述 || '未知',
+        修为进度: 0,
+        游戏内时间: undefined
+      };
+
+      // 计算修为进度
+      if (playerAttributes?.境界 && playerAttributes.境界.下一级所需 > 0) {
+        newSlotData.修为进度 = Math.floor((playerAttributes.境界.当前进度 / playerAttributes.境界.下一级所需) * 100);
+      }
+
+      // 更新时间
+      if ((currentSaveData as any).元数据?.时间) {
+        const time = (currentSaveData as any).元数据.时间;
+        newSlotData.游戏内时间 = `${time.年}年${time.月}月${time.日}日`;
+      }
+
+      // 关键：保存到角色的存档列表中（不受当前激活存档影响）
+      // "上次对话""时间点存档"这类槽位是角色级共享的，所有存档共用一份。
+      // 必须记下这份数据原本属于哪个存档槽位，否则切到别的存档再回滚时，
+      // 会把上一个存档的剧情覆盖进当前存档（跨档串味，且不可撤销）。
+      if (slotName !== active.存档槽位) {
+        newSlotData.来源存档槽位 = active.存档槽位;
+      } else {
+        delete newSlotData.来源存档槽位;
+      }
+
+      targetSlotList[slotName] = newSlotData;
+
+      // 新架构：将大的存档数据独立保存
+      await storage.saveSaveData(active.角色ID, slotName, currentSaveData);
+
+      // 5. 保存到本地存储
+      await commitMetadataToStorage();
+
+      debug.log('角色商店', `已保存到存档槽位: ${slotName}`);
+    } catch (error) {
+      debug.error('角色商店', `保存到槽位 ${slotName} 失败`, error);
+      throw error;
+    }
+  };
+
+  /**
+   * 重命名指定角色的指定存档
+   * @param charId 角色ID
+   * @param oldSlotKey 旧的存档槽位关键字
+   * @param newSaveName 新的存档名称
+   */
+  const renameSave = async (charId: string, oldSlotKey: string, newSaveName: string) => {
+    const profile = rootState.value.角色列表[charId];
+    if (!profile || !profile.存档列表) {
+      toast.error('无法重命名存档：角色不存在或没有存档列表');
+      return;
+    }
+
+    const oldSave = profile.存档列表[oldSlotKey];
+    if (!oldSave) {
+      toast.error('要重命名的存档不存在');
+      return;
+    }
+
+    // 如果新名称与旧槽位键相同，只更新存档名
+    if (newSaveName === oldSlotKey) {
+      oldSave.存档名 = newSaveName;
+      await commitMetadataToStorage();
+      toast.success('存档名称已更新');
+      return;
+    }
+
+    // 检查新名称是否已存在
+    if (profile.存档列表[newSaveName]) {
+      toast.error('新存档名称已存在');
+      return;
+    }
+
+    // 先把存档数据和本地记忆索引迁到新槽位，否则重命名后加载会找不到存档数据
+    try {
+      const data = oldSave.存档数据 ?? await storage.loadSaveData(charId, oldSlotKey);
+      if (data) {
+        await storage.saveSaveData(charId, newSaveName, data);
+      }
+      const { localMemoryIndex } = await import('@/engine/memory/localMemoryIndex');
+      await localMemoryIndex.moveScope(
+        buildSaveScopeId(charId, oldSlotKey),
+        buildSaveScopeId(charId, newSaveName),
+        buildRawSaveScope(charId, oldSlotKey),
+      ).catch((error) => console.warn('[角色商店] 迁移本地记忆索引失败（非致命）:', error));
+    } catch (error) {
+      debug.error('角色商店', '重命名存档时迁移存档数据失败', error);
+      toast.error('重命名失败：无法迁移存档数据');
+      return;
+    }
+
+    // 创建新的存档槽位
+    profile.存档列表[newSaveName] = {
+      ...oldSave,
+      存档名: newSaveName
+    };
+
+    // 如果是当前激活的存档，更新激活状态
+    const active = rootState.value.当前激活存档;
+    if (active?.角色ID === charId && active?.存档槽位 === oldSlotKey) {
+      rootState.value.当前激活存档 = { 角色ID: charId, 存档槽位: newSaveName };
+    }
+
+    // 删除旧的存档槽位
+    delete profile.存档列表[oldSlotKey];
+
+    await commitMetadataToStorage();
+    try {
+      await storage.deleteSaveData(charId, oldSlotKey);
+    } catch (error) {
+      debug.warn('角色商店', '删除旧槽位存档数据失败（新槽位已可用）', error);
+    }
+    toast.success(`存档已重命名为【${newSaveName}】`);
+  };
+
+  /**
+   * 更新角色数据（从AI响应中提取数据更新）
+   * @param characterUpdates 角色数据更新
+   */
+  const updateCharacterData = async (stateChanges: StateChangeLog) => {
+    const active = rootState.value.当前激活存档;
+    const profile = activeCharacterProfile.value;
+    const save = activeSaveSlot.value;
+
+    if (!save?.存档数据 || !active || !profile) {
+      debug.warn('角色商店', '没有激活的存档，无法更新角色数据');
+      return;
+    }
+
+    // 从 stateChanges 提取变更的路径
+    const changedPaths: string[] = [];
+    if (stateChanges?.changes) {
+      for (const change of stateChanges.changes) {
+        changedPaths.push(change.key);
+        // 应用变更到本地数据（使用 lodash set）
+        setLodash(save.存档数据, change.key, change.newValue);
+      }
+    }
+
+    // 触发Vue响应式：重新创建存档对象
+    const charId = active.角色ID;
+    const slotId = active.存档槽位;
+
+    if (profile.存档列表) {
+      rootState.value.角色列表[charId].存档列表 = {
+        ...profile.存档列表,
+        [slotId]: {
+          ...profile.存档列表[slotId],
+          存档数据: cloneDeep(save.存档数据), // 深拷贝确保响应式更新
+          保存时间: new Date().toISOString()
+        }
+      };
+    }
+
+    // 强制触发 rootState 的响应式更新
+    triggerRef(rootState);
+
+    // 统一由 saveToStorage 负责正文、元数据和联机同步，避免先提交元数据导致正文丢失。
+    if (changedPaths.length > 0) {
+      await saveToStorage({ changedPaths });
+      debug.log('角色商店', `角色数据已更新并增量同步 ${changedPaths.length} 个字段`, changedPaths);
+    }
+  };
+
+  /**
+   * 加载存档列表（兼容方法）
+   */
+  const loadSaves = async () => {
+    // 这个方法主要用于刷新存档数据，实际上存档数据已经在 computed 中自动计算
+    // 刷新失败只记日志：读失败时内部状态原样保留，不需要把 UI 拉下水
+    void reloadFromStorage().catch((error) => {
+      debug.error('角色商店', '刷新存档数据失败', error);
+    });
+  };
+
+  /**
+   * 根据存档 ID 加载游戏
+   * @param saveId 存档 ID
+   */
+  const loadGameById = async (saveId: string) => {
+    const profile = activeCharacterProfile.value;
+    if (!profile) {
+      toast.error('没有激活的角色');
+      return false;
+    }
+
+    const charId = rootState.value.当前激活存档?.角色ID;
+    if (!charId) {
+      toast.error('无法确定角色ID');
+      return false;
+    }
+
+    return await loadGame(charId, saveId);
+  };
+
+  /**
+   * 根据存档 ID 删除存档
+   * @param saveId 存档 ID
+   */
+  const deleteSaveById = async (saveId: string) => {
+    const charId = rootState.value.当前激活存档?.角色ID;
+    if (!charId) {
+      toast.error('无法确定角色ID');
+      return;
+    }
+
+    return deleteSave(charId, saveId);
+  };
+
+  /**
+   * 导入存档数据
+   * @param saveData 要导入的存档数据
+   */
+  const importSave = async (charId: string, saveData: SaveSlot) => {
+    const profile = rootState.value.角色列表[charId];
+
+    if (!profile) {
+      toast.error('找不到角色，无法导入存档');
+      return;
+    }
+
+    if (!profile.存档列表) {
+      profile.存档列表 = {};
+    }
+
+    // 生成新的存档名称，避免冲突
+    let importName = saveData.存档名 || '导入存档';
+    let counter = 1;
+    while (profile.存档列表[importName]) {
+      importName = `${saveData.存档名 || '导入存档'}_${counter}`;
+      counter++;
+    }
+
+    // 关键修复：先将存档数据保存到 IndexedDB
+    if (saveData.存档数据) {
+      const patched = isTavernEnv() ? (ensureSaveDataHasTavernNsfw(saveData.存档数据) as any) : saveData.存档数据;
+      const v3Data = (isSaveDataV3(patched as any) ? patched : migrateSaveDataToLatest(patched as any).migrated) as any;
+      const validation = validateSaveDataV3(v3Data as any);
+      if (!validation.isValid) {
+        console.error('[导入存档] V3校验失败:', validation.errors);
+        toast.error(`导入失败：存档结构不合法（${validation.errors[0] || '未知原因'}）`);
+        return;
+      }
+
+      await storage.saveSaveData(charId, importName, v3Data);
+
+      const attrs = (v3Data as any)?.角色?.属性;
+      const loc = (v3Data as any)?.角色?.位置;
+      saveData = {
+        ...saveData,
+        角色名字: saveData.角色名字 ?? (v3Data as any)?.角色?.身份?.名字,
+        境界: saveData.境界 ?? attrs?.境界?.名称,
+        位置: saveData.位置 ?? loc?.描述,
+        游戏内时间: saveData.游戏内时间 ?? (() => {
+          const t = (v3Data as any)?.元数据?.时间;
+          return t ? `${t.年}年${t.月}月${t.日}日` : undefined;
+        })(),
+        存档数据: cloneDeep(v3Data),
+      };
+      debug.log('角色商店', `已将导入的存档数据保存到 IndexedDB: ${charId}/${importName}`);
+    }
+
+    // 然后保存元数据到 Store
+    profile.存档列表[importName] = {
+      ...saveData,
+      存档名: importName
+    };
+
+    await commitMetadataToStorage();
+    toast.success(`存档【${importName}】导入成功`);
+  };
+
+  /**
+   * 清空所有存档
+   */
+  const clearAllSaves = async () => {
+    const profile = activeCharacterProfile.value;
+    const charId = rootState.value.当前激活存档?.角色ID;
+
+    if (!profile || !charId) {
+      toast.error('没有激活的角色');
+      return;
+    }
+
+    if (profile.存档列表) {
+      // 只清元数据是不够的：存档正文在 IndexedDB 里，键是「角色ID/槽位名」。
+      // 清完再新建一个同名槽位，loadGame 会把旧正文重新读回来，玩家看到的是
+      // 「明明清空了，旧进度又冒出来」。记忆索引同理（deleteSave 里有删，这里以前漏了）。
+      const slotKeys = Object.keys(profile.存档列表);
+      try {
+        const removed = await storage.deleteAllSaveDataForCharacter(charId, [charId]);
+        console.log(`[角色商店-清空存档] 已删除 ${removed} 条存档正文`);
+      } catch (error) {
+        debug.error('角色商店', '清空存档时删除正文失败', error);
+        toast.warning('存档正文未能清理干净，已保留存档列表，请重试');
+        return; // 正文没删干净就清索引，会造成元数据与正文对不上
+      }
+      if (slotKeys.length > 0) {
+        try {
+          await deleteMemoryIndexes(charId, slotKeys);
+        } catch (error) {
+          debug.error('角色商店', '清空存档时删除记忆索引失败', error);
+        }
+      }
+      profile.存档列表 = {};
+    }
+
+    // 清空当前激活存档
+    rootState.value.当前激活存档 = null;
+
+    await commitMetadataToStorage();
+    toast.success('所有存档已清空');
+  };
+
+  /**
+   * [新增] 退出当前游戏会话
+   * 清理激活状态和酒馆变量，但不删除任何数据
+   */
+  const exitGameSession = async () => {
+    if (!rootState.value.当前激活存档) {
+      // toast.info('当前没有激活的游戏会话。'); // 安静退出，无需提示
+      return;
+    }
+
+    const uiStore = useUIStore();
+    const gameStateStore = useGameStateStore();
+    try {
+      uiStore.startLoading('正在退出游戏...');
+      await clearAllCharacterData();
+      gameStateStore.resetState(); // 清除游戏状态（包括联机状态）
+      rootState.value.当前激活存档 = null;
+      await commitMetadataToStorage();
+      toast.success(isTavernEnv() ? '已退出游戏，酒馆环境已重置。' : '已退出游戏。');
+    } catch (error) {
+      debug.error('角色商店', '退出游戏会话失败', error);
+      toast.error('退出游戏失败，建议刷新页面以确保环境纯净。');
+    } finally {
+      uiStore.stopLoading();
+    }
+  };
+
+  /**
+   * [新增] 回滚到上次对话的状态
+   */
+  const rollbackToLastConversation = async () => {
+    const profile = activeCharacterProfile.value;
+    const active = rootState.value.当前激活存档;
+
+    if (!profile || !active || !profile.存档列表) {
+      throw new Error('无法执行回滚：无效的存档状态');
+    }
+
+    let lastConversationSlot = profile.存档列表['上次对话'];
+
+    // 修复：如果"上次对话"存档槽位不存在或数据不在内存中，先从IndexedDB加载
+    if (!lastConversationSlot || !lastConversationSlot.存档数据) {
+      debug.log('角色商店', '从IndexedDB加载"上次对话"存档数据');
+      const loadedData = await storage.loadSaveData(active.角色ID, '上次对话');
+      if (!loadedData) {
+        throw new Error('没有可用于回滚的"上次对话"存档。请确保已启用"对话前自动备份"功能。');
+      }
+
+      // 如果槽位不存在，创建新槽位
+      if (!lastConversationSlot) {
+        lastConversationSlot = {
+          id: '上次对话',
+          存档名: '上次对话',
+          角色名字: (loadedData as any).角色?.身份?.名字 || profile.角色?.名字 || '未知',
+          境界: '未知',
+          位置: '未知',
+          保存时间: new Date().toISOString(),
+          存档数据: loadedData
+        };
+        profile.存档列表['上次对话'] = lastConversationSlot;
+      } else {
+        lastConversationSlot.存档数据 = loadedData;
+      }
+    }
+
+    const lastConversationData = lastConversationSlot.存档数据;
+    if (!lastConversationData) {
+      throw new Error('没有可用于回滚的"上次对话"存档。请确保已启用"对话前自动备份"功能。');
+    }
+
+    // "上次对话"是整个角色共用一份的，不是每个存档各一份。
+    // 如果这份备份是在别的存档里生成的，套用到当前存档就会跨档串味：
+    // 当前存档的剧情被另一条存档线的内容覆盖，而且原始进度已经被顶掉。
+    // 带来源标记的备份直接拒绝；老版本备份没有标记，只能按旧行为放行并留痕。
+    const backupOrigin = (lastConversationSlot as any).来源存档槽位;
+    if (backupOrigin && backupOrigin !== active.存档槽位) {
+      throw new Error(
+        `这份"上次对话"备份来自存档「${backupOrigin}」，而当前打开的是「${active.存档槽位}」。` +
+        `请先切换回「${backupOrigin}」再回滚，否则会用另一条存档线覆盖当前进度。`
+      );
+    }
+    if (!backupOrigin && lastConversationSlot.保存时间) {
+      debug.warn('角色商店', '回滚所用备份缺少来源存档标记（旧版本备份），无法校验是否属于当前存档');
+    }
+
+    // 1. 用"上次对话"的数据深拷贝覆盖当前激活的存档数据
+    const activeSlot = profile.存档列表[active.存档槽位];
+    if (!activeSlot) {
+      throw new Error(`找不到当前激活的存档槽位: ${active.存档槽位}`);
+    }
+
+    const rolledBackData = JSON.parse(JSON.stringify(lastConversationData));
+    activeSlot.存档数据 = rolledBackData;
+    activeSlot.保存时间 = new Date().toISOString();
+
+    // 修复：更新元数据
+    const playerAttributes = (rolledBackData as any).角色?.属性;
+    const playerLocation = (rolledBackData as any).角色?.位置;
+    activeSlot.境界 = playerAttributes?.境界?.名称 || '凡人';
+    activeSlot.位置 = playerLocation?.描述 || '未知';
+    if ((rolledBackData as any).元数据?.时间) {
+      const time = (rolledBackData as any).元数据.时间;
+      activeSlot.游戏内时间 = `${time.年}年${time.月}月${time.日}日`;
+    }
+
+    // 修复：触发响应式更新
+    if (profile.存档列表) {
+      rootState.value.角色列表[active.角色ID].存档列表 = {
+        ...profile.存档列表,
+        [active.存档槽位]: { ...activeSlot }
+      };
+    }
+    triggerRef(rootState);
+
+    // 2. 保存到IndexedDB
+    await storage.saveSaveData(active.角色ID, active.存档槽位, rolledBackData);
+    await commitMetadataToStorage();
+
+    // 修复：同步到gameStateStore，确保UI立即更新
+    const gameStateStore = useGameStateStore();
+    await gameStateStore.loadFromSaveData(rolledBackData);
+
+    // 回退后删除已不存在的叙事向量，避免回退掉的剧情被检索注入（后台执行）
+    void import('@/engine/memory/narrativeRagService')
+      .then(({ narrativeRagService }) => narrativeRagService.reconcile(rolledBackData))
+      .catch((error) => console.warn('[角色商店] 回退后清理叙事索引失败（非致命）:', error));
+
+    // 强制触发UI更新
+    const uiStore = useUIStore();
+    uiStore.resetStreamingState();
+    uiStore.clearLastSentUserIntent();
+
+    debug.log('角色商店', '已成功回滚到上次对话前的状态');
+  };
+
+  /**
+   * 回退到某一条回合快照。
+   *
+   * 和「回滚到上次对话」的区别：
+   *   - 那个只留一档（发送前自动备份），只能撤最近一回合；
+   *   - 这里按角色 + 槽位留多档，可以回到最近十回合里的任意一档，且关掉程序还在
+   *     （快照同时写进 IndexedDB，见 utils/snapshotManager）。
+   *
+   * 落盘的顺序刻意和 rollbackToLastConversation 一致：先改内存槽位 → 写 IndexedDB →
+   * 提交元数据 → 同步 gameStateStore → 重建叙事向量索引。少任何一步都会出现
+   * 「界面回去了、库里还是新的」或者「回退掉的剧情仍被检索注入」。
+   */
+  const rollbackToTurnSnapshot = async (snapshotId: string) => {
+    const profile = activeCharacterProfile.value;
+    const active = rootState.value.当前激活存档;
+    if (!profile || !active || !profile.存档列表) {
+      throw new Error('无法执行回退：无效的存档状态');
+    }
+
+    const activeSlot = profile.存档列表[active.存档槽位];
+    if (!activeSlot) {
+      throw new Error(`找不到当前激活的存档槽位: ${active.存档槽位}`);
+    }
+
+    const { getSnapshotById, restoreSnapshot, deleteSnapshotsFrom } = await import('@/platform/storage/snapshotManager');
+    const snapshot = await getSnapshotById(active.角色ID, active.存档槽位, snapshotId);
+    if (!snapshot) {
+      throw new Error('这条回合快照已不存在（可能被更早的回退清掉了）');
+    }
+
+    const rolledBackData = restoreSnapshot(snapshot);
+
+    activeSlot.存档数据 = rolledBackData;
+    activeSlot.保存时间 = new Date().toISOString();
+
+    const playerAttributes = (rolledBackData as any).角色?.属性;
+    const playerLocation = (rolledBackData as any).角色?.位置;
+    activeSlot.境界 = playerAttributes?.境界?.名称 || '凡人';
+    activeSlot.位置 = playerLocation?.描述 || '未知';
+    if ((rolledBackData as any).元数据?.时间) {
+      const time = (rolledBackData as any).元数据.时间;
+      activeSlot.游戏内时间 = `${time.年}年${time.月}月${time.日}日`;
+    }
+
+    if (profile.存档列表) {
+      rootState.value.角色列表[active.角色ID].存档列表 = {
+        ...profile.存档列表,
+        [active.存档槽位]: { ...activeSlot },
+      };
+    }
+    triggerRef(rootState);
+
+    await storage.saveSaveData(active.角色ID, active.存档槽位, rolledBackData);
+    await commitMetadataToStorage();
+
+    const gameStateStore = useGameStateStore();
+    await gameStateStore.loadFromSaveData(rolledBackData);
+
+    // 回退后删除已不存在的叙事向量，否则被撤掉的剧情还会被检索注入
+    void import('@/engine/memory/narrativeRagService')
+      .then(({ narrativeRagService }) => narrativeRagService.reconcile(rolledBackData))
+      .catch((error) => console.warn('[角色商店] 回退后清理叙事索引失败（非致命）:', error));
+
+    // 比这一档更新的记录不再成立：正文与状态都已经回到这里
+    await deleteSnapshotsFrom(active.角色ID, active.存档槽位, snapshotId);
+
+    const uiStore = useUIStore();
+    uiStore.resetStreamingState();
+    uiStore.clearLastSentUserIntent();
+
+    debug.log('角色商店', `已回退到回合快照：第 ${snapshot.turn} 回合`);
+    return { turn: snapshot.turn, label: snapshot.label };
+  };
+
+
+  /**
+   * [内部辅助] 执行Tavern指令
+   * @param saveData 当前存档数据
+   * @param profile 当前角色档案
+   * @param commands 指令数组
+   */
+  const executeTavernCommands = async (saveData: SaveData, profile: CharacterProfile, commands: TavernCommand[]): Promise<string[]> => {
+    const errors: string[] = [];
+
+    // 简化的路径解析和设置函数
+    const setNestedValue = (obj: Record<string, unknown> | SaveData | CharacterProfile, path: string, value: unknown) => {
+      const keys = path.split('.');
+      let current = obj as Record<string, unknown>;
+      for (let i = 0; i < keys.length - 1; i++) {
+        if (current[keys[i]] === undefined || typeof current[keys[i]] !== 'object') {
+          current[keys[i]] = {};
+        }
+        current = current[keys[i]] as Record<string, unknown>;
+      }
+      current[keys[keys.length - 1]] = value;
+    };
+
+    for (const command of commands) {
+      try {
+        const { action, key, value } = command;
+        if (!action || !key) {
+          errors.push(`无效指令: ${JSON.stringify(command)}`);
+          continue;
+        }
+
+        // 确定操作的根对象
+        let rootObject: Record<string, unknown> | SaveData | CharacterProfile;
+        let relativeKey: string;
+
+        if (key.startsWith('character.profile.')) {
+          rootObject = profile;
+          relativeKey = key.substring('character.profile.'.length);
+        } else {
+          // 默认操作saveData
+          rootObject = saveData;
+          relativeKey = key;
+        }
+
+        if (action === 'set') {
+          setNestedValue(rootObject, relativeKey, value);
+          debug.log('AI修复', `执行 set: ${key} =`, value);
+        } else {
+          debug.warn('AI修复', `暂不支持的指令 action: ${action}`);
+        }
+      } catch (e) {
+        errors.push(`执行指令失败: ${JSON.stringify(command)}`);
+        debug.error('AI修复', '执行指令时出错', e);
+      }
+    }
+    return errors;
+  };
+
+  /**
+   * [新增] 使用AI修复存档数据结构
+   * @param charId 角色ID
+   * @param slotKey 存档槽位
+   */
+  const repairCharacterDataWithAI = async (charId: string, slotKey: string) => {
+    const uiStore = useUIStore();
+    const profile = rootState.value.角色列表[charId];
+    if (!profile) {
+      toast.error('修复失败：找不到角色');
+      return;
+    }
+
+    const targetSlot: SaveSlot | undefined = profile.存档列表?.[slotKey];
+
+    if (!targetSlot || !targetSlot.存档数据) {
+      toast.error('修复失败：找不到存档数据');
+      return;
+    }
+
+    try {
+      uiStore.startLoading('AI正在分析存档结构，请稍候...');
+      const corruptedData = targetSlot.存档数据;
+
+      // 1. 生成修复提示词 - 暂时传递空对象作为typeDefs
+      const systemPrompt = getAIDataRepairSystemPrompt(corruptedData, {});
+
+      // 2. 调用AI生成修复指令
+      const helper = getTavernHelper();
+      if (!helper) throw new Error('酒馆连接不可用');
+
+      uiStore.updateLoadingText('天道正在推演修复方案...');
+      const aiResponse = await helper.generate({
+        user_input: systemPrompt,
+        overrides: {
+          temperature: 0.7,
+          max_context_length: 8000,
+          max_length: 2048,
+        }
+      });
+
+      if (!aiResponse) {
+        throw new Error('AI未能生成修复指令');
+      }
+
+      // 3. 解析AI响应
+      let commands: TavernCommand[] = [];
+      try {
+        const jsonString = aiResponse.replace(/```json/g, '').replace(/```/g, '').trim();
+        const parsedResponse = JSON.parse(jsonString);
+        if (parsedResponse.tavern_commands && Array.isArray(parsedResponse.tavern_commands)) {
+          commands = parsedResponse.tavern_commands;
+        } else {
+          throw new Error('AI响应中缺少有效的 tavern_commands 数组');
+        }
+      } catch (e) {
+        debug.error('角色商店', '解析AI修复指令失败', { error: e, response: aiResponse });
+        throw new Error('解析AI修复指令失败');
+      }
+
+      if (commands.length === 0) {
+        toast.info('AI分析认为当前存档无需修复。');
+        await loadGame(charId, slotKey);
+        return;
+      }
+
+      uiStore.updateLoadingText(`AI已生成 ${commands.length} 条修复指令，正在应用...`);
+
+      // 4. 执行修复指令
+      const executionErrors = await executeTavernCommands(targetSlot.存档数据, profile, commands);
+
+      if (executionErrors.length > 0) {
+        debug.error('角色商店', '执行AI修复指令时出错', executionErrors);
+        toast.error(`部分修复指令执行失败: ${executionErrors.join(', ')}`);
+      }
+
+      // 5. 保存并重新加载
+      targetSlot.保存时间 = new Date().toISOString();
+      await commitMetadataToStorage();
+
+      toast.success('存档修复完成，正在重新加载游戏');
+
+      await new Promise(resolve => setTimeout(resolve, 500));
+      await loadGame(charId, slotKey);
+
+    } catch (error) {
+      debug.error('角色商店', 'AI修复存档失败', error);
+      toast.error(`存档修复失败: ${error instanceof Error ? error.message : '未知错误'}`);
+    } finally {
+      uiStore.stopLoading();
+    }
+  };
+
+/**
+ * [新增] 删除一个NPC
+ * @param npcName 要删除的NPC的名字
+ */
+const deleteNpc = async (npcName: string) => {
+  // 修复：直接访问 gameStateStore 的响应式数据，而不是副本
+  const gameStateStore = useGameStateStore();
+  const relationships = gameStateStore.relationships;
+
+  if (!relationships) {
+    const msg = '无法删除NPC：没有激活的存档或关系数据。';
+    toast.error(msg);
+    throw new Error(msg);
+  }
+
+  const npcKey = Object.keys(relationships).find(
+    key => relationships[key]?.名字 === npcName
+  );
+
+  if (!npcKey) {
+    const msg = `找不到名为 ${npcName} 的NPC。`;
+    toast.error(msg);
+    throw new Error(msg);
+  }
+
+  // 备份NPC数据以便回滚
+  const backupNpc = { ...relationships[npcKey] };
+
+  try {
+    // 1. 直接修改 gameStateStore.relationships（响应式数据）
+    console.log(`[删除NPC-调试] 删除前 gameStateStore.relationships 的引用:`, gameStateStore.relationships === relationships);
+    console.log(`[删除NPC-调试] 删除前 relationships 中的NPC列表:`, Object.keys(relationships).map(k => relationships[k]?.名字));
+
+    delete relationships[npcKey];
+
+    console.log(`[删除NPC-调试] 已从内存中删除NPC: ${npcName}`);
+    console.log(`[删除NPC-调试] 删除后 relationships 中的NPC数量:`, Object.keys(relationships).length);
+    console.log(`[删除NPC-调试] 删除后是否还存在该NPC:`, !!relationships[npcKey]);
+    console.log(`[删除NPC-调试] 删除后 gameStateStore.relationships 中是否还存在:`, !!gameStateStore.relationships?.[npcKey]);
+    console.log(`[删除NPC-调试] 删除后 relationships 中的NPC列表:`, Object.keys(relationships).map(k => relationships[k]?.名字));
+    debug.log('角色商店', `已从 gameStateStore 中删除NPC: ${npcName}`);
+
+    // 2. 通过 gameStateStore 保存，这将处理所有持久化逻辑
+    // gameStateStore.saveGame() 内部会调用 characterStore.saveCurrentGame()
+    // 所以这一步已经足够保存到所有存储层
+    console.log(`[删除NPC-调试] 开始保存到存储...`);
+    // saveGame 返回 false 时说明落盘失败（此前它只会静默吞掉，导致下面的回滚成为死代码：
+    // 内存里 NPC 没了、盘上还在，界面上却提示"已成功删除"）。
+    const saved = await gameStateStore.saveGame();
+    if (!saved) {
+      throw new Error('存档写入失败，NPC 删除已撤销');
+    }
+    console.log(`[删除NPC-调试] 保存完成`);
+
+    // [调试] 验证保存后的数据
+    const savedData = gameStateStore.toSaveData();
+    if ((savedData as any)?.社交?.关系) {
+      const npcStillExists = Object.values((savedData as any).社交.关系).some((npc: any) => npc?.名字 === npcName);
+      console.log(`[删除NPC-调试] toSaveData() 返回的数据中是否还存在该NPC:`, npcStillExists);
+      console.log(`[删除NPC-调试] toSaveData() 返回的关系数量:`, Object.keys((savedData as any).社交.关系).length);
+      console.log(`[删除NPC-调试] toSaveData() 返回的NPC列表:`, Object.values((savedData as any).社交.关系).map((npc: any) => npc?.名字));
+    }
+
+    debug.log('角色商店', `NPC ${npcName} 已成功删除并保存`);
+    toast.success(`已从名录中删去 ${npcName}。`);
+  } catch (error) {
+    debug.error('角色商店', `删除NPC ${npcName} 后保存失败`, error);
+
+    // 回滚 gameStateStore 中的内存数据
+    relationships[npcKey] = backupNpc;
+    debug.log('角色商店', `已回滚 gameStateStore 中的NPC删除操作: ${npcName}`);
+
+    toast.error(`删除NPC失败: ${error instanceof Error ? error.message : '未知错误'}`);
+    throw error; // 向上层抛出错误，让UI组件能够处理
+  }
+};
+
+
+/**
+ * [新增] 装备一个功法
+ * @param itemId 要装备的功法物品ID
+ */
+const equipTechnique = async (itemId: string) => {
+  // [修复] 使用 gameStateStore 获取当前存档数据
+  // activeSaveSlot 只包含元数据,不包含完整存档数据
+  const gameStateStore = useGameStateStore();
+  const saveData = gameStateStore.getCurrentSaveData();
+
+  if (!saveData) {
+    toast.error('存档数据不存在');
+    return;
+  }
+
+  const item = (saveData as any).角色?.背包?.物品?.[itemId];
+
+  if (!item || item.类型 !== '功法') {
+    toast.error('要装备的物品不是一个有效的功法');
+    return;
+  }
+
+  // 灵根准入：功法带五行属性标签时，灵根「单项 ≥10 的可修元素」必须与标签有交集。
+  // 《大日金光诀》（金+火）金/火满十者可修；标「水」的《寒冰诀》，水不足十者不可修。
+  const rootElements = rootElementsOf(saveData);
+  const techniqueTags = (item as any).属性标签 ?? (item as any).属性 ?? [];
+  const isUniversal = !!(item as any).通用;
+  if (!canPractice(rootElements, techniqueTags, { universal: isUniversal })) {
+    // [R53] 复合功法要「全备」：不契时点明缺哪几系，别只说「属X系」
+    const need = elementRequirementText(techniqueTags);
+    const miss = missingRootsOf(rootElements, techniqueTags);
+    const have = rootElements.length ? rootElements.join('、') : '未知';
+    toast.error(`灵根不契：《${item.名称}》需${need}灵根，你的灵根为${have}，缺${miss.join('、')}，强行修炼只会经脉逆行。`);
+    return;
+  }
+
+  // 调试：装备前检查品质数据
+  console.log('[角色商店-调试] 装备功法前的数据:', {
+    功法名称: item.名称,
+    品质字段存在: !!item.品质,
+    品质内容: item.品质,
+    完整物品数据: item
+  });
+
+  // 1. 卸下当前所有功法
+  Object.values(((saveData as any).角色?.背包?.物品 ?? {}) as Record<string, Item>).forEach((i) => {
+    if (i.类型 === '功法') {
+      i.已装备 = false;
+    }
+  });
+
+  // 2. 装备新功法
+  item.已装备 = true;
+
+  // [关键修复] 初始化修炼进度（如果未定义）
+  if (item.修炼进度 === undefined || item.修炼进度 === null) {
+    item.修炼进度 = 0;
+    debug.log('角色商店', `初始化功法修炼进度为 0`);
+  }
+
+  // [关键修复] 初始化并更新已解锁技能数组
+  if (!item.已解锁技能) {
+    item.已解锁技能 = [];
+  }
+
+  // 检查哪些技能应该立即解锁：只看 解锁层（缺省 1 = 学会即解锁）
+  // 熟练度要求 只作强度档，不再卡解锁（R66，见 techniqueLayers.isSkillUnlocked）
+  if (item.功法技能 && Array.isArray(item.功法技能)) {
+    const realmNow = (saveData as any)?.角色?.属性?.境界?.名称;
+    debug.log('角色商店', `[技能解锁检查] 功法: ${item.名称}, 技能数: ${item.功法技能.length}`);
+    item.功法技能.forEach((skill: any) => {
+      if (isSkillUnlocked(item, skill, realmNow) && !item.已解锁技能!.includes(skill.技能名称)) {
+        item.已解锁技能!.push(skill.技能名称);
+        debug.log('角色商店', `  立即解锁技能: ${skill.技能名称}`);
+      }
+    });
+    debug.log('角色商店', `[技能解锁结果] 已解锁技能数组:`, item.已解锁技能);
+  }
+
+  // 3. 创建或更新修炼槽位（只存储引用）
+  (saveData as any).角色.修炼 = {
+    ...(((saveData as any).角色.修炼 ?? {}) as any),
+    修炼功法: {
+      物品ID: item.物品ID,
+      名称: item.名称,
+    },
+  };
+
+  debug.log('角色商店', `已装备功法: ${item.名称}`);
+  debug.log('角色商店', `修炼进度存储在: 背包.物品.${item.物品ID}.修炼进度`);
+  debug.log('角色商店', `已解锁技能数量: ${item.已解锁技能?.length || 0}`);
+
+  // [掌握技能自动计算] 装备功法后重新计算掌握技能
+  try {
+    const updatedSkills = updateMasteredSkills(saveData);
+    debug.log('角色商店', `装备功法后已更新掌握技能列表，共 ${updatedSkills.length} 个技能`);
+  } catch (e) {
+    debug.error('角色商店', '装备功法后自动计算掌握技能失败:', e);
+  }
+
+  // [修复] 更新 gameStateStore 并保存完整存档数据
+  gameStateStore.loadFromSaveData(saveData);
+
+  // [关键修复] loadFromSaveData 后再次确保技能解锁状态正确
+  // 因为 loadFromSaveData 可能会创建新对象
+  const itemInStore = gameStateStore.inventory?.物品?.[itemId];
+  if (itemInStore && itemInStore.类型 === '功法') {
+    if (!itemInStore.已解锁技能) {
+      itemInStore.已解锁技能 = [];
+    }
+    const realmNow = (saveData as any)?.角色?.属性?.境界?.名称;
+    if (itemInStore.功法技能 && Array.isArray(itemInStore.功法技能)) {
+      itemInStore.功法技能.forEach((skill: any) => {
+        if (isSkillUnlocked(itemInStore, skill, realmNow) && !itemInStore.已解锁技能!.includes(skill.技能名称)) {
+          itemInStore.已解锁技能!.push(skill.技能名称);
+          debug.log('角色商店', `[二次确认] 解锁技能: ${skill.技能名称}`);
+        }
+      });
+    }
+  }
+
+  await saveCurrentGame(); // 使用 saveCurrentGame 保存完整存档数据
+
+  // 调试：同步后再次检查品质数据
+  const itemAfterSync = (saveData as any).角色?.背包?.物品?.[itemId];
+  console.log('[角色商店-调试] 持久化后的功法数据:', {
+    功法名称: itemAfterSync?.名称,
+    品质字段存在: !!itemAfterSync?.品质,
+    品质内容: itemAfterSync?.品质,
+    完整物品数据: itemAfterSync
+  });
+
+  // 修复：显示真实功法名称而非伪装名称
+  const realTechniqueName = item.名称;
+  toast.success(`已开始修炼《${realTechniqueName}》`);
+};
+
+/**
+ * [新增] 导入一个完整的角色档案
+ * @param profileData 从JSON文件解析的角色档案数据（可能包含 _导入存档列表 字段）
+ */
+const importCharacter = async (profileData: CharacterProfile & { _导入存档列表?: any[] }) => {
+  if (!profileData || !profileData.角色) {
+    throw new Error('无效的角色文件格式。');
+  }
+
+  // 为导入的角色生成一个新的唯一ID，避免覆盖现有角色
+  const newCharId = `char_${Date.now()}`;
+  const characterName = profileData.角色.名字 || '未知角色';
+
+  // 检查角色名是否重复
+  const isDuplicate = Object.values(rootState.value.角色列表).some(
+    p => p.角色.名字 === characterName
+  );
+
+  if (isDuplicate) {
+    // 可以选择抛出错误或自动重命名
+    // 这里我们选择抛出错误，让用户决定如何处理
+    throw new Error(`角色 "${characterName}" 已存在，请先删除或重命名现有角色。`);
+  }
+
+  // 提取并处理导入的存档列表
+  const importedSaves = profileData._导入存档列表;
+  // 删除临时字段，不保存到角色数据中
+  delete (profileData as any)._导入存档列表;
+
+  // 初始化存档列表
+  if (!profileData.存档列表) {
+    profileData.存档列表 = {};
+  }
+
+  // 如果有导入的存档，将存档数据保存到 IndexedDB
+  if (importedSaves && Array.isArray(importedSaves) && importedSaves.length > 0) {
+    debug.log('角色商店', `开始导入 ${importedSaves.length} 个存档...`);
+
+    for (const save of importedSaves) {
+      const saveName = save.存档名 || '导入存档';
+
+      // 生成唯一的存档名称，避免冲突
+      let finalSaveName = saveName;
+      let counter = 1;
+      while (profileData.存档列表[finalSaveName]) {
+        finalSaveName = `${saveName}_${counter}`;
+        counter++;
+      }
+
+      // 将存档数据保存到 IndexedDB
+      if (save.存档数据) {
+	        const patched = isTavernEnv() ? (ensureSaveDataHasTavernNsfw(save.存档数据) as any) : save.存档数据;
+	        const v3Data = (isSaveDataV3(patched as any) ? patched : migrateSaveDataToLatest(patched as any).migrated) as any;
+	        const validation = validateSaveDataV3(v3Data as any);
+	        if (!validation.isValid) {
+	          console.error('[导入角色] 存档V3校验失败:', validation.errors);
+	          throw new Error(`导入角色失败：存档结构不合法（${validation.errors[0] || '未知原因'}）`);
+	        }
+
+	        await storage.saveSaveData(newCharId, finalSaveName, v3Data);
+
+	        const attrs = (v3Data as any)?.角色?.属性;
+	        const loc = (v3Data as any)?.角色?.位置;
+	        save.角色名字 = save.角色名字 ?? (v3Data as any)?.角色?.身份?.名字;
+	        save.境界 = save.境界 ?? attrs?.境界?.名称;
+	        save.位置 = save.位置 ?? loc?.描述;
+	        save.游戏内时间 = save.游戏内时间 ?? (() => {
+	          const t = (v3Data as any)?.元数据?.时间;
+	          return t ? `${t.年}年${t.月}月${t.日}日` : undefined;
+	        })();
+        debug.log('角色商店', `已将存档数据保存到 IndexedDB: ${newCharId}/${finalSaveName}`);
+      }
+
+      // 保存存档元数据（不包含存档数据本身）
+      const saveMetadata = { ...save };
+      delete saveMetadata.存档数据;
+      profileData.存档列表[finalSaveName] = {
+        ...saveMetadata,
+        存档名: finalSaveName
+      };
+    }
+
+    debug.log('角色商店', `成功导入 ${importedSaves.length} 个存档`);
+  }
+
+  // 将角色数据添加到列表
+  rootState.value.角色列表[newCharId] = {
+    ...profileData,
+  };
+
+  await commitMetadataToStorage();
+  debug.log('角色商店', `成功导入角色: ${characterName} (新ID: ${newCharId})，含 ${Object.keys(profileData.存档列表).length} 个存档`);
+  return newCharId;  // 返回新角色ID
+};
+
+/**
+ * [新增] 卸下一个功法
+ * @param itemId 要卸下的功法物品ID
+ */
+/**
+ * 从 IndexedDB 加载指定槽位的存档数据
+ * @param characterId 角色ID
+ * @param saveSlot 存档槽位
+ * @returns SaveData 或 null
+ */
+const loadSaveData = async (characterId: string, saveSlot: string): Promise<SaveData | null> => {
+  console.log(`[CharacterStore] Loading save data for ${characterId} - ${saveSlot}`);
+  const saveData = await storage.loadSaveData(characterId, saveSlot);
+  if (!saveData) {
+    console.error(`[CharacterStore] Failed to load save data for ${characterId} - ${saveSlot}`);
+    return null;
+  }
+  return saveData;
+};
+
+  /**
+   * [新增] 按需加载指定角色的所有存档数据
+   * @param charId 要加载存档的角色ID
+   */
+  const loadCharacterSaves = async (charId: string): Promise<void> => {
+    const profile = rootState.value.角色列表[charId];
+    if (!profile) {
+      debug.warn('角色商店', `[loadCharacterSaves] 角色不存在: ${charId}`);
+      return;
+    }
+
+    debug.log('角色商店', `[loadCharacterSaves] 开始为角色 ${charId} 加载存档数据...`);
+
+    try {
+      let loadedCount = 0;
+
+      // 加载所有存档槽位（早期联机档的槽位名也是普通槽位名，一并走这里）
+      if (!profile.存档列表) {
+        debug.log('角色商店', `[loadCharacterSaves] 角色 ${charId} 无存档列表，无需加载。`);
+        return;
+      }
+
+      const slotKeys = Object.keys(profile.存档列表);
+
+      for (const slotKey of slotKeys) {
+        const slot = profile.存档列表[slotKey];
+        // 只加载没有存档数据的槽位（包括"上次对话"）
+        if (slot && !slot.存档数据) {
+          const saveData = await storage.loadSaveData(charId, slotKey);
+          if (saveData) {
+            slot.存档数据 = saveData;
+            loadedCount++;
+            debug.log('角色商店', `  > 成功加载存档: ${slotKey}`);
+          }
+        }
+      }
+
+      if (loadedCount > 0) {
+        // 强制触发响应式更新
+        triggerRef(rootState);
+        debug.log('角色商店', `[loadCharacterSaves] 完成加载，共载入 ${loadedCount} 个存档数据。`);
+      } else {
+        debug.log('角色商店', `[loadCharacterSaves] 无需加载新的存档数据。`);
+      }
+    } catch (error) {
+      debug.error('角色商店', `[loadCharacterSaves] 加载角色 ${charId} 的存档时出错`, error);
+    }
+  };
+
+const unequipTechnique = async (itemId: string) => {
+  // 修复：使用 gameStateStore 获取当前存档数据，与其他方法保持一致
+  const gameStateStore = useGameStateStore();
+  const saveData = gameStateStore.getCurrentSaveData();
+
+  if (!saveData) {
+    toast.error('存档数据不存在');
+    return;
+  }
+  const item = (saveData as any).角色?.背包?.物品?.[itemId];
+
+  // 修复：使用与UI一致的验证逻辑，检查背包中的已装备状态
+  // 兼容旧数据：如果 已装备 为 false 但 修炼中 为 true，也允许卸下
+  // 注意：item 可能是 undefined（物品被 AI 指令移除、背包被替换、UI 列表与存档不同步），
+  // 所以这里必须先判空再取属性 —— 否则 item.已装备 会直接抛 TypeError，
+  // 下面那段本意是兜底的提示永远走不到。
+  const isEquipped = item?.已装备 || (item as any)?.修炼中;
+
+  if (!item || item.类型 !== '功法' || !isEquipped) {
+    debug.error('角色商店', '功法卸载验证失败:', {
+      itemExists: !!item,
+      itemType: item?.类型,
+      isEquipped: item?.已装备,
+      isCultivating: (item as any)?.修炼中,
+      requestedItemId: itemId
+    });
+    toast.error('要卸下的功法与当前修炼的功法不匹配');
+    return;
+  }
+
+  // 修炼进度已存储在背包物品本身，无需同步
+
+  // 2. 更新背包中的功法状态
+  item.已装备 = false;
+  if ((item as any).修炼中) (item as any).修炼中 = false;
+
+  // 3. 清空修炼槽（如果存在的话，确保数据一致性）
+  if ((saveData as any).角色?.修炼?.修炼功法?.物品ID === itemId) {
+    (saveData as any).角色.修炼 = {
+      ...(((saveData as any).角色.修炼 ?? {}) as any),
+      修炼功法: null,
+    };
+  }
+
+  debug.log('角色商店', `已卸下功法: ${item.名称}`);
+  debug.log('角色商店', `修炼进度保留在: 背包.物品.${item.物品ID}.修炼进度`);
+
+  // [掌握技能自动计算] 卸下功法后重新计算掌握技能
+  try {
+    const updatedSkills = updateMasteredSkills(saveData);
+    debug.log('角色商店', `卸下功法后已更新掌握技能列表，共 ${updatedSkills.length} 个技能`);
+  } catch (e) {
+    debug.error('角色商店', '卸下功法后自动计算掌握技能失败:', e);
+  }
+
+  // 注意：由于saveData是gameStateStore状态的引用，直接修改已自动更新store
+
+  // [UI即时响应] 在同步前强制触发一次UI更新
+  triggerRef(rootState);
+
+  await commitMetadataToStorage(); // 直接持久化到IndexedDB
+  const progress = item.修炼进度 || 0;
+  // 修复：显示真实功法名称而非伪装名称
+  const realTechniqueName =  item.名称;
+  toast.info(`已停止修炼《${realTechniqueName}》，修炼进度${progress}%已保存到背包`);
+};
+
+
+return {
+  // State
+  rootState,
+  initialized,
+  // 读库失败标记：UI 可据此提示"存档库读取失败，已暂停写入"而不是假装一切正常
+  storageLoadFailed,
+  // Getters
+  allCharacterProfiles,
+  activeCharacterProfile,
+  activeSaveSlot,
+  saveSlots,
+  // Actions
+  initializeStore, // 导出初始化函数
+  ensureStorageReady,
+  reloadFromStorage,
+  createNewCharacter,
+  deleteCharacter,
+  deleteNpc, // 新增：删除NPC
+  deleteSave,
+  deleteSaveById,
+  createNewSave,
+  saveAsNewSlot, // 新增：另存为新存档
+  saveToSlot, // 新增：保存到指定存档槽位
+  renameSave,
+  loadGame,
+  loadGameById,
+  saveCurrentGame,
+  updateSaveDataDirectly, // 新增：直接更新SaveData（AI命令执行后）
+  updateCharacterData,
+  loadSaves,
+  importSave,
+  clearAllSaves,
+  exitGameSession, // 新增：退出游戏会话
+  rollbackToLastConversation, // 新增：回滚到上次对话
+  rollbackToTurnSnapshot, // 新增：回退到指定的回合快照（多档、可跨进程）
+  commitMetadataToStorage, // 导出给外部使用
+  repairCharacterDataWithAI, // 暴露新的AI修复方法
+  // 初始状态变更传递
+  initialCreationStateChanges,
+  setInitialCreationStateChanges,
+  consumeInitialCreationStateChanges,
+  // 功法管理
+  equipTechnique,
+  unequipTechnique,
+  importCharacter, // 新增：导入角色
+  loadSaveData,
+  loadCharacterSaves, // 新增：按需加载存档
+};
+});

@@ -22,7 +22,7 @@ const outDir = path.join(root, '.tmp-item-landing');
 
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
-fs.copyFileSync(path.join(root, 'src/utils/itemCommands.ts'), path.join(outDir, 'itemCommands.ts'));
+fs.copyFileSync(path.join(root, 'src/engine/rules/item/itemCommands.ts'), path.join(outDir, 'itemCommands.ts'));
 
 execFileSync(
   process.execPath,

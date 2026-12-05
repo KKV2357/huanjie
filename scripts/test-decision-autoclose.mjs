@@ -24,13 +24,13 @@ const outDir = path.join(root, '.tmp-decision')
 fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
 
-// decisionService 里唯一的项目内依赖是 @/stores/aiStepStore（顶栏步骤追踪）。
+// decisionService 里唯一的项目内依赖是 @/app/stores/aiStepStore（顶栏步骤追踪）。
 // 单文件编译解析不了别名，这里换成本地 stub —— 追踪本身对被测逻辑没有影响。
-const srcFile = path.join(root, 'src/services/decisionService.ts')
+const srcFile = path.join(root, 'src/platform/native/decisionService.ts')
 const localSrc = path.join(outDir, 'decisionService.ts')
 fs.writeFileSync(
   localSrc,
-  fs.readFileSync(srcFile, 'utf8').replace("from '@/stores/aiStepStore'", "from './stubAiStep'")
+  fs.readFileSync(srcFile, 'utf8').replace("from '@/app/stores/aiStepStore'", "from './stubAiStep'")
 )
 fs.writeFileSync(
   path.join(outDir, 'stubAiStep.ts'),

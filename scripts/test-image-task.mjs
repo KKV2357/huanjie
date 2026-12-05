@@ -29,12 +29,12 @@ const read = (rel) => {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
 }
 
-const center = read('src/services/imageTaskCenter.ts')
-const portraitService = read('src/services/portraitService.ts')
-const panel = read('src/components/game/PortraitPanel.vue')
-const notice = read('src/components/common/ImageTaskNotice.vue')
+const center = read('src/engine/rules/image/imageTaskCenter.ts')
+const portraitService = read('src/engine/rules/image/portraitService.ts')
+const panel = read('src/ui/components/game/PortraitPanel.vue')
+const notice = read('src/ui/components/common/ImageTaskNotice.vue')
 const app = read('src/App.vue')
-const npcs = read('src/views/game/NpcsPage.vue')
+const npcs = read('src/ui/views/game/NpcsPage.vue')
 
 let pass = 0
 let fail = 0
@@ -176,9 +176,9 @@ export type LibraryImage = {
 }
 `)
 
-fs.copyFileSync(path.join(root, 'src/services/imageTaskCenter.ts'), path.join(outDir, 'imageTaskCenter.ts'))
+fs.copyFileSync(path.join(root, 'src/engine/rules/image/imageTaskCenter.ts'), path.join(outDir, 'imageTaskCenter.ts'))
 
-// 编排专场：戏份任务另有依赖（intimatePortraitService、@/types/game 别名），
+// 编排专场：戏份任务另有依赖（intimatePortraitService、@/schema/game 别名），
 // 这里把它们也换成桩与本地类型文件，否则单文件 tsc 会因为找不到模块而直接失败。
 fs.writeFileSync(path.join(outDir, 'intimateStub.ts'), `
 export type IntimateTarget = { kind: 'player' } | { kind: 'npc'; name: string }
@@ -207,10 +207,16 @@ export type IntimatePartKey = 'face' | 'chest' | 'waist' | 'legs'
 `)
 
 // 只改临时副本里的导入说明符，源文件不动
+// 重构后源码统一走 @/ 别名，这里按「扁平化后只保留末段文件名」的规则统一换算，
+// 再单独把需要换桩的两处挑出来替换。
 const centerSource = fs
   .readFileSync(path.join(outDir, 'imageTaskCenter.ts'), 'utf8')
-  .replace(/from '.\/intimatePortraitService'/g, "from './intimateStub'")
-  .replace(/from '@\/types\/game'/g, "from './typesGame'")
+  .replace(/from '@\/[^']*\/imageTemplates'/g, "from './imageTemplates'")
+  .replace(/from '@\/[^']*\/imageLibrary'/g, "from './imageLibrary'")
+  .replace(/from '@\/[^']*\/intimatePortraitService'/g, "from './intimateStub'")
+  .replace(/from '@\/schema\/game'/g, "from './typesGame'")
+  // 其余别名（如 portraitService）同目录桩已就位，只留末段即可
+  .replace(/from '@\/[^']*\/([^/'"]+)'/g, "from './$1'")
 fs.writeFileSync(path.join(outDir, 'imageTaskCenter.ts'), centerSource)
 
 execFileSync(

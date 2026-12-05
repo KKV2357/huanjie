@@ -29,15 +29,15 @@ fs.writeFileSync(
 );
 
 const dbCode = fs
-  .readFileSync(path.join(root, 'src/utils/turnSnapshotDb.ts'), 'utf8')
+  .readFileSync(path.join(root, 'src/platform/storage/turnSnapshotDb.ts'), 'utf8')
   .replace(/from 'idb'/g, "from 'idb'");
 fs.writeFileSync(path.join(outDir, 'turnSnapshotDb.ts'), dbCode);
 
 const managerCode = fs
-  .readFileSync(path.join(root, 'src/utils/snapshotManager.ts'), 'utf8')
+  .readFileSync(path.join(root, 'src/platform/storage/snapshotManager.ts'), 'utf8')
   .replace(/from 'vue'/, "from './vueStub.js'")
-  .replace(/from '@\/types\/game'/, "from './typesGame.js'")
-  .replace(/from '@\/utils\/turnSnapshotDb'/, "from './turnSnapshotDb.js'");
+  .replace(/from '@\/schema\/game'/, "from './typesGame.js'")
+  .replace(/from '@\/platform\/storage\/turnSnapshotDb'/, "from './turnSnapshotDb.js'");
 fs.writeFileSync(path.join(outDir, 'snapshotManager.ts'), managerCode);
 
 fs.writeFileSync(path.join(outDir, 'typesGame.ts'), 'export type SaveData = Record<string, any>;\n');

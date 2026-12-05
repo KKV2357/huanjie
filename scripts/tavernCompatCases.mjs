@@ -12,8 +12,8 @@ globalThis.localStorage = {
   removeItem: (k) => mem.delete(k)
 }
 
-const { activateWorldInfo, normalizeWorldInfoEntry, matchKey, advanceTimedEffects } = await import('../.tmp-test/tavern/worldInfoEngine.js')
-const { runRegexScript, normalizeRegexScript, applyRegexScripts, saveRegexScripts } = await import('../.tmp-test/tavern/regexEngine.js')
+const { activateWorldInfo, normalizeWorldInfoEntry, matchKey, advanceTimedEffects } = await import('../.tmp-test/engine/ai/tavern/worldInfoEngine.js')
+const { runRegexScript, normalizeRegexScript, applyRegexScripts, saveRegexScripts } = await import('../.tmp-test/engine/ai/tavern/regexEngine.js')
 
 let pass = 0
 let fail = 0
@@ -175,7 +175,7 @@ for (let i = 0; i < 200; i++) {
 check('useGroupScoring 让高分条目占优', scoringWins > 120, `胜率 ${scoringWins}/200`)
 
 console.log('\n[世界书] 注入拼装（与酒馆一致）')
-const { formatWorldInfoBlock } = await import('../.tmp-test/tavern/worldInfoEngine.js')
+const { formatWorldInfoBlock } = await import('../.tmp-test/engine/ai/tavern/worldInfoEngine.js')
 const mk = (uid, order, content, comment = '') => ({
   entry: { uid, order, comment, content },
   reason: 'keyword',
@@ -220,8 +220,8 @@ check('placement 过滤：用户输入不被 AI 脚本影响', applyRegexScripts
 
 
 console.log('\n[融合] 请求防护层四项能力')
-const pg = await import('../.tmp-test/promptGuard.js')
-const sg = await import('../.tmp-test/streamGuard.js')
+const pg = await import('../.tmp-test/engine/ai/promptGuard.js')
+const sg = await import('../.tmp-test/engine/ai/streamGuard.js')
 
 // 1) 消息序列规整：合并相邻同角色
 pg.writeGuardConfig({ enabled: true, mergeAdjacent: true, ensureFirstUser: false })
@@ -331,7 +331,7 @@ check('超时错误单独分类', new sg.StreamIdleTimeoutError(120000, 0).name 
 check('超限错误单独分类', new sg.StreamSizeLimitError(1024).name === 'StreamSizeLimitError')
 
 // ───────────── 自动 NSFW 切换 ─────────────
-const ns = await import('../.tmp-test/autoNsfwSwitch.js')
+const ns = await import('../.tmp-test/engine/prompt/autoNsfwSwitch.js')
 
 console.log('\n[自动 NSFW 切换] 通道覆盖与状态机')
 ns.saveAutoNsfwConfig({ enabled: false, nsfwApiId: 'api_glm', normalPresetId: 'p_a', nsfwPresetId: 'p_b' })
@@ -425,7 +425,7 @@ ns.setNsfwJudgeBridge(null)
 ns.resetNsfwMode()
 
 // ───────────── 酒馆脚本宿主：兼容性预检 ─────────────
-const sc = await import('../.tmp-test/scriptHost/compatCheck.js')
+const sc = await import('../.tmp-test/platform/native/compatCheck.js')
 
 console.log('\n[脚本宿主] 兼容性预检')
 const emptyReport = sc.checkScriptCompat('console.log("hello")')
@@ -513,7 +513,7 @@ check('结论非空', typeof emptyReport.verdict === 'string' && emptyReport.ver
 console.log('\n[破词装甲] 出站打断 / 入站还原')
 {
   const { breakWords, restoreWords, WordRestorer, readUserPairs, writeUserPairs } = await import(
-    '../.tmp-test/promptGuardWordbreak.js'
+    '../.tmp-test/engine/ai/promptGuardWordbreak.js'
   )
 
   // 1) 基本打断 + 对称还原
@@ -605,7 +605,7 @@ console.log('\n[破词装甲] 出站打断 / 入站还原')
 
 // 垫片是一大段字符串，语法错误只会在运行时才暴露 —— 这里提前用 node --check 验一遍
 console.log('\n[脚本宿主] 沙箱垫片')
-const shim = await import('../.tmp-test/scriptHost/shimSource.js')
+const shim = await import('../.tmp-test/platform/native/shimSource.js')
 check('垫片源码非空', typeof shim.SHIM_SOURCE === 'string' && shim.SHIM_SOURCE.length > 1000)
 check('定义了 TavernHelper', shim.SHIM_SOURCE.includes('window.TavernHelper'))
 check('定义了 tavern_events', shim.SHIM_SOURCE.includes('window.tavern_events'))
@@ -643,7 +643,7 @@ check('启动即索要上下文镜像', shim.SHIM_SOURCE.includes("kind: 'contex
 
 // Claude / Gemini 走原生协议，插件改的是酒馆形状 —— 这一层转错了就是「插件装了但改了没效果」
 console.log('\n[插件通道] 请求体转码')
-const shapes = await import('../.tmp-test/pluginRelayShapes.js')
+const shapes = await import('../.tmp-test/platform/native/pluginRelayShapes.js')
 {
   const native = {
     model: 'gpt-x',
@@ -727,7 +727,7 @@ const shapes = await import('../.tmp-test/pluginRelayShapes.js')
 // 存档/快照都依赖这段克隆：既要省钱（正文共享），又不能污染实时状态
 console.log('\n[性能] 叙事消息克隆')
 {
-  const { cloneMessageCheap, cloneMessagesCheap } = await import('../.tmp-test/utils/messageClone.js')
+  const { cloneMessageCheap, cloneMessagesCheap } = await import('../.tmp-test/shared/utils/messageClone.js')
   const original = {
     type: 'gm',
     content: '她缓步走入云海之中。'.repeat(50),
@@ -764,7 +764,7 @@ console.log('\n[性能] 叙事消息克隆')
 // NPC 记忆两级治理：先本地合并重复项，再对仍超标的做 AI 压缩
 console.log('\n[记忆] NPC 记忆相邻合并')
 {
-  const { mergeAdjacentMemories, memoryTextOf } = await import('../.tmp-test/utils/npcMemoryMerge.js')
+  const { mergeAdjacentMemories, memoryTextOf } = await import('../.tmp-test/engine/memory/npcMemoryMerge.js')
 
   // 条目形状兼容：{时间,事件} / {时间,内容} / 纯字符串
   check('对象条目转文本带时间前缀', memoryTextOf({ 时间: '第三日', 事件: '离开山门' }) === '【第三日】离开山门')
@@ -797,7 +797,7 @@ console.log('\n[记忆] NPC 记忆相邻合并')
 console.log('\n[记忆] NPC 记忆治理计划')
 {
   const { pickMergeCandidates, pickCompressCandidates, NPC_MIN_BATCH, NPC_MIN_KEEP } = await import(
-    '../.tmp-test/utils/npcMemoryPlan.js'
+    '../.tmp-test/engine/memory/npcMemoryPlan.js'
   )
   const memList = (n) => Array.from({ length: n }, (_, i) => `第${i + 1}条`)
   const rel = {
@@ -855,7 +855,7 @@ console.log('\n[记忆] NPC 记忆治理计划')
 console.log('\n[记忆] 设置读取与夹取')
 {
   const { DEFAULT_MEMORY_SETTINGS, clampMemorySettings, readMemorySettings, saveMemorySettings } = await import(
-    '../.tmp-test/utils/memorySettings.js'
+    '../.tmp-test/engine/memory/memorySettings.js'
   )
   check('默认开启 NPC 自动治理', DEFAULT_MEMORY_SETTINGS.npcMemoryAutoEnabled === true)
   check(
@@ -906,7 +906,7 @@ console.log('\n[记忆] 设置读取与夹取')
 console.log('\n[记忆] 三级归并节奏')
 {
   const { readConsolidationPlan, DEFAULT_MEMORY_SETTINGS, clampMemorySettings } = await import(
-    '../.tmp-test/utils/memorySettings.js'
+    '../.tmp-test/engine/memory/memorySettings.js'
   )
   localStorage.removeItem('memory-settings')
   const plan = readConsolidationPlan()
@@ -930,7 +930,7 @@ console.log('\n[记忆] 三级归并节奏')
 console.log('\n[记忆] 中文字数口径')
 {
   const { countChinese, limitChinese, stripMemoryPrefix, limitMemoryEntry } = await import(
-    '../.tmp-test/utils/chineseText.js'
+    '../.tmp-test/engine/parse/chineseText.js'
   )
   check('标点不计数', countChinese('我走进酒馆，要了一壶酒。') === 10)
   check('数字与英文不计数', countChinese('仙道19年 abc 1月') === 4)
@@ -953,7 +953,7 @@ console.log('\n[记忆] 中文字数口径')
 console.log('\n[势力] 什么算势力')
 {
   const { isRealFaction, looksLikeFactionName, normalizeFactionName, isGeographicName, demoteGeographicFactions } =
-    await import('../.tmp-test/utils/factionIdentity.js')
+    await import('../.tmp-test/engine/rules/sect/factionIdentity.js')
 
   check('宗门算势力', looksLikeFactionName('青云宗') && looksLikeFactionName('天机阁'))
   check('世家算势力', looksLikeFactionName('王家世家'))
@@ -990,8 +990,8 @@ console.log('\n[势力] 什么算势力')
 // ── 记忆时间/地点、记忆合并（新增口径） ──
 {
   console.log('\n[记忆] 时间 + 地点')
-  const { placeNameOf, formatGameTime, formatMemoryEntry, parseMemoryEntry } = await import('../.tmp-test/utils/memoryMeta.js')
-  const { mergeMemoriesLocally, mergeMemoryText } = await import('../.tmp-test/utils/memoryMerge.js')
+  const { placeNameOf, formatGameTime, formatMemoryEntry, parseMemoryEntry } = await import('../.tmp-test/engine/memory/memoryMeta.js')
+  const { mergeMemoriesLocally, mergeMemoryText } = await import('../.tmp-test/engine/memory/memoryMerge.js')
 
   check('地点取最后一段', placeNameOf('日本·长野县·木曾山居') === '木曾山居')
   check('斜杠分隔也能取', placeNameOf('青云门/后山/剑坪') === '剑坪')
@@ -999,14 +999,14 @@ console.log('\n[势力] 什么算势力')
 
   check(
     '时间格式统一',
-    formatGameTime({ 年: 19, 月: 1, 日: 1, 小时: 9, 分钟: 47 }) === '仙道19年1月1日 09:47',
+    formatGameTime({ 年: 19, 月: 1, 日: 1, 小时: 9, 分钟: 47 }) === '19年1月1日 09:47',
   )
   check('缺时间给兜底', formatGameTime(null) === '未知时间')
 
   const entry = formatMemoryEntry({ time: '仙道19年1月1日 09:47', place: '木曾山居', text: '我劈了一上午柴' })
   check('带地点写法', entry === '【仙道19年1月1日 09:47 · 木曾山居】我劈了一上午柴')
   const parsed = parseMemoryEntry(entry)
-  check('解析出时间', parsed.time === '仙道19年1月1日 09:47')
+  check('解析出时间（旧档前缀里的「仙道」剥掉）', parsed.time === '19年1月1日 09:47')
   check('解析出地点', parsed.place === '木曾山居')
   check('解析出正文', parsed.text === '我劈了一上午柴')
   check('解析出日期键', parsed.dateKey === '19-1-1')
@@ -1036,7 +1036,7 @@ console.log('\n[势力] 什么算势力')
   check('重复分句只留一次', mergeMemoryText('我劈柴；我喝水', '我劈柴；我磨剑') === '我劈柴；我喝水；我磨剑')
 
   console.log('\n[功法] 层数与法术等级')
-  const t = await import('../.tmp-test/utils/techniqueLayers.js')
+  const t = await import('../.tmp-test/engine/rules/technique/techniqueLayers.js')
   // [R65] 总层数含「修满才进的大成层」：常见 2 层、普通 3 层、精良 4 层，上限 10
   check('旧档兜底 4 层（精良）', t.totalLayersOf({}) === 4)
   check('显式层数生效', t.totalLayersOf({ 总层数: 7 }) === 7)
@@ -1105,7 +1105,7 @@ console.log('\n[势力] 什么算势力')
 console.log('\n[功法] 属性必填与适配')
 {
   const { normalizeElementTags, techniqueElementsOf, skillElementsOf } = await import(
-    '../.tmp-test/utils/techniqueLayers.js'
+    '../.tmp-test/engine/rules/technique/techniqueLayers.js'
   )
   check('属性标签归一（金属性→金）', JSON.stringify(normalizeElementTags(['金属性'])) === JSON.stringify(['金']))
   check('属性标签归一（金、火→金,火）', JSON.stringify(normalizeElementTags('金、火')) === JSON.stringify(['金', '火']))
@@ -1141,7 +1141,7 @@ console.log('\n[功法] 属性必填与适配')
 // 每层属性加成：1~3 种按品阶、同书主题统一、解锁法术不占加成位
 console.log('\n[功法] 每层加成')
 {
-  const t = await import('../.tmp-test/utils/techniqueBonus.js')
+  const t = await import('../.tmp-test/engine/rules/technique/techniqueBonus.js')
   const rarity = (grade) => ({ 品质: { quality: '普通', grade } })
 
   check('下品每层 1 种', t.bonusCountPerLayer({ 名称: '青木诀', ...rarity(2) }) === 1)
@@ -1200,7 +1200,7 @@ console.log('\n[功法] 每层加成')
 // 世界功法库：同属性同阶才复用，阶差太大必须否决
 console.log('\n[功法] 世界功法库匹配')
 {
-  const p = await import('../.tmp-test/utils/techniqueLibraryPlan.js')
+  const p = await import('../.tmp-test/engine/rules/technique/techniqueLibraryPlan.js')
   const mk = (名称, els, grade) => p.buildEntryFromTechnique({
     名称,
     属性标签: els,
@@ -1252,7 +1252,7 @@ console.log('\n[功法] 世界功法库匹配')
 console.log('\n[功法] 持书与会法术')
 {
   const { isTechniqueLearned, techniquePointersOf, learnedTechniqueIds, hasTechniquePointer } = await import(
-    '../.tmp-test/utils/techniqueLearning.js'
+    '../.tmp-test/engine/rules/technique/techniqueLearning.js'
   )
 
   const book = (over = {}) => ({ 物品ID: 'gongfa_x', 名称: '长虹剑诀', 类型: '功法', 修炼进度: 0, ...over })
@@ -1304,7 +1304,7 @@ console.log('\n[功法] 持书与会法术')
 // 功法每层加成要真的生效：汇总 → 属性上限 / 八司点数 / 文案
 console.log('\n[功法] 每层加成生效')
 {
-  const A = await import('../.tmp-test/utils/techniqueBonusApply.js')
+  const A = await import('../.tmp-test/engine/rules/technique/techniqueBonusApply.js')
 
   const 火书 = {
     物品ID: 'gongfa_火', 名称: '烈阳心法', 类型: '功法', 属性标签: ['火'], 总层数: 4,
@@ -1367,7 +1367,7 @@ console.log('\n[功法] 每层加成生效')
 // 加成主题可以显式指定，不被书名正则改写
 console.log('\n[功法] 加成主题可指定')
 {
-  const t = await import('../.tmp-test/utils/techniqueBonus.js')
+  const t = await import('../.tmp-test/engine/rules/technique/techniqueBonus.js')
   check('未指定时按书名推断', t.bonusThemeOf({ 名称: '静心咒', 属性标签: ['水'] })[0] === '法术威力')
   check(
     '显式主题覆盖书名推断',
@@ -1384,7 +1384,7 @@ console.log('\n[功法] 加成主题可指定')
 // 法术消耗：具体点数、旧名改新名、越强越贵
 console.log('\n[法术] 消耗用具体点数')
 {
-  const c = await import('../.tmp-test/utils/spellCost.js')
+  const c = await import('../.tmp-test/engine/rules/technique/spellCost.js')
   const vitals = { 法力: 500, 血量: 300, 神识: 100 }
 
   check('旧百分比按上限折算成点数', c.concreteCostText('灵气20%', vitals) === '法力100点', c.concreteCostText('灵气20%', vitals))
@@ -1397,7 +1397,7 @@ console.log('\n[法术] 消耗用具体点数')
   check('无上限数据也能出点数', c.concreteCostText('灵气20%').includes('点'))
 
   // [R71] 消耗区间改由法术的阶定，不再看熟练度要求
-  const R = await import('../.tmp-test/utils/spellRank.js')
+  const R = await import('../.tmp-test/engine/rules/technique/spellRank.js')
   const low = R.RANK_COST_RANGE.低阶
   const mid = R.RANK_COST_RANGE.中阶
   const high = R.RANK_COST_RANGE.高阶
@@ -1409,8 +1409,8 @@ console.log('\n[法术] 消耗用具体点数')
 // 先天八司：作用口径、凡人锚点、派生换算、成长规则
 console.log('\n[八司] 作用口径与派生换算')
 {
-  const f = await import('../.tmp-test/utils/fateDerived.js')
-  const R = await import('../.tmp-test/constants/realmProgression.js')
+  const f = await import('../.tmp-test/engine/rules/character/fateDerived.js')
+  const R = await import('../.tmp-test/shared/constants/realmProgression.js')
 
   const FATE10 = { 气血: 10, 体魄: 10, 灵性: 10, 精神: 10, 身法: 10, 悟性: 10, 气运: 10, 魅力: 10}
 
@@ -1548,10 +1548,10 @@ console.log('\n[八司] 作用口径与派生换算')
 // 魅力：大境界乘算（8%→1% 递减）+ 服饰类加减（外套加算 / 内衣乘算 / 互斥）+ 整数截断
 console.log('\n[八司] 魅力：大境界乘算与服饰加减')
 {
-  const R = await import('../.tmp-test/constants/realmProgression.js')
-  const C = await import('../.tmp-test/constants/charmClothing.js')
-  const F = await import('../.tmp-test/constants/fateAttributes.js')
-  const f = await import('../.tmp-test/utils/fateDerived.js')
+  const R = await import('../.tmp-test/shared/constants/realmProgression.js')
+  const C = await import('../.tmp-test/shared/constants/charmClothing.js')
+  const F = await import('../.tmp-test/shared/constants/fateAttributes.js')
+  const f = await import('../.tmp-test/engine/rules/character/fateDerived.js')
   const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps
   const FATE10 = { 气血: 10, 体魄: 10, 灵性: 10, 精神: 10, 身法: 10, 悟性: 10, 气运: 10, 魅力: 10 }
 
@@ -1663,9 +1663,9 @@ console.log('\n[八司] 魅力：大境界乘算与服饰加减')
 // 先天八司上限抬到 20（第 50 轮）：创建角色、NPC、校验三处同一口径
 console.log('\n[八司] 先天上限 20：创建/校验/成长三处同尺度')
 {
-  const F = await import('../.tmp-test/constants/fateAttributes.js')
-  const M = await import('../.tmp-test/utils/eightSiManager.js')
-  const R = await import('../.tmp-test/constants/realmProgression.js')
+  const F = await import('../.tmp-test/shared/constants/fateAttributes.js')
+  const M = await import('../.tmp-test/engine/rules/character/eightSiManager.js')
+  const R = await import('../.tmp-test/shared/constants/realmProgression.js')
 
   check('先天单项上限 20', F.FATE_MAX_PER_ITEM === 20, String(F.FATE_MAX_PER_ITEM))
   check('先天总分上限 160', F.FATE_TOTAL_MAX === 160, String(F.FATE_TOTAL_MAX))
@@ -1690,7 +1690,7 @@ console.log('\n[八司] 先天上限 20：创建/校验/成长三处同尺度')
   check('天赋 20 比 10 强但不翻倍（增量是固定加点）', top20.气血 > 10000 && top20.气血 < 20000, String(top20.气血))
 
   // 悟性→修炼速度维持原公式（悟性 ÷ 10），本轮未改
-  const C = await import('../.tmp-test/utils/cultivationSpeedCalculator.js')
+  const C = await import('../.tmp-test/engine/rules/technique/cultivationSpeedCalculator.js')
   check('悟性 10 = 100% 修炼速度', C.comprehensionFactor(10) === 1, String(C.comprehensionFactor(10)))
   check('悟性 20 = 200%（÷10，未改）', C.comprehensionFactor(20) === 2, String(C.comprehensionFactor(20)))
   check('悟性 5 = 50%', C.comprehensionFactor(5) === 0.5, String(C.comprehensionFactor(5)))
@@ -1699,9 +1699,9 @@ console.log('\n[八司] 先天上限 20：创建/校验/成长三处同尺度')
 // 精神（原「心性」）改名与旧档迁移：神识就是精神力，凡人也有一条
 console.log('\n[八司] 精神改名与神识迁移')
 {
-  const F = await import('../.tmp-test/constants/fateAttributes.js')
-  const V = await import('../.tmp-test/utils/vitalFields.js')
-  const f = await import('../.tmp-test/utils/fateDerived.js')
+  const F = await import('../.tmp-test/shared/constants/fateAttributes.js')
+  const V = await import('../.tmp-test/engine/settle/vitalFields.js')
+  const f = await import('../.tmp-test/engine/rules/character/fateDerived.js')
 
   check('八司固定顺序：气血·体魄·灵性·精神·身法｜悟性·气运·魅力', F.FATE_ATTRIBUTES.join(',') === '气血,体魄,灵性,精神,身法,悟性,气运,魅力', F.FATE_ATTRIBUTES.join(','))
   check('前五项是五维', F.FATE_WU_WEI.join(',') === '气血,体魄,灵性,精神,身法', F.FATE_WU_WEI.join(','))
@@ -1734,8 +1734,8 @@ console.log('\n[八司] 精神改名与神识迁移')
 // 寿元阶梯 + 角色九项数据
 console.log('\n[角色] 寿元阶梯与九项数据')
 {
-  const L = await import('../.tmp-test/constants/lifespan.js')
-  const S = await import('../.tmp-test/utils/characterStats.js')
+  const L = await import('../.tmp-test/shared/constants/lifespan.js')
+  const S = await import('../.tmp-test/engine/rules/character/characterStats.js')
 
   // [R57] 玩家重定：150 / 200 / 300 / 500 / 900 / 1700 / 3300 / 6500 / 12900
   check('凡人理论上限 150', L.lifespanOf('凡人') === 150, String(L.lifespanOf('凡人')))
@@ -1803,7 +1803,7 @@ console.log('\n[角色] 寿元阶梯与九项数据')
 // 修为获取：基础 1.0 × (悟性÷10) × 灵根系数 × 功法系数
 console.log('\n[修炼] 修为获取公式')
 {
-  const c = await import('../.tmp-test/utils/cultivationSpeedCalculator.js')
+  const c = await import('../.tmp-test/engine/rules/technique/cultivationSpeedCalculator.js')
 
   // 凡人基准：悟性 10、灵根 10 点、无速度加成功法、灵气 30、每日 6 时辰
   const mortal = c.calculateCultivationGain({ 悟性: 10, 灵根点数: { 水: 10 }, 功法属性: ['水'] })
@@ -1860,8 +1860,8 @@ console.log('\n[修炼] 修为获取公式')
 // ============================================================
 console.log('\n[R51] 灵气浓度与修炼速度')
 {
-  const Q = await import('../.tmp-test/constants/spiritualQi.js')
-  const C = await import('../.tmp-test/utils/cultivationSpeedCalculator.js')
+  const Q = await import('../.tmp-test/shared/constants/spiritualQi.js')
+  const C = await import('../.tmp-test/engine/rules/technique/cultivationSpeedCalculator.js')
 
   // 世界基准
   check('修仙世界基准 30', Q.QI_WORLD_BASE.修仙 === 30, String(Q.QI_WORLD_BASE.修仙))
@@ -1918,8 +1918,8 @@ console.log('\n[R51] 灵气浓度与修炼速度')
 
 console.log('\n[R51] 修为需求表与参照锚点')
 {
-  const P = await import('../.tmp-test/constants/cultivationRequirement.js')
-  const C = await import('../.tmp-test/utils/cultivationSpeedCalculator.js')
+  const P = await import('../.tmp-test/shared/constants/cultivationRequirement.js')
+  const C = await import('../.tmp-test/engine/rules/technique/cultivationSpeedCalculator.js')
 
   // 需求表本身的形状（2:3:4）
   check('练气 1660/2490/3320', P.requiredProgressFor('练气', '初期') === 1660 && P.requiredProgressFor('练气', '中期') === 2490 && P.requiredProgressFor('练气', '后期') === 3320)
@@ -1960,8 +1960,8 @@ console.log('\n[R51] 修为需求表与参照锚点')
 
 console.log('\n[R51] 寿元闭环：天灵根门槛必须能到渡劫')
 {
-  const P = await import('../.tmp-test/constants/cultivationRequirement.js')
-  const R = await import('../.tmp-test/constants/realmProgression.js')
+  const P = await import('../.tmp-test/shared/constants/cultivationRequirement.js')
+  const R = await import('../.tmp-test/shared/constants/realmProgression.js')
 
   const gain = 1.8
   const realms = ['练气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体']
@@ -2004,7 +2004,7 @@ console.log('\n[R51] 寿元闭环：天灵根门槛必须能到渡劫')
 
 console.log('\n[R51] 功法不再是「品级越高越快」')
 {
-  const C = await import('../.tmp-test/utils/cultivationSpeedCalculator.js')
+  const C = await import('../.tmp-test/engine/rules/technique/cultivationSpeedCalculator.js')
   check('神话功法若不给速度加成 → 1.0', C.techniqueFactor(0, 0) === 1)
   check('常见功法顶满 20% → 1.2', C.techniqueFactor(20, 0) === 1.2)
   check('功法自带 + 层数合计封顶 20%', C.techniqueFactor(18, 9) === 1.2, String(C.techniqueFactor(18, 9)))
@@ -2026,7 +2026,7 @@ console.log('\n[R51] 功法不再是「品级越高越快」')
 // ============================================================
 console.log('\n[R52] 品级 → 槽位与总额度')
 {
-  const t = await import('../.tmp-test/utils/techniqueBonus.js')
+  const t = await import('../.tmp-test/engine/rules/technique/techniqueBonus.js')
   const g = (grade) => ({ 名称: '测试诀', 属性标签: ['火'], 品质: { quality: '普通', grade } })
 
   check('残缺 1 槽', t.bonusSlotCountOf(g(0)) === 1)
@@ -2042,7 +2042,7 @@ console.log('\n[R52] 品级 → 槽位与总额度')
 
 console.log('\n[R52] 每样属性 20% 硬顶（含基础层 + 各层之和）')
 {
-  const t = await import('../.tmp-test/utils/techniqueBonus.js')
+  const t = await import('../.tmp-test/engine/rules/technique/techniqueBonus.js')
   const mk = (perLayer) => ({
     名称: '太一玄水经',
     属性标签: ['水'],
@@ -2089,7 +2089,7 @@ console.log('\n[R52] 每样属性 20% 硬顶（含基础层 + 各层之和）')
 
 console.log('\n[R52] 层数 → 境界天花板')
 {
-  const L = await import('../.tmp-test/utils/techniqueLayers.js')
+  const L = await import('../.tmp-test/engine/rules/technique/techniqueLayers.js')
   // [R65] 总层数含大成层：2 层起算，10 层封顶
   const want = { 2: '练气', 3: '筑基', 4: '金丹', 5: '元婴', 6: '化神', 7: '炼虚', 8: '合体', 9: '渡劫', 10: '渡劫' }
   for (const n of [2, 3, 4, 5, 6, 7, 8, 9, 10]) {
@@ -2120,7 +2120,7 @@ console.log('\n[R52] 层数 → 境界天花板')
 
 console.log('\n[R52] 槽位占用：专精一本也是允许的')
 {
-  const A = await import('../.tmp-test/utils/techniqueBonusApply.js')
+  const A = await import('../.tmp-test/engine/rules/technique/techniqueBonusApply.js')
 
   // 神话（8 层）：3 样，每样各 20% → 额度 60/60
   const full = {
@@ -2157,7 +2157,7 @@ console.log('\n[R52] 槽位占用：专精一本也是允许的')
   check('槽位文案写「属性 1/2 项」', /属性 1\/2 项/.test(A.slotUsageText(u2)), A.slotUsageText(u2))
 
   // 只加修炼速度的书不该被「补」出属性加成（R52：专精是允许的写法）
-  const T = await import('../.tmp-test/utils/techniqueBonus.js')
+  const T = await import('../.tmp-test/engine/rules/technique/techniqueBonus.js')
   const table = T.normalizeBookBonuses(focus)
   const filled = [...table.values()].reduce((n, list) => n + list.length, 0)
   check('专精书的每层加成表是空的，不凭空补', filled === 0, String(filled))
@@ -2174,7 +2174,7 @@ console.log('\n[R52] 槽位占用：专精一本也是允许的')
 // ============================================================
 console.log('\n[R53] 复合属性表：两种五行同时具备才成立')
 {
-  const R = await import('../.tmp-test/data/spiritRoots.js')
+  const R = await import('../.tmp-test/shared/data/spiritRoots.js')
   const want = {
     风: ['金', '水'],
     雷: ['金', '火'],
@@ -2198,7 +2198,7 @@ console.log('\n[R53] 复合属性表：两种五行同时具备才成立')
 
 console.log('\n[R53] 判定改成「全备」：缺一系皆不可修')
 {
-  const R = await import('../.tmp-test/data/spiritRoots.js')
+  const R = await import('../.tmp-test/shared/data/spiritRoots.js')
   check('水金俱备 → 可修风', R.canPractice(['金', '水'], ['风']) === true)
   check('只有水 → 修不了风', R.canPractice(['水'], ['风']) === false)
   check('只有金 → 修不了风', R.canPractice(['金'], ['风']) === false)
@@ -2222,7 +2222,7 @@ console.log('\n[R53] 判定改成「全备」：缺一系皆不可修')
 
 console.log('\n[R53] 复合功法最低层数：双系≥3（金丹）、三系以上≥5（化神）')
 {
-  const R = await import('../.tmp-test/data/spiritRoots.js')
+  const R = await import('../.tmp-test/shared/data/spiritRoots.js')
   check('风 → 至少 3 层', R.minLayersForTags(['风']) === 3, String(R.minLayersForTags(['风'])))
   check('暗 → 至少 3 层', R.minLayersForTags(['暗']) === 3)
   check('任意两系（水、火）→ 至少 3 层', R.minLayersForTags(['水', '火']) === 3)
@@ -2233,15 +2233,15 @@ console.log('\n[R53] 复合功法最低层数：双系≥3（金丹）、三系�
   check('通用功法不设限', R.minLayersForTags([]) === 1)
 
   // [R65] 层数下限是数据层，换算成总层数要 +1：双系 3→4 层（金丹）、三系 5→6 层（化神）
-  const L = await import('../.tmp-test/utils/techniqueLayers.js')
+  const L = await import('../.tmp-test/engine/rules/technique/techniqueLayers.js')
   check('双系 4 层的天花板是金丹', L.realmCapOfLayers(R.minLayersForTags(['风']) + 1) === '金丹')
   check('三系 6 层的天花板是化神', L.realmCapOfLayers(R.minLayersForTags(['水', '金', '火']) + 1) === '化神')
 }
 
 console.log('\n[R53] 复合功法的属性适配与修炼速度')
 {
-  const R = await import('../.tmp-test/data/spiritRoots.js')
-  const L = await import('../.tmp-test/utils/techniqueLayers.js')
+  const R = await import('../.tmp-test/shared/data/spiritRoots.js')
+  const L = await import('../.tmp-test/engine/rules/technique/techniqueLayers.js')
 
   // 风系功法下的法术标「水」「金」都合法，不会被改写成「风」
   check('风书 + 水法术 → 保留水', JSON.stringify(L.skillElementsOf({ 属性标签: ['风'] }, { 属性标签: ['水'] })) === JSON.stringify(['水']))
@@ -2255,7 +2255,7 @@ console.log('\n[R53] 复合功法的属性适配与修炼速度')
   check('灵根不全 → 0（不可修）', R.cultivationSpeedForTechnique({ 金: 20, 木: 0, 水: 0, 火: 0, 土: 0 }, ['风']) === 0)
 
   // 复合属性的「法术威力」也要能写、能显示（不能被当成非法目标丢掉）
-  const T = await import('../.tmp-test/utils/techniqueBonus.js')
+  const T = await import('../.tmp-test/engine/rules/technique/techniqueBonus.js')
   const windPower = T.normalizeBonuses([{ 类型: '法术威力', 目标: '风', 数值: 8 }], '风')
   check('风法术威力保留目标', windPower.length === 1 && windPower[0].目标 === '风', JSON.stringify(windPower))
   check('文案写「风法术威力 +8%」', T.bonusText(windPower[0]) === '风法术威力 +8%', T.bonusText(windPower[0]))
@@ -2264,7 +2264,7 @@ console.log('\n[R53] 复合功法的属性适配与修炼速度')
 // ============ R54：功法品级 = 物品那套八级品质，与修炼八境对齐 ============
 console.log('\n[R54] 品级表：就是物品的八级品质')
 {
-  const T = await import('../.tmp-test/data/techniqueTiers.js')
+  const T = await import('../.tmp-test/shared/data/techniqueTiers.js')
   check('正好八级', T.TECHNIQUE_TIERS.length === 8, String(T.TECHNIQUE_TIERS.length))
   check(
     '品级名与八级品质逐字一致',
@@ -2291,7 +2291,7 @@ console.log('\n[R54] 品级表：就是物品的八级品质')
 
 console.log('\n[R54] 层数 → 品级（唯一驱动）')
 {
-  const T = await import('../.tmp-test/data/techniqueTiers.js')
+  const T = await import('../.tmp-test/shared/data/techniqueTiers.js')
   const want = ['常见', '普通', '精良', '优秀', '稀世', '史诗', '传说', '神话', '神话']
   for (let n = 2; n <= 10; n++) {
     const got = T.techniqueTierOfLayers(n)
@@ -2308,14 +2308,14 @@ console.log('\n[R54] 层数 → 品级（唯一驱动）')
 
 console.log('\n[R54] 品级 → 槽位（1/1/2/2/2/2/3/3）')
 {
-  const T = await import('../.tmp-test/data/techniqueTiers.js')
+  const T = await import('../.tmp-test/shared/data/techniqueTiers.js')
   check(
     '槽位序列 1,1,2,2,2,2,3,3',
     T.TECHNIQUE_TIERS.map((t) => t.槽位).join(',') === '1,1,2,2,2,2,3,3',
     T.TECHNIQUE_TIERS.map((t) => t.槽位).join(',')
   )
   // 与 techniqueBonus 的槽位表必须同源，不能各写一份
-  const B = await import('../.tmp-test/utils/techniqueBonus.js')
+  const B = await import('../.tmp-test/engine/rules/technique/techniqueBonus.js')
   check(
     'SLOTS_BY_TIER 与品级表一致',
     T.TECHNIQUE_TIERS.every((t) => B.SLOTS_BY_TIER[t.key] === t.槽位)
@@ -2324,7 +2324,7 @@ console.log('\n[R54] 品级 → 槽位（1/1/2/2/2/2/3/3）')
 
 console.log('\n[R54] grade ↔ 品级（旧存档兜底通道）')
 {
-  const T = await import('../.tmp-test/data/techniqueTiers.js')
+  const T = await import('../.tmp-test/shared/data/techniqueTiers.js')
   const g = { 0: '常见', 1: '常见', 2: '普通', 3: '精良', 4: '精良', 5: '优秀', 6: '稀世', 7: '稀世', 8: '史诗', 9: '传说', 10: '神话' }
   for (const k of Object.keys(g)) {
     const got = T.techniqueTierOfGrade(Number(k))
@@ -2344,7 +2344,7 @@ console.log('\n[R54] grade ↔ 品级（旧存档兜底通道）')
 
 console.log('\n[R54] 旧名 → 八级品质（别名映射）')
 {
-  const T = await import('../.tmp-test/data/techniqueTiers.js')
+  const T = await import('../.tmp-test/shared/data/techniqueTiers.js')
   // 旧五档
   const old5 = { 残缺: '常见', 下品: '普通', 中品: '精良', 上品: '优秀', 极品: '神话' }
   for (const k of Object.keys(old5)) {
@@ -2366,7 +2366,7 @@ console.log('\n[R54] 旧名 → 八级品质（别名映射）')
 
 console.log('\n[R54] 一本书的品级：层数优先，品质名与 grade 只是兜底')
 {
-  const B = await import('../.tmp-test/utils/techniqueBonus.js')
+  const B = await import('../.tmp-test/engine/rules/technique/techniqueBonus.js')
   // 层数说了算：写着神话 / grade 10，但只有 4 层 → 精良
   const lie = { 名称: '大衍天功', 属性标签: ['火'], 品质: { quality: '神话', grade: 10 }, 总层数: 4 }
   check('神话 + 4 层 → 精良', B.techniqueTierOfBook(lie).key === '精良')
@@ -2388,7 +2388,7 @@ console.log('\n[R54] 一本书的品级：层数优先，品质名与 grade 只�
 
 console.log('\n[R54] 页面文案带品级')
 {
-  const A = await import('../.tmp-test/utils/techniqueBonusApply.js')
+  const A = await import('../.tmp-test/engine/rules/technique/techniqueBonusApply.js')
   const book = {
     名称: '青木长生诀', 属性标签: ['木'], 品质: { quality: '精良', grade: 4 }, 总层数: 4,
     层级: [1, 2, 3].map((i) => ({ 层: i, 加成: [{ 类型: '血量上限', 数值: 6 }] })),
@@ -2415,7 +2415,7 @@ console.log('\n[R54] 页面文案带品级')
 // 所以这里只校验「修复该写入什么值」；真正的改写行为由 .preview/_verify-r54.mjs 在实机存档上验。
 console.log('\n[R54] 存档修复目标值：品质必须跟着层数走')
 {
-  const T = await import('../.tmp-test/data/techniqueTiers.js')
+  const T = await import('../.tmp-test/shared/data/techniqueTiers.js')
   const cases = [
     [4, '精良', 4],
     [6, '稀世', 6],
@@ -2434,7 +2434,7 @@ console.log('\n[R54] 存档修复目标值：品质必须跟着层数走')
 // ============ R55：最小引气入体年龄 6 岁 ============
 console.log('\n[R55] 最小引气入体年龄')
 {
-  const C = await import('../.tmp-test/constants/cultivationRequirement.js')
+  const C = await import('../.tmp-test/shared/constants/cultivationRequirement.js')
   check('常量是 6 岁', C.MIN_QI_SENSE_AGE === 6, String(C.MIN_QI_SENSE_AGE))
 
   check('5 岁不能引气入体', C.canSenseQiAt(5) === false)
@@ -2463,7 +2463,7 @@ console.log('\n[R55] 最小引气入体年龄')
 // ============ R56/R65：第一层占 30% + 描述模板句 + 加什么显示什么 ============
 console.log('\n[R65] 逐层分配：第一层吃 30%，其余平分 70%')
 {
-  const K = await import('../.tmp-test/utils/techniqueCurve.js')
+  const K = await import('../.tmp-test/engine/rules/technique/techniqueCurve.js')
   check('第一层占比是 0.3', K.FIRST_LAYER_SHARE === 0.3, String(K.FIRST_LAYER_SHARE))
 
   check('4 层 20% → 6/4.6/4.6/4.8', K.firstLayerHeavyCurve(20, 4).join('/') === '6/4.6/4.6/4.8', K.firstLayerHeavyCurve(20, 4).join('/'))
@@ -2494,7 +2494,7 @@ console.log('\n[R65] 逐层分配：第一层吃 30%，其余平分 70%')
 
 console.log('\n[R65] 修炼速度也按 30/70 摊')
 {
-  const L = await import('../.tmp-test/utils/techniqueLayers.js')
+  const L = await import('../.tmp-test/engine/rules/technique/techniqueLayers.js')
   // 4 层、前 3 条各写 20%：逐层原始值合计 60 → 夹到 20 再摊 4 份
   const book = { 名称: '烈阳心法', 总层数: 4, 层级: [{ 层: 1, 修炼速度加成: 20 }, { 层: 2, 修炼速度加成: 20 }, { 层: 3, 修炼速度加成: 20 }] }
   check('本层增量第 1 层 6', L.speedGainAtLayer(book, 1) === 6, String(L.speedGainAtLayer(book, 1)))
@@ -2512,7 +2512,7 @@ console.log('\n[R65] 修炼速度也按 30/70 摊')
 
 console.log('\n[R56] 属性加成同样第一层吃六成')
 {
-  const B = await import('../.tmp-test/utils/techniqueBonus.js')
+  const B = await import('../.tmp-test/engine/rules/technique/techniqueBonus.js')
   // 3 层，火威力 4+6+8 = 18 → 10.8 / 3.6 / 3.6
   const book = {
     名称: '烈阳心法', 属性标签: ['火'], 总层数: 4,
@@ -2536,7 +2536,7 @@ console.log('\n[R56] 属性加成同样第一层吃六成')
 
 console.log('\n[R56] 功法描述是模板句（品级不进描述）')
 {
-  const D = await import('../.tmp-test/utils/techniqueDesc.js')
+  const D = await import('../.tmp-test/engine/rules/technique/techniqueDesc.js')
   const 风书 = { 名称: '御风诀', 属性标签: ['风'], 总层数: 4 }
   check(
     '随手写的书也能拼出标准句',
@@ -2594,8 +2594,8 @@ console.log('\n[R56] 功法描述是模板句（品级不进描述）')
 // ============ R57：寿元阶梯 + 个人底子 + 硬天花板 ============
 console.log('\n[R57] 寿元阶梯：理论上限与突破增量')
 {
-  const L = await import('../.tmp-test/constants/lifespan.js')
-  const R = await import('../.tmp-test/constants/realmProgression.js')
+  const L = await import('../.tmp-test/shared/constants/lifespan.js')
+  const R = await import('../.tmp-test/shared/constants/realmProgression.js')
 
   const want = { 凡人: 150, 练气: 200, 筑基: 300, 金丹: 500, 元婴: 900, 化神: 1700, 炼虚: 3300, 合体: 6500, 渡劫: 12900 }
   for (const [realm, cap] of Object.entries(want)) {
@@ -2623,7 +2623,7 @@ console.log('\n[R57] 寿元阶梯：理论上限与突破增量')
 
 console.log('\n[R57] 玩家给的例子：凡人实际 102 岁 → 练气 152')
 {
-  const L = await import('../.tmp-test/constants/lifespan.js')
+  const L = await import('../.tmp-test/shared/constants/lifespan.js')
   check('102 + 50 = 152', L.lifespanAfterBreakthrough(102, '凡人', '练气') === 152, String(L.lifespanAfterBreakthrough(102, '凡人', '练气')))
   check('再进筑基 152 + 100 = 252', L.lifespanAfterBreakthrough(152, '练气', '筑基') === 252)
   check('一路走到渡劫 = 102 + 12750', L.lifespanAfterBreakthrough(12852 - 6400, '合体', '渡劫') === 12852, String(L.lifespanAfterBreakthrough(6452, '合体', '渡劫')))
@@ -2633,7 +2633,7 @@ console.log('\n[R57] 玩家给的例子：凡人实际 102 岁 → 练气 152')
 
 console.log('\n[R57] 初始寿元 80~150 随机')
 {
-  const L = await import('../.tmp-test/constants/lifespan.js')
+  const L = await import('../.tmp-test/shared/constants/lifespan.js')
   check('区间下限 80', L.MORTAL_LIFESPAN_MIN === 80, String(L.MORTAL_LIFESPAN_MIN))
   check('区间上限 = 理论上限 150', L.MORTAL_LIFESPAN_MAX === 150 && L.MORTAL_LIFESPAN === 150)
 
@@ -2653,7 +2653,7 @@ console.log('\n[R57] 初始寿元 80~150 随机')
 
 console.log('\n[R57] 理论上限是硬天花板（吃再多药也越不过）')
 {
-  const L = await import('../.tmp-test/constants/lifespan.js')
+  const L = await import('../.tmp-test/shared/constants/lifespan.js')
 
   // 底子 100 的人进练气：自然 150，吃延寿丹 +30 到 180（没超 200，算数）
   check('丹药加成能顶上去（150→180）', L.effectiveLifespan(180, '练气') === 180, String(L.effectiveLifespan(180, '练气')))
@@ -2683,7 +2683,7 @@ console.log('\n[R57] 理论上限是硬天花板（吃再多药也越不过）')
 
 console.log('\n[R57] 旧档迁移：旧绝对值 → 新算式，折寿差额带过来')
 {
-  const L = await import('../.tmp-test/constants/lifespan.js')
+  const L = await import('../.tmp-test/shared/constants/lifespan.js')
   check('旧表凡人 80', L.legacyLifespanOf('凡人') === 80)
   check('旧表筑基 126', L.legacyLifespanOf('筑基') === 126)
   check('旧表渡劫 6000', L.legacyLifespanOf('渡劫') === 6000)
@@ -2695,8 +2695,8 @@ console.log('\n[R57] 旧档迁移：旧绝对值 → 新算式，折寿差额带
 
 console.log('\n[R60] NPC 寿元与玩家同一套：底子 80~150 + 境界加成，封顶理论值')
 {
-  const L = await import('../.tmp-test/constants/lifespan.js')
-  const S = await import('../.tmp-test/utils/characterStats.js')
+  const L = await import('../.tmp-test/shared/constants/lifespan.js')
+  const S = await import('../.tmp-test/engine/rules/character/characterStats.js')
   const 出生 = { 年: 1000, 月: 1, 日: 1 }
   const 金丹npc = { 名字: '测试甲', 出生日期: 出生, 境界: { 名称: '金丹', 阶段: '初期' }, 属性: {} }
   const base = L.npcMortalBaseOf(金丹npc)
@@ -2737,10 +2737,10 @@ console.log('\n[R60] NPC 寿元与玩家同一套：底子 80~150 + 境界加成
 
 console.log('\n[R61] 装备 17 槽：部位推断、双标签、增幅汇总、旧档迁移、NPC 整装')
 {
-  const E = await import('../.tmp-test/constants/equipmentSlots.js')
-  const C = await import('../.tmp-test/constants/charmClothing.js')
-  const S = await import('../.tmp-test/utils/characterStats.js')
-  const K = await import('../.tmp-test/utils/cultivationSpeedCalculator.js')
+  const E = await import('../.tmp-test/shared/constants/equipmentSlots.js')
+  const C = await import('../.tmp-test/shared/constants/charmClothing.js')
+  const S = await import('../.tmp-test/engine/rules/character/characterStats.js')
+  const K = await import('../.tmp-test/engine/rules/technique/cultivationSpeedCalculator.js')
 
   const 血玉戒 = {
     物品ID: 'e1', 名称: '血玉戒', 类型: '装备', 数量: 1,
@@ -2851,7 +2851,7 @@ console.log('\n[R61] 装备 17 槽：部位推断、双标签、增幅汇总、�
 
   // ── 替 NPC 整装 ──
   // 好感 ≥ 90 才出手；改动落在 NPC 自己的 装备/背包 上，不碰后天八司。
-  const N = await import('../.tmp-test/utils/npcEquipment.js')
+  const N = await import('../.tmp-test/engine/rules/item/npcEquipment.js')
   const 关系 = {
     甲: { 名字: '测试甲', 好感度: 95, 装备: {}, 背包: { 物品: { e1: { ...血玉戒 }, e3: { ...飞剑 } } } },
     乙: { 名字: '测试乙', 好感度: 90, 装备: {}, 背包: { 物品: {} } },
@@ -2883,7 +2883,7 @@ console.log('\n[R61] 装备 17 槽：部位推断、双标签、增幅汇总、�
 
   // ── 部位简图 ──
   // 图是画好的 png，这里只验口径：哪个槽出哪张，不碰图片本身。
-  const G = await import('../.tmp-test/constants/itemGlyphs.js')
+  const G = await import('../.tmp-test/shared/constants/itemGlyphs.js')
   check('左右指共用一张指环', G.glyphKeyOfSlot('左指') === '指' && G.glyphKeyOfSlot('右指') === '指')
   check('左右手各用各的护腕', G.glyphKeyOfSlot('左手') === '左手' && G.glyphKeyOfSlot('右手') === '右手')
   check('法宝栏出剑', G.glyphKeyOfSlot('法宝1') === '法宝' && G.glyphKeyOfSlot('法宝3') === '法宝')
@@ -2903,8 +2903,8 @@ console.log('\n[R61] 装备 17 槽：部位推断、双标签、增幅汇总、�
 
 console.log('\n[R62] 本地物品库：内置底子、去重、打分复用、取用、清单')
 {
-  const P = await import('../.tmp-test/utils/itemLibraryPlan.js')
-  const SEED = await import('../.tmp-test/data/itemLibrarySeed.js')
+  const P = await import('../.tmp-test/engine/rules/item/itemLibraryPlan.js')
+  const SEED = await import('../.tmp-test/shared/data/itemLibrarySeed.js')
   const LIB = SEED.ITEM_LIBRARY_SEED
   const byName = (n) => LIB.find((e) => e.名称 === n)
 
@@ -2952,11 +2952,11 @@ console.log('\n[R62] 本地物品库：内置底子、去重、打分复用、�
 
 console.log('\n[R63] NPC 默认行头：三件占位、零增幅、不进物品栏')
 {
-  const D = await import('../.tmp-test/constants/npcDefaultOutfit.js')
-  const E = await import('../.tmp-test/constants/equipmentSlots.js')
-  const C = await import('../.tmp-test/constants/charmClothing.js')
-  const S = await import('../.tmp-test/utils/characterStats.js')
-  const P = await import('../.tmp-test/utils/itemLibraryPlan.js')
+  const D = await import('../.tmp-test/shared/constants/npcDefaultOutfit.js')
+  const E = await import('../.tmp-test/shared/constants/equipmentSlots.js')
+  const C = await import('../.tmp-test/shared/constants/charmClothing.js')
+  const S = await import('../.tmp-test/engine/rules/character/characterStats.js')
+  const P = await import('../.tmp-test/engine/rules/item/itemLibraryPlan.js')
 
   // 路人甲：一个字没提衣着
   const 路人甲 = { 名字: '测试甲', 境界: { 名称: '凡人' }, 背包: { 物品: {} } }
@@ -3011,7 +3011,7 @@ console.log('\n[R63] NPC 默认行头：三件占位、零增幅、不进物品�
 
 console.log('\n[R64] 换下的衣裳：套装归外套、旧件留行囊、明写 null 才算真脱')
 {
-  const E = await import('../.tmp-test/constants/equipmentSlots.js')
+  const E = await import('../.tmp-test/shared/constants/equipmentSlots.js')
 
   // ── 套装算外套，半身的下装仍归下装 ──
   const 部位 = (n) => E.slotOfItem({ 名称: n })
@@ -3098,9 +3098,9 @@ console.log('\n[R64] 换下的衣裳：套装归外套、旧件留行囊、明�
 
 console.log('\n[R65] 装备增幅的账：只算一次，脱下就不再算')
 {
-  const E = await import('../.tmp-test/constants/equipmentSlots.js')
-  const C = await import('../.tmp-test/constants/charmClothing.js')
-  const N = await import('../.tmp-test/utils/npcEquipment.js')
+  const E = await import('../.tmp-test/shared/constants/equipmentSlots.js')
+  const C = await import('../.tmp-test/shared/constants/charmClothing.js')
+  const N = await import('../.tmp-test/engine/rules/item/npcEquipment.js')
 
   const 剑 = {
     物品ID: 'k1', 名称: '青锋剑', 类型: '装备', 数量: 1, 类别标签: ['法宝'], 装备部位: ['法宝1'],
@@ -3201,11 +3201,11 @@ console.log('\n[R65] 装备增幅的账：只算一次，脱下就不再算')
 
 console.log('\n[R66] 型编号与并堆：同款东西共用一个号，同款丹药并成一堆')
 {
-  const C = await import('../.tmp-test/utils/itemCodes.js')
-  const S = await import('../.tmp-test/utils/itemStacks.js')
-  const P = await import('../.tmp-test/utils/itemLibraryPlan.js')
-  const SEED = await import('../.tmp-test/data/itemLibrarySeed.js')
-  const T = await import('../.tmp-test/utils/techniqueLibraryPlan.js')
+  const C = await import('../.tmp-test/engine/rules/item/itemCodes.js')
+  const S = await import('../.tmp-test/engine/rules/item/itemStacks.js')
+  const P = await import('../.tmp-test/engine/rules/item/itemLibraryPlan.js')
+  const SEED = await import('../.tmp-test/shared/data/itemLibrarySeed.js')
+  const T = await import('../.tmp-test/engine/rules/technique/techniqueLibraryPlan.js')
 
   check('编号格式 C0001', C.formatItemCode('C', 1) === 'C0001', C.formatItemCode('C', 1))
   check('认得出编号', C.isItemCode('F0034') && !C.isItemCode('X0034') && !C.isItemCode('F34'))
@@ -3276,8 +3276,8 @@ console.log('\n[R66] 型编号与并堆：同款东西共用一个号，同款�
 
 console.log('\n[R67] 界面收口：槽位短名、风华去评分、记忆带地点')
 {
-  const E = await import('../.tmp-test/constants/equipmentSlots.js')
-  const S = await import('../.tmp-test/utils/splendor.js')
+  const E = await import('../.tmp-test/shared/constants/equipmentSlots.js')
+  const S = await import('../.tmp-test/engine/rules/character/splendor.js')
 
   const labelOf = (key) => E.EQUIP_SLOTS.find((s) => s.key === key)?.label
   check('上衣叫上衣', labelOf('上身外') === '上衣', labelOf('上身外'))
@@ -3320,7 +3320,7 @@ console.log('\n[R67] 界面收口：槽位短名、风华去评分、记忆带�
 
 console.log('\n[R68] 法术写清点数：消耗 → 招式 → 秒数 → 伤害')
 {
-  const F = await import('../.tmp-test/utils/spellEffect.js')
+  const F = await import('../.tmp-test/engine/rules/technique/spellEffect.js')
 
   check('消耗点数读得出来', F.costPointsOf('法力3点') === 3, String(F.costPointsOf('法力3点')))
   check('多资源消耗相加', F.costPointsOf('法力3点+神识2点') === 5, String(F.costPointsOf('法力3点+神识2点')))
@@ -3361,8 +3361,8 @@ console.log('\n[R68] 法术写清点数：消耗 → 招式 → 秒数 → 伤�
 
 console.log('\n[R69] 练熟了省法力，威力不变')
 {
-  const F = await import('../.tmp-test/utils/spellEffect.js')
-  const G = await import('../.tmp-test/utils/spellGrade.js')
+  const F = await import('../.tmp-test/engine/rules/technique/spellEffect.js')
+  const G = await import('../.tmp-test/engine/rules/technique/spellGrade.js')
 
   // 一门原价 30 点法力的剑气，按施展次数分四档
   const sword = (uses) => ({ 消耗: '法力30点', 技能描述: '凝聚法力化作剑气攻敌', 使用次数: uses })
@@ -3402,9 +3402,9 @@ console.log('\n[R69] 练熟了省法力，威力不变')
 
 console.log('\n[R70] 符篆：法术画在纸上，法力一激即发')
 {
-  const C = await import('../.tmp-test/utils/itemCodes.js')
-  const S = await import('../.tmp-test/utils/itemStacks.js')
-  const T = await import('../.tmp-test/utils/talisman.js')
+  const C = await import('../.tmp-test/engine/rules/item/itemCodes.js')
+  const S = await import('../.tmp-test/engine/rules/item/itemStacks.js')
+  const T = await import('../.tmp-test/engine/rules/technique/talisman.js')
 
   check('符篆有独立编号前缀', C.codePrefixOf('符篆') === 'T' && C.isItemCode('T0007'), C.codePrefixOf('符篆'))
   check('发号接在存档段之后', C.nextItemCode('符篆', ['T5003', 'T5009']) === 'T5010', C.nextItemCode('符篆', ['T5003', 'T5009']))
@@ -3461,9 +3461,9 @@ console.log('\n[R70] 符篆：法术画在纸上，法力一激即发')
 
 console.log('\n[R71] 法术四阶与符篆三品')
 {
-  const R = await import('../.tmp-test/utils/spellRank.js')
-  const E = await import('../.tmp-test/utils/spellEffect.js')
-  const T = await import('../.tmp-test/utils/talisman.js')
+  const R = await import('../.tmp-test/engine/rules/technique/spellRank.js')
+  const E = await import('../.tmp-test/engine/rules/technique/spellEffect.js')
+  const T = await import('../.tmp-test/engine/rules/technique/talisman.js')
 
   check('明写的阶为准', R.rankOf({ 阶: '上阶' }) === '上阶')
   check('老档按熟练度要求推阶', R.rankOf({ 熟练度要求: 50 }) === '中阶' && R.rankOf({ 熟练度要求: 90 }) === '上阶')
@@ -3472,7 +3472,7 @@ console.log('\n[R71] 法术四阶与符篆三品')
 
   // [R66] 阶的上限改由品级定（旧口径「1-2 层只出低阶」已废：法术默认第一层全解锁，
   // 再按层卡阶会把镇派绝学压成低阶火球）。口径实现见 techniqueSpellPolicy。
-  const P = await import('../.tmp-test/utils/techniqueSpellPolicy.js')
+  const P = await import('../.tmp-test/engine/rules/technique/techniqueSpellPolicy.js')
   check('常见/普通 → 低阶', P.spellRankCapOfBook({ 总层数: 2 }) === '低阶' && P.spellRankCapOfBook({ 总层数: 3 }) === '低阶')
   check('精良/优秀 → 中阶', P.spellRankCapOfBook({ 总层数: 4 }) === '中阶' && P.spellRankCapOfBook({ 总层数: 5 }) === '中阶')
   check('稀世/史诗 → 高阶', P.spellRankCapOfBook({ 总层数: 6 }) === '高阶' && P.spellRankCapOfBook({ 总层数: 7 }) === '高阶')
@@ -3531,7 +3531,7 @@ console.log('\n[R71] 法术四阶与符篆三品')
 
 console.log('\n[R72] 符纸符墨：纸按阶定死，墨要同系，纸墨溢档出极品')
 {
-  const T = await import('../.tmp-test/utils/talisman.js')
+  const T = await import('../.tmp-test/engine/rules/technique/talisman.js')
 
   const fire = {
     技能名称: '火球术', 阶: '低阶', 消耗: '法力20点', 招式: '以一团火球轰向对手',
@@ -3588,9 +3588,9 @@ console.log('\n[R72] 符纸符墨：纸按阶定死，墨要同系，纸墨溢�
 console.log('\n[R73] 精品符与画符算一次施展')
 {
   const fs = await import('node:fs')
-  const T = await import('../.tmp-test/utils/talisman.js')
+  const T = await import('../.tmp-test/engine/rules/technique/talisman.js')
   // 提示词是模板字符串，编译产物里带 @/ 别名跑不起来，直接读源文件核对
-  const rules = fs.readFileSync(new URL('../src/utils/prompts/definitions/businessRules.ts', import.meta.url), 'utf8')
+  const rules = fs.readFileSync(new URL('../src/engine/prompt/assembly/definitions/businessRules.ts', import.meta.url), 'utf8')
 
   const fire = {
     技能名称: '火球术', 阶: '低阶', 消耗: '法力20点', 招式: '以一团火球轰向对手',
@@ -3632,8 +3632,8 @@ console.log('\n[R73] 精品符与画符算一次施展')
 
 console.log('\n[预设管线] prompt_order 选取与未列入条目')
 {
-  const { buildPresetPlan, pickPromptOrder } = await import('../.tmp-test/prompts/presetPipeline.js')
-  const { parseStPreset } = await import('../.tmp-test/prompts/stPresetImport.js')
+  const { buildPresetPlan, pickPromptOrder } = await import('../.tmp-test/engine/prompt/library/presetPipeline.js')
+  const { parseStPreset } = await import('../.tmp-test/engine/prompt/library/stPresetImport.js')
 
   const P = (identifier, name, content) => ({ identifier, name, content, role: 'system' })
   const preset = {
@@ -3680,9 +3680,52 @@ console.log('\n[预设管线] prompt_order 选取与未列入条目')
   check('位置 1（ABSOLUTE）才进深度注入', buildPresetPlan(absolute, {}).injections.length === 1 && buildPresetPlan(absolute, {}).systemText === '')
 }
 
+console.log('\n[预设条目开关] 面板关掉的条目必须真的不发')
+{
+  const { buildPresetPlan } = await import('../.tmp-test/engine/prompt/library/presetPipeline.js')
+  const P = (identifier, name, content, extra = {}) => ({ identifier, name, content, role: 'system', ...extra })
+  // 一份典型的 ST 预设：导入那一刻「第二人称」是开的
+  const preset = {
+    prompts: [P('first', '第一人称', '用第一人称。'), P('second', '第二人称', '用第二人称。')],
+    prompt_order: [{ character_id: 100000, order: [{ identifier: 'first', enabled: false }, { identifier: 'second', enabled: true }] }],
+  }
+  const before = buildPresetPlan(preset, {})
+  check('导入时：第二人称在发', before.systemText.includes('用第二人称。'), before.systemText)
+  check('导入时：第一人称没发', !before.systemText.includes('用第一人称。'))
+
+  // 玩家在面板里把「第二人称」关掉、把「第一人称」打开
+  const enabled = new Map([['first', true], ['second', false]])
+  const after = buildPresetPlan(preset, {}, undefined, { enabled })
+  check('关掉第二人称后不再发', !after.systemText.includes('用第二人称。'), after.systemText)
+  check('打开第一人称后才发', after.systemText.includes('用第一人称。'), after.systemText)
+  check('被关掉的条目在诊断里', after.skipped.some((s) => s.name === '第二人称'))
+
+  // 没传开关时保持原行为（旧调用方 / 诊断用）
+  check('不传开关按 raw 走', buildPresetPlan(preset, {}).systemText === before.systemText)
+}
+
+console.log('\n[正文篇幅] 上限/下限输入框与提示词规则')
+{
+  const L = await import('../.tmp-test/engine/prompt/narrativeLength.js')
+  check('两个都空 → 不发规则', L.narrativeLengthRule({ min: 0, max: 0 }) === '')
+  const both = L.narrativeLengthRule({ min: 1200, max: 2000 })
+  check('上下限都填 → 写 1200–2000', both.includes('1200–2000'), both)
+  check('规则声明优先于预设', both.includes('优先于预设'), both)
+  const onlyMax = L.narrativeLengthRule({ min: 0, max: 1500 })
+  check('只填上限 → 不超过 1500', onlyMax.includes('不超过 1500'), onlyMax)
+  const onlyMin = L.narrativeLengthRule({ min: 900, max: 0 })
+  check('只填下限 → 不少于 900', onlyMin.includes('不少于 900'), onlyMin)
+  check('上限超过 6000 被夹', L.normalizeNarrativeLength({ min: 0, max: 99999 }).max === L.NARRATIVE_LENGTH_LIMIT)
+  check('负数当不限', L.normalizeNarrativeLength({ min: -5, max: 800 }).min === 0)
+  check('上下限写反会自动换过来', (() => { const n = L.normalizeNarrativeLength({ min: 2000, max: 600 }); return n.min === 600 && n.max === 2000 })())
+  check('旧档 custom 档位能读', (() => { const n = L.normalizeNarrativeLength({ mode: 'custom', min: 900, max: 1500 }); return n.min === 900 && n.max === 1500 })())
+  check('旧档「详尽」映射到 1200–2000', (() => { const n = L.normalizeNarrativeLength({ mode: 'detailed' }); return n.min === 1200 && n.max === 2000 })())
+  check('旧档「跟随预设」映射到不限', (() => { const n = L.normalizeNarrativeLength({ mode: 'preset' }); return n.min === 0 && n.max === 0 })())
+}
+
 console.log('\n[预设正则] 界面型 HTML 面板脚本不入库')
 {
-  const { syncEmbeddedRegex } = await import('../.tmp-test/tavern/regexEngine.js')
+  const { syncEmbeddedRegex } = await import('../.tmp-test/engine/ai/tavern/regexEngine.js')
   const base = { placement: [2], disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: false, trimStrings: [] }
   const payload = {
     regex_scripts: [
@@ -3698,7 +3741,7 @@ console.log('\n[预设正则] 界面型 HTML 面板脚本不入库')
 
 console.log('\n[预设正则] SPreset 绑定正则 + 预设作用域')
 {
-  const { syncEmbeddedRegex, applyPresetRegexScope, loadRegexScripts, setRegexEnabled, saveRegexScripts } = await import('../.tmp-test/tavern/regexEngine.js')
+  const { syncEmbeddedRegex, applyPresetRegexScope, loadRegexScripts, setRegexEnabled, saveRegexScripts } = await import('../.tmp-test/engine/ai/tavern/regexEngine.js')
   const base = { placement: [2], markdownOnly: true, promptOnly: false, runOnEdit: false, trimStrings: [], replaceString: '' }
   const script = (id, name, over = {}) => ({ ...base, id, scriptName: name, findRegex: '/x/g', ...over })
 
@@ -3800,7 +3843,7 @@ console.log('\n[预设正则] 执行层作用域过滤 + 显示缓存失效')
     applyPresetRegexScope,
     getVisibleRegexScripts,
     subscribeRegexScope,
-  } = await import('../.tmp-test/tavern/regexEngine.js')
+  } = await import('../.tmp-test/engine/ai/tavern/regexEngine.js')
   const base = { placement: [2], markdownOnly: true, promptOnly: false, runOnEdit: false, trimStrings: [], replaceString: '' }
   const script = (id, name, over = {}) => ({ ...base, id, scriptName: name, findRegex: '/x/g', ...over })
 
@@ -3864,8 +3907,8 @@ console.log('\n[预设正则] 执行层作用域过滤 + 显示缓存失效')
 // 人物背包只剩系统补的三件默认行头，界面上看不出这个人穿了什么。
 console.log('\n[R63] NPC 衣着/行囊：槽里的名字落成物品 + 装备真的生效')
 {
-  const M = await import('../.tmp-test/utils/npcEquipMaterialize.js')
-  const S = await import('../.tmp-test/utils/characterStats.js')
+  const M = await import('../.tmp-test/engine/rules/item/npcEquipMaterialize.js')
+  const S = await import('../.tmp-test/engine/rules/character/characterStats.js')
 
   // 一、写在槽里的只是名字
   const 甲 = { 名字: '王心语', 背包: { 物品: {} }, 装备: { 上身外: '常服', 下身外: 'cos 服' } }
@@ -3946,7 +3989,7 @@ console.log('\n[R63] NPC 衣着/行囊：槽里的名字落成物品 + 装备真
 // 参考万象 App 的四条做法：语义级 Op、不变量、物品履历、回合后审计。
 console.log('\n[R74] 高层物品操作：give / equip / unequip 展开成底层 set')
 {
-  const O = await import('../.tmp-test/utils/itemOps.js')
+  const O = await import('../.tmp-test/engine/rules/item/itemOps.js')
   const save = () => ({ 角色: { 背包: { 物品: {} }, 装备: {} }, 社交: { 关系: {} } })
 
   const ctx1 = O.createItemOpContext(save())
@@ -4006,7 +4049,7 @@ console.log('\n[R74] 高层物品操作：give / equip / unequip 展开成底层
 
 console.log('\n[R75] 装备不变量：槽位指向空气 / 放错格 / 重复 / 数量 / 键ID 不一致')
 {
-  const I = await import('../.tmp-test/utils/equipmentInvariants.js')
+  const I = await import('../.tmp-test/engine/settle/equipmentInvariants.js')
 
   const s1 = { 角色: { 背包: { 物品: {} }, 装备: { 上身外: 'ghost' } } }
   const r1 = I.checkEquipmentInvariants(s1)
@@ -4074,7 +4117,7 @@ console.log('\n[R75] 装备不变量：槽位指向空气 / 放错格 / 重复 /
 
 console.log('\n[R76] 物品履历：获得 / 消耗 / 装备 / 卸下 / 转手')
 {
-  const H = await import('../.tmp-test/utils/itemHistory.js')
+  const H = await import('../.tmp-test/engine/rules/item/itemHistory.js')
 
   const before = { 角色: { 背包: { 物品: {} }, 装备: {} } }
   const after = {
@@ -4123,7 +4166,7 @@ console.log('\n[R76] 物品履历：获得 / 消耗 / 装备 / 卸下 / 转手')
 
 console.log('\n[R77] 回合审计：正文有、数据没有')
 {
-  const A = await import('../.tmp-test/utils/itemAudit.js')
+  const A = await import('../.tmp-test/engine/settle/itemAudit.js')
   const cfg = { enabled: true, autoRepair: true }
   const blank = (npc = true) => ({
     角色: { 背包: { 物品: {} }, 装备: {} },
@@ -4177,8 +4220,8 @@ console.log('\n[R77] 回合审计：正文有、数据没有')
 
 console.log('\n[R78] 装备生成器：模型只给意图，数值由表出')
 {
-  const G = await import('../.tmp-test/utils/itemGenerator.js')
-  const O = await import('../.tmp-test/utils/itemOps.js')
+  const G = await import('../.tmp-test/engine/rules/item/itemGenerator.js')
+  const O = await import('../.tmp-test/engine/rules/item/itemOps.js')
 
   const spec = { 类型: '装备', 品质: '精良', 部位: '左手', 意向: '护腕' }
   const g1 = G.generateItemFromSpec(spec)
@@ -4251,7 +4294,7 @@ console.log('\n[R78] 装备生成器：模型只给意图，数值由表出')
 
 console.log('\n[R79] 动作名容错：delta 当增量，sub 当减法')
 {
-  const C = await import('../.tmp-test/utils/commandActions.js')
+  const C = await import('../.tmp-test/engine/settle/commandActions.js')
 
   const a = { action: 'delta', key: '角色.属性.血量.当前', value: 10 }
   const r1 = C.rewriteCommandAction(a)
@@ -4284,7 +4327,7 @@ console.log('\n[R79] 动作名容错：delta 当增量，sub 当减法')
 
 console.log('\n[R80] 未应用回执：被拒的指令要看得见')
 {
-  const F = await import('../.tmp-test/utils/applyReceipt.js')
+  const F = await import('../.tmp-test/engine/settle/applyReceipt.js')
 
   const rejected = {
     key: '❌ 无效指令（已拒绝）',
@@ -4325,7 +4368,7 @@ console.log('\n[R80] 未应用回执：被拒的指令要看得见')
 
 console.log('\n[R81] 判定台账：程序核账，模型只给类型与难度')
 {
-  const L = await import('../.tmp-test/utils/judgementLedger.js')
+  const L = await import('../.tmp-test/engine/settle/judgementLedger.js')
 
   const round = {
     幸运点: 5,
@@ -4389,7 +4432,7 @@ console.log('\n[R81] 判定台账：程序核账，模型只给类型与难度')
 
 console.log('\n[R82] 当前环节：场景标签归一 + 提示词只在认识时出现')
 {
-  const S = await import('../.tmp-test/utils/scenePhase.js')
+  const S = await import('../.tmp-test/engine/settle/scenePhase.js')
 
   check('枚举原样通过', S.normalizeScenePhase('战斗') === '战斗')
   check('同义写法收敛', S.normalizeScenePhase('厮杀') === '战斗' && S.normalizeScenePhase('潜入') === '潜行')
@@ -4412,7 +4455,7 @@ console.log('\n[R82] 当前环节：场景标签归一 + 提示词只在认识�
 
 console.log('\n[R83] 时间口径：越界进位不夹断 · 显示单一来源 · 改时间连带改前缀')
 {
-  const C = await import('../.tmp-test/utils/gameClock.js')
+  const C = await import('../.tmp-test/engine/rules/world/gameClock.js')
   const base = { 年: 970, 月: 5, 日: 21, 小时: 11, 分钟: 12 }
   const show = (t) => `${t.年}/${t.月}/${t.日} ${t.小时}:${t.分钟}`
 
@@ -4453,16 +4496,16 @@ console.log('\n[R83] 时间口径：越界进位不夹断 · 显示单一来源 
   check('加 0 原样返回', show(C.addGameTime(base, 0)) === '970/5/21 11:12')
 
   // ---- 显示：顶栏与回合印记共用一份口径 ----
-  check('标准显示', C.formatGameTimeLabel(base) === '仙道970年5月21日 11:12', C.formatGameTimeLabel(base))
-  check('小时补零', C.formatGameTimeLabel({ ...base, 小时: 9, 分钟: 5 }) === '仙道970年5月21日 09:05')
+  check('标准显示', C.formatGameTimeLabel(base) === '970年5月21日 11:12', C.formatGameTimeLabel(base))
+  check('小时补零', C.formatGameTimeLabel({ ...base, 小时: 9, 分钟: 5 }) === '970年5月21日 09:05')
   check('可换标签', C.formatGameTimeLabel(base, { 前缀: '仙历', 年: '-', 月: '-', 日: '' }) === '仙历970-5-21 11:12')
   check('显示越界也先进位', C.formatGameTimeLabel({ ...base, 小时: 23, 分钟: 90 }).endsWith('22日 00:30'))
   check('缺时间给空串', C.formatGameTimeLabel(null) === '' && C.formatGameTimeLabel('') === '')
-  check('空对象按 1/1/1 显示', C.formatGameTimeLabel({}) === '仙道1年1月1日 00:00')
+  check('空对象按 1/1/1 显示', C.formatGameTimeLabel({}) === '1年1月1日 00:00')
 
   // ---- 正文前缀 ----
   const prefix = C.gameTimePrefix(base)
-  check('前缀带书名号方头', prefix === '【仙道970年5月21日 11:12】', prefix)
+  check('前缀带书名号方头（不带仙道）', prefix === '【970年5月21日 11:12】', prefix)
 
   const oldText = '【仙道970年5月21日 11:12】他推门进来。'
   check('换掉旧时间前缀', C.withTimePrefix(oldText, '【仙道970年5月22日 09:00】') === '【仙道970年5月22日 09:00】他推门进来。')
@@ -4483,7 +4526,7 @@ console.log('\n[R83] 时间口径：越界进位不夹断 · 显示单一来源 
 
 console.log('\n[R84] 对话引号：选了哪种就只用哪种')
 {
-  const Q = await import('../.tmp-test/utils/dialogueQuotes.js')
+  const Q = await import('../.tmp-test/engine/parse/dialogueQuotes.js')
 
   // ---- 口径归一 ----
   check('corner 原样', Q.normalizeDialogueQuoteStyle('corner') === 'corner')

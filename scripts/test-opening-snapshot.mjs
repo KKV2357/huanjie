@@ -22,11 +22,11 @@ fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
 
 // 三个 import type 都在编译期消失，这里换成同名类型别名，省得为了测试去装 pinia
-let code = fs.readFileSync(path.join(root, 'src/utils/openingSnapshot.ts'), 'utf8')
+let code = fs.readFileSync(path.join(root, 'src/platform/storage/openingSnapshot.ts'), 'utf8')
 code = code
-  .replace(/import type \{ BirthPlaceSelection \} from '@\/types';?/, 'type BirthPlaceSelection = any;')
-  .replace(/import type \{ CharacterCreationPayload \} from '@\/stores\/characterCreationStore';?/, 'type CharacterCreationPayload = any;')
-  .replace(/import type \{ CreationExtras \} from '@\/data\/creationExtras';?/, 'type CreationExtras = any;')
+  .replace(/import type \{ BirthPlaceSelection \} from '@\/schema';?/, 'type BirthPlaceSelection = any;')
+  .replace(/import type \{ CharacterCreationPayload \} from '@\/app\/stores\/characterCreationStore';?/, 'type CharacterCreationPayload = any;')
+  .replace(/import type \{ CreationExtras \} from '@\/shared\/data\/creationExtras';?/, 'type CreationExtras = any;')
 fs.writeFileSync(path.join(outDir, 'openingSnapshot.ts'), code)
 
 execFileSync(

@@ -13,7 +13,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(root, '.tmp-html-safe');
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
-fs.copyFileSync(path.join(root, 'src/utils/htmlSafe.ts'), path.join(outDir, 'htmlSafe.ts'));
+fs.copyFileSync(path.join(root, 'src/engine/parse/htmlSafe.ts'), path.join(outDir, 'htmlSafe.ts'));
 
 execFileSync(
   process.execPath,

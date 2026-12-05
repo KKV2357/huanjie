@@ -19,8 +19,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const viewPath = path.join(root, 'src/views/CharacterCreation.vue')
-const typePath = path.join(root, 'src/utils/presetManager.ts')
+const viewPath = path.join(root, 'src/ui/views/CharacterCreation.vue')
+const typePath = path.join(root, 'src/engine/ai/presetManager.ts')
 
 const view = fs.readFileSync(viewPath, 'utf8')
 const typeSrc = fs.readFileSync(typePath, 'utf8')

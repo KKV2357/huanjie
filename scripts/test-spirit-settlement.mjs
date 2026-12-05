@@ -26,14 +26,14 @@ fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(path.join(outDir, 'constants'), { recursive: true })
 fs.mkdirSync(path.join(outDir, 'utils'), { recursive: true })
 
-// 只拷结算这条链路，保持相对目录结构；`@/constants/...` 换成相对路径才编得过
+// 只拷结算这条链路，保持相对目录结构；`@/shared/constants/...` 换成相对路径才编得过
 const copy = (from, to) => {
   const src = fs.readFileSync(path.join(root, from), 'utf8')
-  fs.writeFileSync(path.join(outDir, to), src.replace(/from '@\/constants\//g, "from '../constants/"))
+  fs.writeFileSync(path.join(outDir, to), src.replace(/from '@\/shared\/constants\//g, "from '../constants/"))
 }
-copy('src/constants/fateAttributes.ts', 'constants/fateAttributes.ts')
-copy('src/constants/spiritSense.ts', 'constants/spiritSense.ts')
-copy('src/utils/spiritSettlement.ts', 'utils/spiritSettlement.ts')
+copy('src/shared/constants/fateAttributes.ts', 'constants/fateAttributes.ts')
+copy('src/shared/constants/spiritSense.ts', 'constants/spiritSense.ts')
+copy('src/engine/rules/technique/spiritSettlement.ts', 'utils/spiritSettlement.ts')
 
 execFileSync(
   process.execPath,

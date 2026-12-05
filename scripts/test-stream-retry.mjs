@@ -19,6 +19,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { resolveTmp } from './lib/testCompile.mjs'
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = path.join(root, '.tmp-streamretry')
 const tscBin = path.join(root, 'node_modules/typescript/bin/tsc')
@@ -33,14 +35,14 @@ try {
   })
 } catch (e) {
   const msg = String((e && (e.stdout || e.stderr)) || '')
-  if (!fs.existsSync(path.join(outDir, 'utils/streamRetryGuard.js'))) {
+  if (!fs.existsSync(resolveTmp(outDir, 'streamRetryGuard.js'))) {
     console.error('编译失败，产物没有生成：\n' + msg)
     process.exit(1)
   }
 }
 
 const { shouldKeepPartial: keep, idleToleranceMs: idle } = await import(
-  pathToFileURL(path.join(outDir, 'utils/streamRetryGuard.js')).href
+  pathToFileURL(resolveTmp(outDir, 'streamRetryGuard.js')).href
 )
 
 let pass = 0
@@ -79,7 +81,7 @@ eq('自定义倍数 2 → 240s', idle({ baseMs: 120_000, receivedBytes: 1, facto
 // 根因是 stopCurrentRequest 先 resetStreamingState（清空 streamingContent）再 abort，
 // 后端的 catch 去读缓冲区时已经是空串，整条「抓取已生成正文」的链路等于白设计。
 // 这里把顺序钉死，改回去就红。
-const panel = fs.readFileSync(path.join(root, 'src/components/dashboard/MainGamePanel.vue'), 'utf8')
+const panel = fs.readFileSync(path.join(root, 'src/ui/components/dashboard/MainGamePanel.vue'), 'utf8')
 
 const stopFn = panel.slice(panel.indexOf('const stopCurrentRequest'), panel.indexOf('const cancelCurrentRequest'))
 // 注意：注释里也提到了 resetStreamingState，所以必须匹配真实调用（带 uiStore. 前缀和括号），
@@ -100,7 +102,7 @@ eq('回合收尾兜底也读流式存档',
 // 叙事只写进了函数返回的副本，而主面板从不消费返回值（不传 onStateChange）——
 // 于是「正文先行落库」在流水线里每次都空转（它传的正是 tavern_commands: []）。
 // 界面上正文流完就消失，占位写「本回合没有正文」，诊断行却是「收到 1276 字」。
-const sys = fs.readFileSync(path.join(root, 'src/utils/AIBidirectionalSystem.ts'), 'utf8')
+const sys = fs.readFileSync(path.join(root, 'src/engine/ai/AIBidirectionalSystem.ts'), 'utf8')
 
 const noCmdAt = sys.indexOf('if (!response.tavern_commands?.length) {')
 const noCmdBlock = noCmdAt >= 0 ? sys.slice(noCmdAt, noCmdAt + 1200) : ''
@@ -133,8 +135,8 @@ eq('后台结算不再把调用方的 shouldAbort 直接传下去',
 //   ② 已经排好队的后续步骤（第 2 步、润色、后台结算、副模型补录）
 //   ③ 排队中的「下一句」（等上一回合收尾就自动发出去，取消立刻被顶掉）
 // 所以需要一个与 isAIProcessing 分开的「取消世代」：变了就代表玩家叫停。
-const panelSrc = fs.readFileSync(path.join(root, 'src/components/dashboard/MainGamePanel.vue'), 'utf8')
-const uiStoreSrc = fs.readFileSync(path.join(root, 'src/stores/uiStore.ts'), 'utf8')
+const panelSrc = fs.readFileSync(path.join(root, 'src/ui/components/dashboard/MainGamePanel.vue'), 'utf8')
+const uiStoreSrc = fs.readFileSync(path.join(root, 'src/app/stores/uiStore.ts'), 'utf8')
 
 eq('uiStore 提供取消世代', /const cancelEpoch = ref\(0\)/.test(uiStoreSrc), true)
 eq('uiStore 导出取消世代与自增函数',

@@ -12,5 +12,5 @@
     "outDir": "../.tmp-salvage",
     "rootDir": "../src"
   },
-  "files": ["../src/utils/narrativeSalvage.ts"]
+  "files": ["../src/engine/parse/narrativeSalvage.ts"]
 }

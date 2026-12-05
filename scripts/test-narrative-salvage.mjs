@@ -21,6 +21,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { resolveTmp } from './lib/testCompile.mjs'
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = path.join(root, '.tmp-salvage')
 const tscBin = path.join(root, 'node_modules/typescript/bin/tsc')
@@ -35,7 +37,7 @@ try {
   })
 } catch (e) {
   const msg = String((e && (e.stdout || e.stderr)) || '')
-  if (!fs.existsSync(path.join(outDir, 'utils/narrativeSalvage.js'))) {
+  if (!fs.existsSync(resolveTmp(outDir, 'narrativeSalvage.js'))) {
     console.error('编译失败，产物没有生成：\n' + msg)
     process.exit(1)
   }
@@ -59,7 +61,7 @@ for (const file of walk(outDir)) {
   if (patched !== src) fs.writeFileSync(file, patched)
 }
 
-const M = await import(pathToFileURL(path.join(outDir, 'utils/narrativeSalvage.js')).href)
+const M = await import(pathToFileURL(resolveTmp(outDir, 'narrativeSalvage.js')).href)
 const { salvageNarrative, rejectReasonOf, looksLikeJsonShell, SALVAGE_MIN_CHARS } = M
 
 let pass = 0

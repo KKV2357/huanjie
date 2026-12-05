@@ -7,15 +7,18 @@
     "strict": false,
     "baseUrl": "..",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": [
+        "src/*"
+      ]
     },
     "outDir": "../.tmp-attrs",
     "rootDir": "../src"
   },
   "files": [
-    "../src/utils/attributeCalculation.ts",
-    "../src/utils/vitalFields.ts",
-    "../src/constants/charmClothing.ts",
-    "../src/constants/realmProgression.ts"
+    "./shims.test.d.ts",
+    "../src/engine/rules/character/attributeCalculation.ts",
+    "../src/engine/settle/vitalFields.ts",
+    "../src/shared/constants/charmClothing.ts",
+    "../src/shared/constants/realmProgression.ts"
   ]
 }

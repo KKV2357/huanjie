@@ -30,15 +30,16 @@ const rewrite = (srcName, dstName, rules) => {
   fs.writeFileSync(path.join(outDir, dstName), code)
 }
 
-rewrite('constants/talentDb.ts', 'talentDb.ts', [
-  ["from '@/data/creationExtras'", "from './creationExtras'"],
-  ["from '@/data/worldGenres'", "from './worldGenres'"],
+rewrite('shared/constants/talentDb.ts', 'talentDb.ts', [
+  ["from '@/shared/data/creationExtras'", "from './creationExtras'"],
+  ["from '@/shared/data/worldGenres'", "from './worldGenres'"],
 ])
-rewrite('data/creationExtras.ts', 'creationExtras.ts', [
-  ["from '@/constants/fateAttributes'", "from './fateAttributes'"],
+rewrite('shared/data/creationExtras.ts', 'creationExtras.ts', [
+  ["from '@/shared/data/worldGenres'", "from './worldGenres'"],
+  ["from '@/shared/constants/fateAttributes'", "from './fateAttributes'"],
 ])
-rewrite('data/worldGenres.ts', 'worldGenres.ts', [])
-rewrite('constants/fateAttributes.ts', 'fateAttributes.ts', [])
+rewrite('shared/data/worldGenres.ts', 'worldGenres.ts', [])
+rewrite('shared/constants/fateAttributes.ts', 'fateAttributes.ts', [])
 
 execFileSync(
   process.execPath,

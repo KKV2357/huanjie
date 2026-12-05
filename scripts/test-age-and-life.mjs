@@ -24,23 +24,19 @@ fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(path.join(outDir, 'constants'), { recursive: true })
 fs.mkdirSync(path.join(outDir, 'utils'), { recursive: true })
 
-// 三个文件互相只靠相对路径引用，保持同样的目录结构一起编译
-fs.copyFileSync(
-  path.join(root, 'src/constants/realmProgression.ts'),
-  path.join(outDir, 'constants/realmProgression.ts'),
-)
-fs.copyFileSync(
-  path.join(root, 'src/constants/lifespan.ts'),
-  path.join(outDir, 'constants/lifespan.ts'),
-)
-fs.copyFileSync(
-  path.join(root, 'src/constants/cultivationRequirement.ts'),
-  path.join(outDir, 'constants/cultivationRequirement.ts'),
-)
-fs.copyFileSync(
-  path.join(root, 'src/utils/lifespanCalculator.ts'),
-  path.join(outDir, 'utils/lifespanCalculator.ts'),
-)
+// 三个文件互相只靠相对路径引用，保持同样的目录结构一起编译。
+// 重构后 lifespan.ts 里的 realmProgression 改成了 `@/` 别名，
+// 复制时统一把 `@/任意层级/Name` 折回同目录的 `./Name`。
+const copyFlatAlias = (fromRel, toRel) => {
+  const code = fs
+    .readFileSync(path.join(root, fromRel), 'utf8')
+    .replace(/from '@\/[^']*\/([^/'"]+)'/g, "from './$1'")
+  fs.writeFileSync(path.join(outDir, toRel), code)
+}
+copyFlatAlias('src/shared/constants/realmProgression.ts', 'constants/realmProgression.ts')
+copyFlatAlias('src/shared/constants/lifespan.ts', 'constants/lifespan.ts')
+copyFlatAlias('src/shared/constants/cultivationRequirement.ts', 'constants/cultivationRequirement.ts')
+copyFlatAlias('src/engine/rules/character/lifespanCalculator.ts', 'utils/lifespanCalculator.ts')
 
 execFileSync(
   process.execPath,
@@ -74,7 +70,7 @@ patchExt('utils/lifespanCalculator.js')
 const { currentAgeOf, calculateAgeFromBirthdate } = await import(
   pathToFileURL(path.join(outDir, 'utils/lifespanCalculator.js')).href
 )
-const { lifespanCapOf, MORTAL_LIFESPAN } = await import(
+const { lifespanCapOf, MORTAL_LIFESPAN, MORTAL_LIFESPAN_MAX, lifespanBonusOf, lifespanOf } = await import(
   pathToFileURL(path.join(outDir, 'constants/lifespan.js')).href
 )
 const { canSenseQiAt } = await import(
@@ -150,6 +146,25 @@ check(
   '149 岁凡人还活着',
   currentAgeOf(寿尽, { 年: 150, 月: 6, 日: 1 }) >= lifespanCapOf(寿尽.属性),
   false,
+)
+
+// ── 6. [R61] 主角底子固定拉满：上限 == 该境理论上限，界面显示的就是这个数 ──
+// 创角不再随机 80~150，「寿元上限」直接读 150 + 境界累计加成。
+for (const realm of ['凡人', '练气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '渡劫']) {
+  check(
+    `${realm}：主角上限 = 理论上限`,
+    MORTAL_LIFESPAN_MAX + lifespanBonusOf(realm),
+    lifespanOf(realm),
+  )
+}
+check('凡人主角上限 150', MORTAL_LIFESPAN_MAX + lifespanBonusOf('凡人'), 150)
+check('练气主角上限 200', MORTAL_LIFESPAN_MAX + lifespanBonusOf('练气'), 200)
+check('渡劫主角上限 12900', MORTAL_LIFESPAN_MAX + lifespanBonusOf('渡劫'), 12900)
+// 年龄上限留一岁：死亡判定是「年龄 >= 上限」，填到刚好等于上限也会开局即死
+check(
+  '年龄最多到「上限 − 1」',
+  Math.min(5000, 150 - 1),
+  149,
 )
 
 if (fails.length) {

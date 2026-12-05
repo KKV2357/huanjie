@@ -40,7 +40,7 @@ for (const file of walk(outDir)) {
   const patched = src
     .replace(/from '(\.{1,2}\/[^']+?)'/g, (m, spec) => (spec.endsWith('.js') ? m : `from '${spec}.js'`))
     .replace(/from '@\/utils\/([^']+?)'/g, (m, spec) => `from './${spec.endsWith('.js') ? spec : `${spec}.js`}'`)
-    .replace(/from '@\/constants\/([^']+?)'/g, (m, spec) => `from '../constants/${spec.endsWith('.js') ? spec : `${spec}.js`}'`)
+    .replace(/from '@\/shared\/constants\/([^']+?)'/g, (m, spec) => `from '../constants/${spec.endsWith('.js') ? spec : `${spec}.js`}'`)
   if (patched !== src) fs.writeFileSync(file, patched)
 }
 

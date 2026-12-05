@@ -23,14 +23,14 @@ const outDir = path.join(root, '.tmp-root')
 fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
 
-fs.copyFileSync(path.join(root, 'src/constants/spiritRootCollapse.ts'), path.join(outDir, 'spiritRootCollapse.ts'))
-fs.copyFileSync(path.join(root, 'src/data/spiritRoots.ts'), path.join(outDir, 'spiritRoots.ts'))
+fs.copyFileSync(path.join(root, 'src/shared/constants/spiritRootCollapse.ts'), path.join(outDir, 'spiritRootCollapse.ts'))
+fs.copyFileSync(path.join(root, 'src/shared/data/spiritRoots.ts'), path.join(outDir, 'spiritRoots.ts'))
 // 源码用 @/ 别名，单文件编译解析不了，换成同目录相对路径
 fs.writeFileSync(
   path.join(outDir, 'spiritRootCollapse.ts'),
   fs
     .readFileSync(path.join(outDir, 'spiritRootCollapse.ts'), 'utf8')
-    .replace(/from '@\/data\/spiritRoots'/g, "from './spiritRoots'")
+    .replace(/from '@\/shared\/data\/spiritRoots'/g, "from './spiritRoots'")
 )
 
 execFileSync(

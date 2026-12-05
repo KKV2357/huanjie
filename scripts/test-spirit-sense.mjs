@@ -24,8 +24,13 @@ const outDir = path.join(root, '.tmp-spirit')
 fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
 
+// 重构后 spiritSense.ts 用 `@/shared/constants/fateAttributes` 引用同目录依赖，
+// 扁平复制后把别名折成 `./fateAttributes`
 for (const f of ['spiritSense.ts', 'fateAttributes.ts']) {
-  fs.copyFileSync(path.join(root, 'src/constants', f), path.join(outDir, f))
+  const code = fs
+    .readFileSync(path.join(root, 'src/shared/constants', f), 'utf8')
+    .replace(/from '@\/[^']*\/([^/'"]+)'/g, "from './$1'")
+  fs.writeFileSync(path.join(outDir, f), code)
 }
 execFileSync(
   process.execPath,

@@ -12,5 +12,5 @@
     "outDir": "../.tmp-turn",
     "rootDir": "../src"
   },
-  "files": ["../src/utils/turnBoundary.ts"]
+  "files": ["../src/engine/settle/turnBoundary.ts"]
 }

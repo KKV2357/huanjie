@@ -18,6 +18,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { resolveTmp } from './lib/testCompile.mjs'
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = path.join(root, '.tmp-worldview')
 fs.rmSync(outDir, { recursive: true, force: true })
@@ -29,7 +31,7 @@ execFileSync(process.execPath, [tscBin, '-p', path.join(root, 'scripts/tsconfig.
 })
 
 const { buildNarrativeWorldView } = await import(
-  pathToFileURL(path.join(outDir, 'utils/narrativeWorldView.js')).href
+  pathToFileURL(resolveTmp(outDir, 'narrativeWorldView.js')).href
 )
 
 let pass = 0

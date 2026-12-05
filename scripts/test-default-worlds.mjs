@@ -9,10 +9,10 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8')
 
-const creation = read('src/data/creationData.ts')
-const genres = read('src/data/worldGenres.ts')
-const store = read('src/stores/characterCreationStore.ts')
-const step1 = read('src/components/character-creation/Step1_WorldSelection.vue')
+const creation = read('src/shared/data/creationData.ts')
+const genres = read('src/shared/data/worldGenres.ts')
+const store = read('src/app/stores/characterCreationStore.ts')
+const step1 = read('src/ui/components/character-creation/Step1_WorldSelection.vue')
 
 let pass = 0
 let fail = 0

@@ -25,8 +25,10 @@ fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
 const rewrite = (name, extra = []) => {
-  let code = fs.readFileSync(path.join(root, 'src/worldRuntime', name), 'utf8');
-  code = code.replace(/from '@\/types\/game'/g, "from './typesGame.js'");
+  let code = fs.readFileSync(path.join(root, 'src/engine/memory', name), 'utf8');
+  code = code.replace(/from '@\/schema\/game'/g, "from './typesGame.js'");
+  // 其余 @/ 别名一律折成同目录（这些模块彼此都在 memory 目录下，扁平后同级）
+  code = code.replace(/from '@\/[^']*\/([^/'"]+)'/g, "from './$1.js'");
   for (const [from, to] of extra) code = code.split(from).join(to);
   fs.writeFileSync(path.join(outDir, name), code);
 };

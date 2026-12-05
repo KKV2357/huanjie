@@ -10,5 +10,5 @@
     "rootDir": "../src",
     "types": []
   },
-  "include": ["../src/utils/generationCancelGate.ts"]
+  "include": ["../src/engine/ai/generationCancelGate.ts"]
 }

@@ -244,6 +244,64 @@ function registerDecisionProxy() {
   })
 }
 
+// ---------- 通用 API 请求代理 ----------
+// 「获取模型列表」这类轻量 GET 以前在渲染进程直连，福利站 / 中转站不返回
+// Access-Control-Allow-Origin，app://huanjie 下的预检必被拦，拿到的其实是
+// 前端编造的预设模型。这里仿照决策模型代理，用主进程 net.fetch 转发一次，
+// 彻底绕开跨域。只放行 http/https 和少量必要请求头，避免被拿来读本地文件。
+function registerApiFetch() {
+  ipcMain.handle('huanjie-api-fetch', async (_evt, payload) => {
+    const url = String(payload?.url || '').trim()
+    let parsed
+    try {
+      parsed = new URL(url)
+    } catch {
+      return { ok: false, status: 0, text: '', error: 'API 地址无效' }
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { ok: false, status: 0, text: '', error: '仅支持 http/https 地址' }
+    }
+    const method = String(payload?.method || 'GET').toUpperCase()
+    if (method !== 'GET' && method !== 'POST') {
+      return { ok: false, status: 0, text: '', error: '仅支持 GET / POST 请求' }
+    }
+    // 只透传白名单内的请求头：Authorization 用于鉴权，Accept / Content-Type
+    // 用于协商格式；x-api-key / x-goog-api-key 兼容 Anthropic、Gemini 风格中转站。
+    const headers = {}
+    const source = payload?.headers || {}
+    for (const key of Object.keys(source)) {
+      if (['authorization', 'accept', 'content-type', 'x-api-key', 'x-goog-api-key'].includes(key.toLowerCase())) {
+        headers[key] = String(source[key])
+      }
+    }
+    const timeoutMs = Math.min(Math.max(Number(payload?.timeoutMs) || 15000, 1000), 60000)
+    try {
+      const res = await net.fetch(url, {
+        method,
+        headers,
+        body: method === 'POST' && payload?.body != null
+          ? (typeof payload.body === 'string' ? payload.body : JSON.stringify(payload.body))
+          : undefined,
+        signal: AbortSignal.timeout(timeoutMs)
+      })
+      const text = await res.text()
+      return { ok: res.ok, status: res.status, text }
+    } catch (err) {
+      const cause = err && err.cause ? err.cause : null
+      const code = (cause && (cause.code || cause.errno)) || (err && err.code) || ''
+      const detail =
+        (cause && cause.message ? cause.message : '') ||
+        (err && err.message ? err.message : String(err))
+      return {
+        ok: false,
+        status: 0,
+        text: '',
+        error: code ? `${detail} (${code})` : detail
+      }
+    }
+  })
+}
+
 // ---------- 运行日志 ----------
 // 项目里有 1000+ 处 console 调用，但只在 F12 里可见，刷新即失。
 // 这里把渲染进程的 console 转发到 data/logs/app-YYYY-MM-DD.txt，方便事后排查。
@@ -502,6 +560,7 @@ if (!gotLock) {
   app.whenReady().then(() => {
     registerAppProtocol()
     registerDecisionProxy()
+    registerApiFetch()
     registerFileSaver()
     registerApiSeed()
     buildMenu()

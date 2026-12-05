@@ -29,29 +29,29 @@ import '@fontsource/lxgw-wenkai/500.css'
 
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import App from './App.vue'
-import router from './router'
-import './style.css'
-import './styles/panel-theme.css'
-import './styles/theme-overrides.css'
-import './styles/design-system.css'
-import './styles/huanjie-tokens.css'
-import './styles/creation-theme.css'
-import './styles/game-theme.css'
-import './styles/mobile.css'
+import App from '@/App.vue'
+import router from '@/app/router'
+import '@/ui/styles/style.css'
+import '@/ui/styles/panel-theme.css'
+import '@/ui/styles/theme-overrides.css'
+import '@/ui/styles/design-system.css'
+import '@/ui/styles/huanjie-tokens.css'
+import '@/ui/styles/creation-theme.css'
+import '@/ui/styles/game-theme.css'
+import '@/ui/styles/mobile.css'
 // [白瓷] 界面层最后加载：重定义全部颜色令牌 + 壳层/正文/弹窗的古风装饰收口
 // （必须在 game-theme / creation-theme 之后，否则会被它们的暗色定义盖回去）
-import './styles/white-ui.css'
+import '@/ui/styles/white-ui.css'
 // [青瓷] 第三个主题（古典仙侠）：必须在白瓷之后，才能把书法标题与金线补回来
-import './styles/theme-xianxia.css'
-import './utils/consolePatch'
-import { migrateData } from './utils/indexedDBManager'
-import { useI18n } from './i18n'
-import { applyStoredReadingPrefs } from './utils/readingPrefs'
-import { initMobileShell } from './services/mobileShell'
-import { installPluginHost } from './services/scriptHost'
-import { applyApiSeedIfEmpty } from './services/apiSeed'
-import { ensureTalentLibraryLoaded } from './services/talentLibrary'
+import '@/ui/styles/theme-xianxia.css'
+import '@/platform/native/consolePatch'
+import { migrateData } from '@/platform/storage/indexedDBManager'
+import { useI18n } from '@/ui/i18n'
+import { applyStoredReadingPrefs } from '@/engine/prompt/readingPrefs'
+import { initMobileShell } from '@/platform/native/mobileShell'
+import { installPluginHost } from '@/platform/native'
+import { applyApiSeedIfEmpty } from '@/engine/ai/apiSeed'
+import { ensureTalentLibraryLoaded } from '@/engine/rules/character/talentLibrary'
 
 async function initializeApp() {
   console.log('【应用启动】开始初始化流程...');
@@ -107,7 +107,7 @@ async function initializeApp() {
   // 提示词拼装是同步的，必须提前 load 一次；失败就按空库跑，不影响开局。
   void (async () => {
     try {
-      const { ensureTechniqueLibraryLoaded } = await import('@/services/techniqueLibrary');
+      const { ensureTechniqueLibraryLoaded } = await import('@/engine/rules/technique/techniqueLibrary');
       await ensureTechniqueLibraryLoaded();
     } catch (e) {
       console.warn('[世界功法库] 预加载失败（本次会话按空库处理）:', e instanceof Error ? e.message : e);
@@ -117,7 +117,7 @@ async function initializeApp() {
   // [本地物品库] 同功法库：先把内置底子加跨存档记录读进内存，提示词拼装才能同步取用。
   void (async () => {
     try {
-      const { ensureItemLibraryLoaded } = await import('@/services/itemLibrary');
+      const { ensureItemLibraryLoaded } = await import('@/engine/rules/item/itemLibrary');
       await ensureItemLibraryLoaded();
     } catch (e) {
       console.warn('[本地物品库] 预加载失败（本次会话只用内置库）:', e instanceof Error ? e.message : e);

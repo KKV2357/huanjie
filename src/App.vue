@@ -172,36 +172,37 @@ import {
   
   
 } from 'lucide-vue-next';
-import ToastContainer from './components/common/ToastContainer.vue';
-import ImageTaskNotice from './components/common/ImageTaskNotice.vue';
-import GlobalLoadingOverlay from './components/common/GlobalLoadingOverlay.vue';
-import RetryConfirmDialog from './components/common/RetryConfirmDialog.vue';
-import DataValidationErrorDialog from './components/common/DataValidationErrorDialog.vue';
-import StateChangeViewer from './components/common/StateChangeViewer.vue';
-import DetailModal from './components/common/DetailModal.vue';
-import DialogHost from './components/common/DialogHost.vue';
-import DisguiseLogin from './views/DisguiseLogin.vue';
+import ToastContainer from '@/ui/components/common/ToastContainer.vue';
+import ImageTaskNotice from '@/ui/components/common/ImageTaskNotice.vue';
+import GlobalLoadingOverlay from '@/ui/components/common/GlobalLoadingOverlay.vue';
+import RetryConfirmDialog from '@/ui/components/common/RetryConfirmDialog.vue';
+import DataValidationErrorDialog from '@/ui/components/common/DataValidationErrorDialog.vue';
+import StateChangeViewer from '@/ui/components/common/StateChangeViewer.vue';
+import DetailModal from '@/ui/components/common/DetailModal.vue';
+import DialogHost from '@/ui/components/common/DialogHost.vue';
+import DisguiseLogin from '@/ui/views/DisguiseLogin.vue';
 
-import SettingsPanel from './components/dashboard/SettingsPanel.vue';
-import PromptManagementPanel from './components/dashboard/PromptManagementPanel.vue';
-import WorldBookPanel from './components/dashboard/WorldBookPanel.vue';
-import ImportPanel from './components/dashboard/ImportPanel.vue';
-import ScriptLibraryPanel from './components/dashboard/ScriptLibraryPanel.vue';
-import DecisionPanel from './components/dashboard/DecisionPanel.vue';
-import './style.css';
-import { useCharacterCreationStore } from './stores/characterCreationStore';
-import { requestCreationCancel, resetCreationCancel } from './services/characterInitialization';
-import { useCharacterStore } from './stores/characterStore';
-import { useUIStore } from './stores/uiStore';
-import { useGameStateStore } from './stores/gameStateStore';
-import { toast } from './utils/toast';
-import { getTavernHelper } from './utils/tavern'; // 添加导入
-import { getFullscreenElement } from './utils/fullscreen';
-import { isDisguiseLoginEnabled } from './utils/disguisePref';
-import type { CharacterBaseInfo } from '@/types/game';
-import type { CharacterCreationPayload, Talent } from '@/types';
-import type { CustomCompanion } from '@/data/creationExtras';
-import { CUSTOM_COMPANION_COST } from '@/data/creationExtras';
+import SettingsPanel from '@/ui/components/dashboard/SettingsPanel.vue';
+import PromptManagementPanel from '@/ui/components/dashboard/PromptManagementPanel.vue';
+import WorldBookPanel from '@/ui/components/dashboard/WorldBookPanel.vue';
+import ImportPanel from '@/ui/components/dashboard/ImportPanel.vue';
+import ScriptLibraryPanel from '@/ui/components/dashboard/ScriptLibraryPanel.vue';
+import DecisionPanel from '@/ui/components/dashboard/DecisionPanel.vue';
+import '@/ui/styles/style.css';
+import { useCharacterCreationStore } from '@/app/stores/characterCreationStore';
+import { requestCreationCancel, resetCreationCancel } from '@/engine/setup/characterInitialization';
+import { useCharacterStore } from '@/app/stores/characterStore';
+import { useUIStore } from '@/app/stores/uiStore';
+import { useGameStateStore } from '@/app/stores/gameStateStore';
+import { toast } from '@/shared/utils/toast';
+import { getTavernHelper } from '@/engine/ai/tavern'; // 添加导入
+import { getFullscreenElement } from '@/platform/native/fullscreen';
+import { isDisguiseLoginEnabled } from '@/engine/prompt/disguisePref';
+import type { CharacterBaseInfo } from '@/schema/game';
+import { MORTAL_LIFESPAN_MAX, lifespanBonusOf } from '@/shared/constants/lifespan';
+import type { CharacterCreationPayload, Talent } from '@/schema';
+import type { CustomCompanion } from '@/shared/data/creationExtras';
+import { CUSTOM_COMPANION_COST } from '@/shared/data/creationExtras';
 
 // --- 响应式状态定义 ---
 /**
@@ -250,7 +251,9 @@ onUnmounted(() => window.removeEventListener('huanjie:open-panel', handlePanelRe
 // 因此在 setup 顶层同步注册清理钩子，具体清理逻辑由 onMounted 执行后回填。
 let runAppCleanup = () => {};
 onUnmounted(() => runAppCleanup());
-const displayVersion = '5.0';
+// 2.0.0：版本号统一取自 package.json（webpack DefinePlugin 注入 APP_VERSION）。
+// 原先这里手写 '5.0'，与 package.json 的 1.1.x 长期不一致，界面上显示的版本无法核对。
+const displayVersion = APP_VERSION;
 
 // --- 路由与视图管理 ---
 const router = useRouter();
@@ -441,6 +444,8 @@ const handleCreationComplete = async (rawPayload: CharacterCreationPayload) => {
         开局背景: rawPayload.openingBackground ?? '',
         // 开局出生点：大陆 / 势力 / 具体地点，首幕正文据此落点
         出生地: rawPayload.birthPlace ?? null,
+        // 玩家自定的开局时间（仙道历）：出生年由它与年龄反推，AI 只需照抄
+        开局时间: rawPayload.openingTime ?? undefined,
         // 创角扩展：身份 / 特质词条 / 伙伴（开局携带物品已移除）
         开局身份: rawPayload.identity
           ? {
@@ -448,6 +453,8 @@ const handleCreationComplete = async (rawPayload: CharacterCreationPayload) => {
               分类: rawPayload.identity.category,
               点数调整: rawPayload.identity.point_adjustment,
               描述: rawPayload.identity.description,
+              // 宗门类身份：玩家填写的宗门名一路带到开局落库
+              宗门名称: (rawPayload.identity as any).宗门名称 || undefined,
             }
           : null,
         特质: (rawPayload.traits ?? []).map(t => ({
@@ -465,7 +472,11 @@ const handleCreationComplete = async (rawPayload: CharacterCreationPayload) => {
         charId: charId, // 使用外层定义的charId
         baseInfo: baseInfo,
         world: rawPayload.world,
-        age: rawPayload.age,
+        // 年龄再夹一道：即使前面的界面被绕过，也不让「年龄 ≥ 寿元上限」的角色进游戏
+        age: Math.max(0, Math.min(
+          Math.floor(Number(rawPayload.age) || 0),
+          MORTAL_LIFESPAN_MAX + lifespanBonusOf(rawPayload.realm) - 1,
+        )),
       };
 
       const createdBaseInfo = await characterStore.createNewCharacter(creationPayload);

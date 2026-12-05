@@ -23,16 +23,21 @@ fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
 
 const tscBin = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc')
+
+// 重构后这两个文件之间改成了 `@/platform/storage/xxx` 别名，命令行 tsc 解析不了，
+// 先复制到临时目录并把别名折成同目录相对路径，再就地编译。
+for (const name of ['gameDatabase.ts', 'dbEntityBackfill.ts']) {
+  const code = fs
+    .readFileSync(path.join(root, 'src/platform/storage', name), 'utf8')
+    .replace(/from '@\/[^']*\/([^/'"]+)'/g, "from './$1'")
+  fs.writeFileSync(path.join(outDir, name), code)
+}
+
 execFileSync(
   process.execPath,
   [
     tscBin,
-    'src/services/gameDatabase.ts',
-    'src/services/dbEntityBackfill.ts',
-    '--outDir',
-    '.tmp-db',
-    '--rootDir',
-    'src/services',
+    path.join(outDir, 'gameDatabase.ts'),
     '--module',
     'esnext',
     '--target',

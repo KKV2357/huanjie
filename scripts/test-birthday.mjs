@@ -22,7 +22,7 @@ const outDir = path.join(root, '.tmp-birthday')
 fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
 fs.copyFileSync(
-  path.join(root, 'src/utils/lifespanCalculator.ts'),
+  path.join(root, 'src/engine/rules/character/lifespanCalculator.ts'),
   path.join(outDir, 'lifespanCalculator.ts'),
 )
 
@@ -52,7 +52,8 @@ const check = (name, actual, expected) => {
 
 // ---- 占位值识别 ----
 check('创角占位 {0,1,1} 不算真生辰', hasRealBirthday({ 年: 0, 月: 1, 日: 1 }), false)
-check('缺年份的负数占位不算', hasRealBirthday({ 年: -1, 月: 1, 日: 1 }), false)
+// 1.1.4 起占位判定收紧为「仅 0 年正月初一」，负年份的正月初一是真实生辰
+check('负年份正月初一算真生辰', hasRealBirthday({ 年: -1, 月: 1, 日: 1 }), true)
 check('undefined 不算', hasRealBirthday(undefined), false)
 check('null 不算', hasRealBirthday(null), false)
 check('字符串不算', hasRealBirthday('1月1日'), false)

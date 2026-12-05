@@ -22,7 +22,7 @@ const outDir = path.join(root, '.tmp-opening-validator')
 fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
 fs.copyFileSync(
-  path.join(root, 'src/services/initialization/openingValidator.ts'),
+  path.join(root, 'src/engine/setup/openingValidator.ts'),
   path.join(outDir, 'openingValidator.ts'),
 )
 
@@ -135,10 +135,10 @@ if (fails.length) {
 // 这里只防「有人删了一行，面板就再也不会弹」这种静默失效。
 // =====================================================================
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8')
-const ai = read('src/utils/AIBidirectionalSystem.ts')
-const init = read('src/services/initialization/characterInitialization.ts')
-const ui = read('src/stores/uiStore.ts')
-const overlay = read('src/components/common/GlobalLoadingOverlay.vue')
+const ai = read('src/engine/ai/AIBidirectionalSystem.ts')
+const init = read('src/engine/setup/characterInitialization.ts')
+const ui = read('src/app/stores/uiStore.ts')
+const overlay = read('src/ui/components/common/GlobalLoadingOverlay.vue')
 
 ok('ProcessOptions 声明了 onReviewOpening', /onReviewOpening\?:\s*\(/.test(ai))
 ok(

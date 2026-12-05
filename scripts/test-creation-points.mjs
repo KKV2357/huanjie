@@ -27,7 +27,7 @@ console.log('[一] 旧预设属性剥离：innate 含加成时，剥完必须回
 fs.rmSync(TMP, { recursive: true, force: true });
 fs.mkdirSync(TMP, { recursive: true });
 fs.copyFileSync(
-  path.join(ROOT, 'src/utils/presetAttributes.ts'),
+  path.join(ROOT, 'src/engine/rules/character/presetAttributes.ts'),
   path.join(TMP, 'presetAttributes.ts'),
 );
 execSync('npx tsc presetAttributes.ts --module esnext --target es2020 --skipLibCheck', {
@@ -72,7 +72,7 @@ ok('负修正不会把值顶过 20', r5.attrs.charm === 20, `实际 ${r5.attrs.c
 // ---------------------------------------------------------------- 第二部分
 console.log('\n[二] 身份点数：符号方向与普通身份归零');
 
-const src = fs.readFileSync(path.join(ROOT, 'src/data/creationExtras.ts'), 'utf8');
+const src = fs.readFileSync(path.join(ROOT, 'src/shared/data/creationExtras.ts'), 'utf8');
 const rows = [];
 for (const line of src.split('\n')) {
   const m = line.match(/^\s*\['([^']+)',\s*'([^']+)',\s*(-?\d+),\s*'/);
@@ -117,16 +117,38 @@ ok('凡俗平民最大消耗 ≤ 4', commoners.every((r) => r.value <= 4), commo
 // ---------------------------------------------------------------- 第三部分
 console.log('\n[三] 计算方向：正数消耗、负数返还');
 
-const storeSrc = fs.readFileSync(path.join(ROOT, 'src/stores/characterCreationStore.ts'), 'utf8');
+const storeSrc = fs.readFileSync(path.join(ROOT, 'src/app/stores/characterCreationStore.ts'), 'utf8');
 ok('store 用减法计入身份点数', /points\s*-=\s*identityPointAdjustment/.test(storeSrc));
 
-const extrasSrc = fs.readFileSync(path.join(ROOT, 'src/data/creationExtras.ts'), 'utf8');
+const extrasSrc = fs.readFileSync(path.join(ROOT, 'src/shared/data/creationExtras.ts'), 'utf8');
 ok('clamp 区间是 [-返还上限, +消耗上限]', /Math\.max\(\s*-IDENTITY_REFUND_MAX\s*,\s*Math\.min\(\s*IDENTITY_COST_MAX/.test(extrasSrc));
 ok('词条文案不再出现「返还 N 点」', !/返还 \$\{-cost\} 点/.test(extrasSrc));
 
 // 模拟计算：200 点，属性 85，出身 5，灵根 100，境界 2，身份 +2（消耗），词条 +10（消耗）
 const remaining = 200 - 85 - 5 - 100 - 2 - 2 - 10;
 ok('结算示例：200-85-5-100-2-(+2)-(+10) = -4', remaining === -4, `实际 ${remaining}`);
+
+// ---------------------------------------------------------------- 第四部分
+console.log('\n[四] 境界不能被灵根调整吞掉（先选境界、再补灵根）');
+
+const step4Src = fs.readFileSync(
+  path.join(ROOT, 'src/ui/components/character-creation/Step4_SpiritRootSelection.vue'),
+  'utf8',
+);
+const step7Src = fs.readFileSync(
+  path.join(ROOT, 'src/ui/components/character-creation/Step7_Preview.vue'),
+  'utf8',
+);
+
+// 压回凡人之前必须先把玩家选的境界记下来，否则解锁后无从还原
+ok(
+  'store.setElementPoints 压回凡人前记下境界',
+  /rememberRealmChoice\(characterPayload\.value\.realm\);[\s\S]{0,120}characterPayload\.value\.realm = DEFAULT_REALM_LABEL/.test(storeSrc),
+);
+ok('store 暴露 lastRealmChoice', /lastRealmChoice, rememberRealmChoice/.test(storeSrc));
+ok('Step4 解锁时按 lastRealmChoice 还原', /store\.lastRealmChoice[\s\S]{0,200}syncRealmToPayload\(\)/.test(step4Src));
+ok('Step4 年龄锁压回前也记一笔', /store\.rememberRealmChoice\(`\$\{selectedRealmName\.value\}/.test(step4Src));
+ok('Step7 年龄改回六岁后还原境界', /canSenseQiAt\(store\.characterPayload\.current_age\)[\s\S]{0,300}store\.lastRealmChoice/.test(step7Src));
 
 fs.rmSync(TMP, { recursive: true, force: true });
 

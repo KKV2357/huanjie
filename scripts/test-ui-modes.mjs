@@ -16,7 +16,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(root, '.tmp-modes');
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
-fs.copyFileSync(path.join(root, 'src/constants/uiModes.ts'), path.join(outDir, 'uiModes.ts'));
+fs.copyFileSync(path.join(root, 'src/shared/constants/uiModes.ts'), path.join(outDir, 'uiModes.ts'));
 
 execFileSync(
   process.execPath,
@@ -74,19 +74,19 @@ check('暗底标记只给黑夜', M.UI_MODES.filter((m) => m.dark).map((m) => m.
 
 console.log('\n[四] 接线（源码静态检查）');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
-const useTheme = read('src/composables/useTheme.ts');
+const useTheme = read('src/app/composables/useTheme.ts');
 check('主题读取默认取 DEFAULT_UI_MODE', useTheme.includes('return DEFAULT_UI_MODE'), true);
 check('colorScheme 按 meta.dark 判定', useTheme.includes('uiModeMeta(theme).dark'), true);
-const home = read('src/views/ModeSelection.vue');
+const home = read('src/ui/views/ModeSelection.vue');
 check('首页背景按模式开关', home.includes('v-if="homeHasArt"'), true);
 check('简洁模式单列铺满', home.includes('home--plain'), true);
 const html = read('index.html');
 check('首帧脚本默认日常', html.includes("const next = known ? theme : 'xianxia'"), true);
-const panel = read('src/components/dashboard/SettingsPanel.vue');
+const panel = read('src/ui/components/dashboard/SettingsPanel.vue');
 check('设置弹层写「简洁/日常/黑夜」', /label: '简洁'[\s\S]{0,120}label: '日常'[\s\S]{0,120}label: '黑夜'/.test(panel), true);
-const page = read('src/views/game/SettingsPage.vue');
+const page = read('src/ui/views/game/SettingsPage.vue');
 check('设置页写「简洁模式/日常模式/黑夜模式」', /label: '简洁模式'[\s\S]{0,140}label: '日常模式'[\s\S]{0,140}label: '黑夜模式'/.test(page), true);
-const xianxia = read('src/styles/theme-xianxia.css');
+const xianxia = read('src/ui/styles/theme-xianxia.css');
 check('日常模式有开始界面装饰', xianxia.includes(".home-title::after"), true);
 check('日常模式正文分色四档齐全', /--gm-text-env:[\s\S]{0,220}--gm-text-quote:/.test(xianxia), true);
 

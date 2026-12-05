@@ -29,21 +29,28 @@ fs.mkdirSync(outDir, { recursive: true });
 // 单文件编译：源文件里只有 `import type { TavernCommand }`，
 // 但 tsc 仍会顺着类型来源把整棵依赖树（含 png 资源）拉进来，
 // 所以复制一份出来把 import 换成同目录 stub —— 类型在运行时不存在，不影响被测逻辑。
-const srcFile = path.join(root, 'src/utils/commandValueValidator.ts');
+const srcFile = path.join(root, 'src/engine/settle/commandValueValidator.ts');
 const localSrc = path.join(outDir, 'commandValueValidator.ts');
+// 别名统一折成同目录相对路径：`@/schema/AIGameMaster` 换桩，其余只留末段文件名
 fs.writeFileSync(
   localSrc,
-  fs.readFileSync(srcFile, 'utf8').replace("from '@/types/AIGameMaster'", "from './stubTypes'")
+  fs
+    .readFileSync(srcFile, 'utf8')
+    .replace("from '@/schema/AIGameMaster'", "from './stubTypes'")
+    .replace(/from '@\/[^']*\/([^/'"]+)'/g, "from './$1'")
 );
 fs.writeFileSync(
   path.join(outDir, 'stubTypes.ts'),
   ['export type TavernCommand = { action?: string; key?: string; value?: any }', ''].join('\n')
 );
 // commandValueValidator 现在会先就地补全物品指令（2026-11-26），把它依赖的
-// itemCommands.ts 一起拷进来，否则 tsc 会因相对 import 找不到模块直接报错
-fs.copyFileSync(
-  path.join(root, 'src/utils/itemCommands.ts'),
+// itemCommands.ts 一起拷进来，否则 tsc 会因相对 import 找不到模块直接报错。
+// 该文件内部也改用了 `@/` 别名，同样折回同目录。
+fs.writeFileSync(
   path.join(outDir, 'itemCommands.ts'),
+  fs
+    .readFileSync(path.join(root, 'src/engine/rules/item/itemCommands.ts'), 'utf8')
+    .replace(/from '@\/[^']*\/([^/'"]+)'/g, "from './$1'")
 );
 
 execFileSync(

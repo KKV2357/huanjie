@@ -14,8 +14,8 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8')
 
-const seedsSrc = read('src/data/defaultWorldMaps.ts')
-const libSrc = read('src/services/worldMapLibrary.ts')
+const seedsSrc = read('src/shared/data/defaultWorldMaps.ts')
+const libSrc = read('src/engine/rules/world/worldMapLibrary.ts')
 
 let pass = 0
 let fail = 0
@@ -42,7 +42,7 @@ eq('order 唯一', new Set(seeds.map((s) => s.order)).size, seeds.length)
 eq('按 order 升序排列', seeds.map((s) => s.order).join(','), [...seeds].sort((a, b) => a.order - b.order).map((s) => s.order).join(','))
 
 // raw 变量 → 素材文件：从 import 语句里取映射
-const importRe = /import\s+(\w+)\s+from\s+'@\/assets\/maps\/([\w.-]+)'/g
+const importRe = /import\s+(\w+)\s+from\s+'@\/ui\/assets\/maps\/([\w.-]+)'/g
 const rawFiles = new Map([...seedsSrc.matchAll(importRe)].map((m) => [m[1], m[2]]))
 
 console.log('\n[默认地图] 素材与结构')
@@ -50,7 +50,7 @@ for (const seed of seeds) {
   const file = rawFiles.get(seed.rawVar)
   ok(`${seed.name} 素材已接上 import`, !!file, `raw 变量 ${seed.rawVar} 没有对应 import`)
   if (!file) continue
-  const abs = path.join(root, 'src/assets/maps', file)
+  const abs = path.join(root, 'src/ui/assets/maps', file)
   ok(`${seed.name} 素材文件存在（${file}）`, fs.existsSync(abs))
   if (!fs.existsSync(abs)) continue
   let raw = null
