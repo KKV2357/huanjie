@@ -1,5 +1,39 @@
 # 更新日志
 
+## V2.1.0 (2026-12-05)
+
+2.0.0 发版之后的改动汇总：API 池清理、连接修复、三类生图与正文插图，以及一轮文案去 AI 腔。存档格式与玩法未动。
+
+### API 配置
+
+- 删掉内置的 `id='default'` 占位配置。它原本永远占一行、点开空白、不能删不能停用；`'default'` 现在只是分配表里的「未指定」哨兵。未指定时由 `engine/ai/apiSelection.ts` 自动挑同类渠道（对话优先挑填了 Key 的），池里没有就返回 `null`。
+- 老配置迁移：填过 Key 的转成普通条目（仍叫「默认API」的改名「原默认渠道」），主流程跟着指过去；出厂空壳直接丢弃。导入旧 JSON 同样迁移。删除 API 不再有禁删判断。
+- 界面去掉「默认」徽标；下拉文案改为「跟随主流程（自动挑选）」「会退回主流程」。
+
+### API 连接
+
+- 实测 `apifuli.com` 没挂，是 `OPTIONS` 预检 403 且不下发 `Access-Control-Allow-Origin`；桌面 `app://huanjie` 下渲染进程直连被 CORS 拦，被误报成「无法连接到API服务器」。
+- 桌面新增主进程代理：流式走 `huanjie-api-stream-*` IPC（`net.fetch` + SSE 分片回推，玩家点停止会 abort 上游）；非流式走 `httpRequest` / `huanJieBridge.apiFetch`，移动走 CapacitorHttp，浏览器回落 fetch。Embedding 与生图一并收口到统一通道，`axios` 依赖移除。
+- 错误文案拆分：401、地址写错、网络不通不再混成一句。真实 Electron 端到端验证：福利 api 回报 `API错误 401: INVALID_API_KEY`，证明请求已到上游。
+
+### 正文生图与三类渠道
+
+- `APIUsageType` 拆成 `image_portrait` / `image_scene` / `image_private`，三者在 API 页各有开关与渠道下拉，可在统一分配里单独指派；老 `image` 指派迁到肖像生图。
+- 三类共用 `imageTemplates.imageStylePrompt()` 的子画风文字，改模板三处一起变；正文插图另带角色图像锚点，人物不漂移。
+- 新增 `sceneImagePrompt.ts` / `sceneImageService.ts` / `startSceneImageTask`：正文落库后按回合号后台出图，完成后把 `imageId` 回挂 `GameMessage`，全局提示；同一回合去重。**正文生图默认关闭**，避免每回合无提示计费；隐私生图沿用原有后台部位任务，只改走 `image_private`。
+- `GameMessage` 加 `imageId`，主面板当前与历史回合按需显示插图；图片本体仍在 IndexedDB，存档只存 id。
+
+### 结构筛查收尾与文案
+
+- 当前回合与历史共用多层前缀剥离，修掉「当前多一段【环境】、滚进历史就消失」；局外打开设置页不再因 `toSaveData()` 打三条 `console.error`。
+- 现代世界地图 `reality.json` 的 176 处地点描述改写为条目体，清掉百科腔、`**` 残渣与 `$3650$` 式数学包裹；创角简介与「灵兽亲和」词条补掉两处漏改套话。结构校验（104 子区 / 106 兴趣点）通过。
+- 文档数据校正：eslint warning 2181（2146 `no-explicit-any` + 35 `no-restricted-imports`）；循环依赖剔除注释误报后是 3 组；APK 大小按 `47,783,658 字节 = 45.6 MiB / 47.8 MB` 写清单位。
+
+### 闸门与产物
+
+- `tsc --noEmit` 0 错、eslint 0 error、`test:all` 50/50、`npm run build` 成功。新增 `test:apibinary`（15 项）、`test:sceneimage`（16 项），`test:apiselect` 扩到 23 项，任务中心回归扩到 67 项。
+- 版本号 2.0.0 → 2.1.0；Android `versionCode 200 → 210` / `versionName 2.1.0`。
+
 ## V2.0.0 (2026-12-05)
 
 架构重构转为正式开发主线，并带上 1.1.5、1.1.6 两次未发版的改动。世界、剧情、数值、提示词、存档格式一律未动，老存档可直接读取；变的只有代码放在哪、写存档走哪条路，以及下面三个界面问题。
