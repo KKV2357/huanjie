@@ -198,8 +198,8 @@ export function isEmbeddingFunctionEnabled(): boolean {
 }
 
 /**
- * 读取 API 管理中分配给 Embedding 的独立 API。
- * 开关关闭、未分配（回落到 default）或缺少地址/Key/模型时返回 null。
+ * 读取 API 管理中可用的 Embedding 渠道。
+ * 开关关闭、池子里没有向量渠道（或旧数据回落成 'default'）、缺少地址/Key/模型时返回 null。
  * @param apiIdOverride 指定使用某个 API 配置（可选）
  */
 export function resolveEmbeddingConfig(apiIdOverride?: string): EmbeddingRequestConfig | null {

@@ -137,7 +137,7 @@
         </div>
         <dl class="ans-kv">
           <dt>通道</dt>
-          <dd>{{ state.mode === 'nsfw' ? `NSFW · ${nsfwApiName || '未选择 API2'}` : `常态 · ${currentMain?.name || '默认 API'}` }}</dd>
+          <dd>{{ state.mode === 'nsfw' ? `NSFW · ${nsfwApiName || '未选择 API2'}` : `常态 · ${currentMain?.name || '主流程 API'}` }}</dd>
           <dt>最近判定</dt>
           <dd>
             {{ state.lastReason }}

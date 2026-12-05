@@ -1,5 +1,5 @@
 /**
- * API 管理：生成方式设置（流式 / 分步 / 重试 / 成人内容）、连接测试、模型列表、增改删与同步默认 API。
+ * API 管理：生成方式设置（流式 / 分步 / 重试 / 成人内容）、连接测试、模型列表、增改删与同步主流程 API。
  */
 import { ref, watch } from 'vue';
 import { useAPIManagementStore, type APIConfig, type APIUsageType } from '@/app/stores/apiManagementStore';
@@ -70,14 +70,15 @@ export function useApiManager() {
   };
   const saveNsfw = () => saveGameSettings({ enableNsfwMode: nsfw.value, nsfwGenderFilter: nsfwGender.value });
 
-  /** 酒馆模式下默认 API 显示为「酒馆 API」 */
+  /** 酒馆模式下没有独立渠道时显示为「酒馆 API」 */
   const displayName = (api: APIConfig) => (inTavern.value && api.id === 'default' ? '酒馆 API' : api.name);
 
-  /** 可开关的功能关掉时不算「已分配」。叙事检索还要求指定独立 Embedding API，默认聊天模型不算。 */
+  /** 可开关的功能关掉时不算「已分配」。叙事检索还要求有可用的向量渠道，聊天模型不能顶替。 */
   const isActive = (type: APIUsageType) => {
     if (type === 'instruction_generation') return split.value;
     if (type === 'text_optimization') return store.isFunctionEnabled('text_optimization');
-    if (type === 'embedding') return store.isFunctionEnabled('embedding') && assignmentApiId(type) !== 'default';
+    // 2.0.0 起「未指定」会自动挑第一条向量渠道，所以这里问的是「有没有」，不是「有没有手动指定」
+    if (type === 'embedding') return store.isFunctionEnabled('embedding') && !!store.getAPIForType('embedding');
     return true;
   };
   const assignmentApiId = (type: APIUsageType) => store.apiAssignments.find((a) => a.type === type)?.apiId ?? 'default';
@@ -126,9 +127,14 @@ export function useApiManager() {
     toast.success(`主流程已切换到 ${displayName(api)}。沿用主流程的功能会一起走它。`);
   };
 
-  /** 默认 API 同步到 aiService（主流程读它） */
-  const syncDefault = () => {
-    const d = store.apiConfigs.find((a) => a.id === 'default');
+  /**
+   * 把主流程实际使用的 API 同步给 aiService（网页端「一条都没分配」时的兜底配置）。
+   *
+   * 2.0.0 之前这里读的是 id='default' 那条内置占位条目；现在没有这条了，
+   * 直接问 store 主流程此刻用谁（未指定时会自动挑一条可用渠道）。
+   */
+  const syncMainApi = () => {
+    const d = store.getAPIForType('main');
     if (!d) return;
     aiService.saveConfig({
       mode: 'custom',
@@ -241,16 +247,16 @@ export function useApiManager() {
         negativePrompt: draft.negativePrompt,
       });
     }
-    syncDefault();
+    syncMainApi();
   };
 
   const remove = (id: string) => {
-    if (id === 'default') throw new Error('不能删除默认 API 配置');
+    // 没有「默认 API」这种删不掉的条目了，任何一条都能删；用到它的功能改回「未指定」
     store.deleteAPI(id);
   };
 
   return {
     store, inTavern, streaming, split, retry, nsfw, nsfwGender, load, saveSplit, saveRetry, saveNsfw,
-    displayName, isActive, assignedTo, assignmentOf, assign, useForChat, setEmbeddingEnabled, syncDefault, testing, testResults, test, fetchModels, save, remove,
+    displayName, isActive, assignedTo, assignmentOf, assign, useForChat, setEmbeddingEnabled, syncMainApi, testing, testResults, test, fetchModels, save, remove,
   };
 }

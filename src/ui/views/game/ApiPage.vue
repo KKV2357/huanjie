@@ -27,7 +27,6 @@
                   <span class="gm-row-main">
                     <span class="gm-row-title">
                       {{ m.displayName(api) }}
-                      <SealBadge v-if="api.id === 'default'" tone="gold">默认</SealBadge>
                     </span>
                     <span class="gm-row-sub">
                       {{ providerName(api.provider) }} · {{ api.model }}
@@ -37,7 +36,7 @@
                   </span>
                   <span class="status" :class="m.testResults.value[api.id] || 'unknown'" :title="statusText(api.id)"></span>
                 </button>
-                <label v-if="api.id !== 'default'" class="gm-switch row-switch" :title="api.enabled ? '已启用' : '已停用'">
+                <label class="gm-switch row-switch" :title="api.enabled ? '已启用' : '已停用'">
                   <input type="checkbox" :checked="api.enabled" :aria-label="`启用 ${api.name}`" @change="m.store.toggleAPI(api.id)" />
                   <span></span>
                 </label>
@@ -61,7 +60,7 @@
                 </div>
               </header>
 
-              <p v-if="m.inTavern.value && selected.id === 'default'" class="d-note"><Beer :size="14" />酒馆环境下，默认 API 由酒馆管理。</p>
+              <p v-if="m.inTavern.value" class="d-note"><Beer :size="14" />酒馆环境下，正文走酒馆自己的 API；这里配的是辅助功能可选的独立渠道。</p>
               <dl class="gm-kv d-kv">
                 <dt>模型</dt><dd>{{ selected.model }}</dd>
                 <template v-if="preset(selected)"><dt>规格</dt><dd>{{ preset(selected)!.context }} · 输出 {{ preset(selected)!.maxOutput }}</dd></template>
@@ -98,10 +97,10 @@
                 <Loader2 v-if="m.testing.value === selected.id" :size="15" class="cc-spin" /><FlaskConical v-else :size="15" /><span>测试连接</span>
               </button>
               <button type="button" class="cc-btn" @click="openEditor(selected)"><Pencil :size="15" /><span>编辑</span></button>
-              <button v-if="selected.id !== 'default'" type="button" class="cc-btn danger" @click="removeApi(selected)"><Trash2 :size="15" /><span>删除</span></button>
+              <button type="button" class="cc-btn danger" @click="removeApi(selected)"><Trash2 :size="15" /><span>删除</span></button>
             </footer>
           </div>
-          <EmptyState v-else glyph="契" title="选择一个 API" compact />
+          <EmptyState v-else glyph="契" :title="ownApis.length ? '选择一个 API' : '还没有配置 API'" compact />
         </template>
       </ListDetail>
 
@@ -427,7 +426,8 @@ const tabs = computed(() => [
 ]);
 
 const ownApis = computed(() => m.store.apiConfigs);
-const others = computed(() => ownApis.value.filter((a) => a.id !== 'default'));
+/** 原先用来排除那条不可删的「默认API」；现在列表里只有玩家自己加的，等同全部 */
+const others = ownApis;
 const isChatProvider = (provider?: APIProvider) => !isEmbeddingProvider(provider) && !isImageProvider(provider);
 const channelKind = (provider?: APIProvider) => (isImageProvider(provider) ? '生图渠道' : isEmbeddingProvider(provider) ? '向量模型' : '对话模型');
 const chatEnabled = computed(() => m.store.enabledAPIs.filter((a) => isChatProvider(a.provider)));
@@ -435,21 +435,21 @@ const ownChatEnabled = computed(() => chatEnabled.value);
 const ownChatOthers = computed(() => others.value.filter((a) => isChatProvider(a.provider)));
 const embeddingChoices = computed(() => others.value.filter((a) => EMBEDDING_USABLE.includes(a.provider)));
 const imageChoices = computed(() => others.value.filter((a) => isImageProvider(a.provider)));
-const canSwitchTo = (api: APIConfig) => isChatProvider(api.provider) && !(m.inTavern.value && api.id === 'default');
-const isCurrentMain = (api: APIConfig) => !m.inTavern.value && m.assignmentOf('main') === api.id;
+const canSwitchTo = (api: APIConfig) => isChatProvider(api.provider);
+const isCurrentMain = (api: APIConfig) => !m.inTavern.value && pub.resolveApi('main')?.id === api.id;
 
 // ─── 调用概览 ───
 /** 显示功能实际走的 API：沿用主流程的功能显示主流程那个 */
 const apiLabel = (type: APIUsageType) => {
   const api = pub.resolveApi(type);
-  if (m.inTavern.value && (!api || api.id === 'default')) return '酒馆 API';
-  return api ? `${m.displayName(api)} · ${api.model}` : '默认 API';
+  if (m.inTavern.value && !api) return '酒馆 API';
+  return api ? `${m.displayName(api)} · ${api.model}` : '未指定';
 };
 const chain = computed(() => {
   const split = m.split.value;
   const polish = m.store.isFunctionEnabled('text_optimization');
   const ragOn = m.store.isFunctionEnabled('embedding');
-  const ragReady = ragOn && m.assignmentOf('embedding') !== 'default';
+  const ragReady = ragOn && !!pub.resolveApi('embedding');
   return [
     { key: 'main', step: '1', name: split ? '正文与选项' : '正文、选项与指令', api: apiLabel('main'), on: true },
     { key: 'instruction_generation', step: '2', name: '游戏指令', api: apiLabel('instruction_generation'), on: split },
@@ -461,7 +461,8 @@ const chain = computed(() => {
 const callsPerTurn = computed(() => 1 + (m.split.value ? 1 : 0) + (m.store.isFunctionEnabled('text_optimization') ? 1 : 0));
 
 // ─── 列表 / 详情 ───
-const selectedId = ref('default');
+/** 空字符串表示「还没点过任何一条」，selected 会回落到列表第一条；列表为空时详情区显示空态 */
+const selectedId = ref('');
 const detailOpen = ref(false);
 const selected = computed(() => ownApis.value.find((a) => a.id === selectedId.value) || ownApis.value[0] || null);
 const pick = (id: string) => {
@@ -473,7 +474,7 @@ const preset = (api: APIConfig) => findModelPreset(api.provider, api.model);
 
 const setJson = (api: APIConfig, on: boolean) => {
   m.store.updateAPI(api.id, { forceJsonOutput: on });
-  if (api.id === 'default') m.syncDefault();
+  m.syncMainApi();
   toast.success(on ? '已启用强制 JSON' : '已关闭强制 JSON');
 };
 const setMode = (f: APIUsageType, mode: 'raw' | 'standard') => {
@@ -482,11 +483,11 @@ const setMode = (f: APIUsageType, mode: 'raw' | 'standard') => {
 };
 
 const removeApi = async (api: APIConfig) => {
-  const ok = await confirmDialog({ title: '删除 API', message: `删除「${api.name}」？使用它的功能会自动回退到默认 API。`, confirmText: '删除', danger: true });
+  const ok = await confirmDialog({ title: '删除 API', message: `删除「${api.name}」？用到它的功能会改回「跟随主流程」，由系统自动挑一条可用渠道。`, confirmText: '删除', danger: true });
   if (!ok) return;
   try {
     m.remove(api.id);
-    selectedId.value = 'default';
+    selectedId.value = '';
     toast.success('已删除');
   } catch (e) {
     toast.error((e as Error).message);
@@ -580,7 +581,7 @@ const importCfg = () => {
     if (!f) return;
     try {
       m.store.importConfig(JSON.parse(await f.text()));
-      m.syncDefault();
+      m.syncMainApi();
       toast.success('API 配置已导入');
     } catch {
       toast.error('导入失败，请检查文件格式');

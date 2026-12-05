@@ -8,6 +8,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { API_PROVIDER_PRESETS, type APIProvider, type ThinkingLevel } from '@/engine/ai/aiService';
+import { apiKindOfUsage, pickApiByKind } from '@/engine/ai/apiSelection';
 
 export interface APIConfig {
   id: string;
@@ -124,6 +125,16 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
     return { ...config, model: API_PROVIDER_PRESETS.openai.defaultModel };
   };
 
+  /**
+   * 「未指定」的哨兵值。
+   *
+   * 2.0.0 之前，store 会在首次加载时 push 一条 id='default' 的「默认API」占位条目
+   * （openai 地址、空 Key、不能删、不能停用），所有功能默认指向它。它其实没有任何
+   * 实际配置，只是让「没选过 API」有个落点，于是列表里永远多出一条点开是空的卡片。
+   *
+   * 现在这条占位条目不再创建，'default' 只作为**分配表里的字符串**表示「不指定」：
+   * 未指定时由 getAPIForType 自动挑一个同类可用渠道。配置列表里可以有零条 API。
+   */
   const DEFAULT_API_ASSIGNMENTS: APIAssignment[] = [
     { type: 'main', apiId: 'default' },
     { type: 'memory_summary', apiId: 'default' },
@@ -161,6 +172,46 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
     { type: 'image_anchor', enabled: false },  // 锚点抽取默认走规则版，交给模型要额外调用
     { type: 'image', enabled: false }
   ];
+
+  /**
+   * 老存档里那条内置占位条目是不是「出厂空壳」。
+   * 判据：没有 Key，且地址与模型都还是 openai 预设的出厂值。
+   * 只要填过 Key（哪怕地址没改），就当作用户真在用的配置 —— 迁移成普通条目，绝不丢。
+   */
+  const isFactoryPlaceholder = (c: APIConfig): boolean => {
+    if (String(c.apiKey || '').trim()) return false;
+    const preset = API_PROVIDER_PRESETS[c.provider] || API_PROVIDER_PRESETS.openai;
+    const sameUrl = String(c.url || '').trim() === String(preset.url || '').trim();
+    const sameModel = String(c.model || '').trim() === String(preset.defaultModel || '').trim();
+    return sameUrl && sameModel;
+  };
+
+  /**
+   * 迁移老存档里的「默认API」占位条目。
+   * - 出厂空壳：直接丢掉（这就是本次要删的东西）
+   * - 填过配置：改成普通条目（新 id），主流程原先指向它，一并改过去
+   * @returns 迁移后的新 id；没有迁移则 null
+   */
+  const migrateLegacyDefaultEntry = (): string | null => {
+    const legacy = apiConfigs.value.find((c) => c.id === 'default');
+    if (!legacy) return null;
+
+    if (isFactoryPlaceholder(legacy)) {
+      apiConfigs.value = apiConfigs.value.filter((c) => c.id !== 'default');
+      return null;
+    }
+
+    // 沿用旧 id 会让后续「不能删默认」之类的判断继续误伤它，所以换一个普通 id。
+    // 名称里的「默认API」也一并去掉，否则列表里仍像一条特殊条目。
+    const newId = `api_${Date.now()}_legacy`;
+    const name = String(legacy.name || '').trim();
+    apiConfigs.value = apiConfigs.value.map((c) =>
+      c.id === 'default'
+        ? { ...c, id: newId, name: !name || name === '默认API' ? '原默认渠道' : name }
+        : c,
+    );
+    return newId;
+  };
 
   // API配置列表
   const apiConfigs = ref<APIConfig[]>([]);
@@ -217,6 +268,9 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
         }
         apiConfigs.value = (data.apiConfigs || []).map((config: APIConfig) => normalizeOpenAIConfig(normalizeDeepSeekConfig(config)));
 
+        // 清掉老存档里的「默认API」占位条目；填过配置的转成普通条目
+        const migratedDefaultId = migrateLegacyDefaultEntry();
+
         const knownTypes = new Set(DEFAULT_API_ASSIGNMENTS.map(a => a.type));
         const mergedAssignments = new Map<APIUsageType, APIAssignment>();
         DEFAULT_API_ASSIGNMENTS.forEach(a => mergedAssignments.set(a.type, { ...a }));
@@ -229,11 +283,14 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
           mergedAssignments.set(type, { type, apiId });
         }
 
-        // 如果保存的apiId不存在，回退default
+        // 如果保存的apiId不存在，回退 default（= 未指定，由 getAPIForType 自动挑）
         const existingApiIds = new Set((apiConfigs.value || []).map((c: any) => c?.id).filter(Boolean));
         const normalizedAssignments = DEFAULT_API_ASSIGNMENTS.map(a => {
           const current = mergedAssignments.get(a.type) || a;
-          const apiId = existingApiIds.has(current.apiId) ? current.apiId : 'default';
+          let apiId = existingApiIds.has(current.apiId) ? current.apiId : 'default';
+          // 老存档的主流程原先就是那条内置占位条目，迁移后要跟着指过去，
+          // 否则主流程会突然变成「未指定」。
+          if (apiId === 'default' && a.type === 'main' && migratedDefaultId) apiId = migratedDefaultId;
           return { type: a.type, apiId };
         });
         apiAssignments.value = normalizedAssignments;
@@ -270,21 +327,9 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
         saveToStorage();
       }
 
-      // 如果没有配置，添加默认配置
-      if (apiConfigs.value.length === 0) {
-        apiConfigs.value.push({
-          id: 'default',
-          name: '默认API',
-          provider: 'openai',
-          url: 'https://api.openai.com',
-          apiKey: '',
-          model: API_PROVIDER_PRESETS.openai.defaultModel,
-          temperature: 0.7,
-          maxTokens: API_PROVIDER_PRESETS.openai.defaultMaxTokens || 16000,
-          thinkingLevel: 'default',
-          enabled: true
-        });
-      }
+      // 注意：这里不再自动塞一条「默认API」占位条目。
+      // 没有配置就是空列表 —— 界面显示「还没有配置任何 API」，由玩家自己加。
+      // 未指定（'default'）时怎么跑，交给 getAPIForType 自动挑一个可用渠道。
     } catch (error) {
       console.error('[API管理] 加载配置失败:', error);
     }
@@ -330,11 +375,8 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
   const mainApiId = computed(() => apiAssignments.value.find((a) => a.type === 'main')?.apiId ?? 'default');
 
   const deleteAPI = (id: string) => {
-    // 不能删除默认API
-    if (id === 'default') {
-      throw new Error('不能删除默认API配置');
-    }
-    // 如果有功能使用了这个API，将它们改回默认API
+    // 2.0.0 起没有「默认API」这条不可删的条目了，任何一条都能删。
+    // 用到它的功能改回「未指定」，由 getAPIForType 自动挑一条可用渠道。
     apiAssignments.value.forEach(assignment => {
       if (assignment.apiId === id) {
         assignment.apiId = 'default';
@@ -356,18 +398,34 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
     saveToStorage();
   };
 
-  // 获取功能使用的API配置
+  /**
+   * 某功能实际用哪条 API。界面显示与 aiService 路由共用这一个判定。
+   *
+   * 顺序：
+   * 1. 分配表指定了某条、且它还在且启用 → 就用它
+   * 2. 没指定（'default'）或所指条目已删/停用 → 对话类功能跟随主流程
+   * 3. 主流程也没指定 → 按用途挑第一条可用的同类渠道（对话类优先挑有 Key 的）
+   * 4. 池子里没有同类渠道 → null，由调用方提示「还没配置 API」
+   *
+   * 之所以要第 3 步：2.0.0 起不再内置「默认API」占位条目，
+   * 「没指定」必须有个可用的落点，否则只加了一条 API、没手动分配就连不上。
+   */
   const getAPIForType = (type: APIUsageType): APIConfig | null => {
-    const assignment = apiAssignments.value.find(a => a.type === type);
-    if (!assignment) return null;
+    const id = apiAssignments.value.find(a => a.type === type)?.apiId;
+    const assigned = id && id !== 'default'
+      ? apiConfigs.value.find(a => a.id === id && a.enabled)
+      : undefined;
+    if (assigned) return assigned;
 
-    const api = apiConfigs.value.find(a => a.id === assignment.apiId && a.enabled);
-    if (!api) {
-      // 如果找不到或未启用，返回默认API
-      return apiConfigs.value.find(a => a.id === 'default') || null;
+    const kind = apiKindOfUsage(type);
+
+    // 对话类未指定：跟随主流程
+    if (type !== 'main' && kind === 'chat') {
+      const main = getAPIForType('main');
+      if (main) return main;
     }
 
-    return api;
+    return pickApiByKind(apiConfigs.value, kind);
   };
 
   // 切换API启用状态
@@ -448,6 +506,7 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
   // 导入配置
   const importConfig = (data: any) => {
     try {
+      let importedLegacyId: string | null = null;
       if (data.apiConfigs && Array.isArray(data.apiConfigs)) {
         // 不含 Key 的配置（如云端同步来的）沿用本机同 ID 配置的 Key
         const localKeys = new Map(apiConfigs.value.map(c => [c.id, c.apiKey]));
@@ -456,9 +515,15 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
             ...c,
             apiKey: c.apiKey || localKeys.get(c.id) || '',
           }));
+        // 导入的如果是旧版本导出的配置，里面还带着「默认API」占位条目，同样迁移掉
+        importedLegacyId = migrateLegacyDefaultEntry();
       }
       if (data.apiAssignments && Array.isArray(data.apiAssignments)) {
-        apiAssignments.value = data.apiAssignments;
+        apiAssignments.value = data.apiAssignments.map((a: APIAssignment) =>
+          importedLegacyId && a?.type === 'main' && a?.apiId === 'default'
+            ? { ...a, apiId: importedLegacyId }
+            : a,
+        );
       }
       if (data.functionModes && Array.isArray(data.functionModes)) {
         functionModes.value = data.functionModes;

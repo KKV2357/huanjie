@@ -19,15 +19,10 @@ export function useApiRouting() {
     if (!inTavern) return store.mainApiId;
     return store.apiAssignments.find((a) => a.type === 'memory_summary')?.apiId ?? 'default';
   });
-  const activeApi = computed(() => store.apiConfigs.find((api) => api.id === activeId.value) || null);
+  const activeApi = computed(() => store.getAPIForType('main'));
 
-  /** 功能实际走哪个 API：选了「沿用主流程」或所选 API 停用时跟随主流程，和 aiService 的路由一致 */
-  const resolveApi = (type: APIUsageType): APIConfig | null => {
-    const id = store.apiAssignments.find((a) => a.type === type)?.apiId ?? 'default';
-    const api = store.apiConfigs.find((a) => a.id === id && a.enabled) || null;
-    if (type !== 'main' && (!api || api.id === 'default')) return resolveApi('main');
-    return api || store.apiConfigs.find((a) => a.id === 'default') || null;
-  };
+  /** 功能实际走哪个 API：判定集中在 store.getAPIForType，界面与 aiService 共用同一份 */
+  const resolveApi = (type: APIUsageType): APIConfig | null => store.getAPIForType(type);
 
   /** 下拉框切换主流程：酒馆里主流程不能换，只能改辅助功能 */
   const selectMain = (apiId: string) => {

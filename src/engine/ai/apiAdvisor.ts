@@ -392,7 +392,7 @@ export function advise(input: AdvisorInput): AdvisorResult {
     const need = FUNCTION_NEEDS[type];
     const currentApiId = assignments[type] ?? FALLBACK_ID;
     const current = profiles.find((p) => p.apiId === currentApiId);
-    const currentName = current?.name ?? (currentApiId === FALLBACK_ID ? '默认 API' : '未分配');
+    const currentName = current?.name ?? (currentApiId === FALLBACK_ID ? '跟随主流程' : '未分配');
 
     const scored = usable
       .map((profile) => {
@@ -425,10 +425,10 @@ export function advise(input: AdvisorInput): AdvisorResult {
 
     // 当前分配的问题
     if (current && current.kind !== need.kind && scored.length) {
-      blockers.push(`当前分配的「${current.name}」渠道类型不符，实际会退回默认 API`);
+      blockers.push(`当前分配的「${current.name}」渠道类型不符，实际会退回主流程`);
     }
     if (current && current.kind === need.kind && !current.enabled) {
-      blockers.push(`当前分配的「${current.name}」已停用，实际会退回默认 API`);
+      blockers.push(`当前分配的「${current.name}」已停用，实际会退回主流程`);
     }
     if (need.needsJson && current && current.kind === 'chat' && !current.jsonCapable) {
       blockers.push('当前分配不支持 JSON 模式，格式偶发跑偏时建议换一个');

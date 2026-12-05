@@ -69,7 +69,8 @@
     "dist:portable": "npm run build && electron-builder --win portable --x64",
     "test:kernel": "node scripts/test-command-kernel.mjs",
     "test:all": "node scripts/runAllTests.mjs",
-    "test:realm": "node scripts/test-realm-progress.mjs"
+    "test:realm": "node scripts/test-realm-progress.mjs",
+    "test:apiselect": "node scripts/test-api-selection.mjs"
   },
   "build": {
     "appId": "local.huanjie.portable",

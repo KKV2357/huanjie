@@ -11,6 +11,15 @@
   - 顺带修掉一个更深的坑：`requiredProgressFor` 对「认不出的境界」返回的是凡人门槛 100（不是 0），原先 `requiredProgressFor(...) || 存档值` 的兜底永远取不到存档值，自创境界的进度会被固定按 100 点算（恒 100%）。改用 `normalizeRealmKey` 先判是否认识，认不出才回落存档值。
 - **手机版创角页顶栏过宽**：窄屏下三个预设按钮各折一行、天道点单独一行，顶栏被撑到约 180px。`@media (max-width: 768px)` 改为两行布局（标题一行；天道点 + 三个均分按钮一行），实测 92px，且无横向溢出。
 
+### API 配置：删掉内置的「默认API」占位条目
+
+- **它是什么**：store 首次加载会 push 一条 `id='default'` 的配置（openai 地址、空 Key、`name='默认API'`），所有功能默认指向它。它没有任何真实配置，点开是空的，却在「我的 API」里永远占一行，且不能删、不能停用、不能关。
+- **为什么能删**：`'default'` 在分配表里本来只是「未指定」的哨兵字符串，不要求真有一条配置存在。删掉配置对象后，这个语义原样保留。
+- **删掉后怎么跑**：`getAPIForType` 改为四级判定 —— 指定且可用 → 用它；未指定或是辅助功能 → 跟随主流程；主流程也没指定 → 按用途挑第一条可用同类渠道（对话类优先挑填了 Key 的，避免挑中没粘密钥的草稿）；池子里没有同类渠道 → `null`，界面提示「还没配置 API」。判定收口在 `engine/ai/apiSelection.ts`，界面与路由共用一份。
+- **老配置不丢**：升级时自动迁移那条 `default` —— 填过 Key 的转成普通条目（玩家改过的名称保留，仍叫「默认API」的改为「原默认渠道」），主流程跟着指过去；仍是出厂空壳（无 Key、地址与模型都是预设值）的直接丢弃。导入旧版导出的 JSON 时同样迁移。
+- **界面**：列表不再有「默认」徽标与那条点开空白的条目；功能分配下拉的「跟随默认 / 主流程」改为「跟随主流程（自动挑选）」，「会退回默认」改为「会退回主流程」。
+- **回归**：新增 `test:apiselect`（`engine/ai/apiSelection.ts`，20 项断言：类型严格、跳过停用、草稿不抢主流程、空池返回 null），测试总数 46 → 47。
+
 ### 结构
 
 - **12 个平层目录收成 6 层**，依赖只允许 `ui → app → platform → engine → shared / schema` 单向。原 `services/`（74 个文件）与 `utils/`（154 个文件）平铺的 228 个文件，按职责拆进 `engine/`（191）、`shared/`（41）、`platform/`（32）。
@@ -35,11 +44,11 @@
 
 ### 工程
 
-- 新增 `test:all` 总控（自动遍历 `package.json` 的 `test:*`），测试项 44 → 46（新增 `test:realm` 21 项断言）。
+- 新增 `test:all` 总控（自动遍历 `package.json` 的 `test:*`），测试项 44 → 47（新增 `test:realm` 21 项、`test:apiselect` 20 项断言）。
 - 测试脚手架部分收口到 `scripts/lib/testCompile.mjs`（10 个脚本已迁移，其余仍为各自独立编译）。
 - 版本号 1.1.6 → 2.0.0；Android `versionCode 116 → 200` / `versionName 2.0.0`。
 - 界面版本号不再手写 `'5.0'`，改为读取 `package.json`（`APP_VERSION`），显示为 `V2.0.0`。
-- 闸门：`tsc --noEmit` 零错误、`eslint src` 0 error / 2180 warning（均为既有 `no-explicit-any`）、46 项 `test:*` 全绿。
+- 闸门：`tsc --noEmit` 零错误、`eslint src` 0 error / 2180 warning（均为既有 `no-explicit-any`）、47 项 `test:*` 全绿。
 - 打包：桌面单文件 `release/幻界 2.0.0.exe`（140 MB）与 Android `app-release.apk`（47.8 MB，`versionCode 200 / versionName 2.0.0`，release 自签名）。
   - 坑一：`electron-builder` 在 WorkBuddy 宿主下会被 `NODE_OPTIONS` 注入的 safe-delete 垫片拦截（批量删 locales 超过 50 个即中止），需 `NODE_OPTIONS= npx electron-builder ...` 运行。
   - 坑二：**打 APK 必须用 JDK 21**。`capacitor-android` 要求 `source release 21`，用 JDK 17 会在 `:capacitor-android:compileReleaseJavaWithJavac` 报「无效源发行版: 21」。工具链在 `D:\dev-tools\huanjie-android`（`jdk21` + `sdk`）。

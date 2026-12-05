@@ -27,6 +27,8 @@ interface SeedShape {
 /**
  * 是否「等于没配」。
  * 判据比「有没有 Key」更保守：只要存在任何一条不是「空壳默认 API」的配置，就算配过了。
+ * 注：2.0.0 起不再生成 id='default' 的占位条目，新数据里列表为空即为空；
+ * 这里保留那条判断只是为了兼容升级前留下的旧数据。
  */
 function isEffectivelyEmpty(raw: string | null): boolean {
   if (!raw) return true;
@@ -34,7 +36,7 @@ function isEffectivelyEmpty(raw: string | null): boolean {
     const data = JSON.parse(raw) as SeedShape;
     const list = Array.isArray(data?.apiConfigs) ? data.apiConfigs : [];
     if (list.length === 0) return true;
-    // store 首次加载会 push 一条 id='default'、没 Key 的占位项，这种才算空壳
+    // 旧版本会在首次加载时 push 一条 id='default'、没 Key 的占位项，这种才算空壳
     return list.every((c) => {
       if (!c) return true;
       if (c.id !== 'default') return false;

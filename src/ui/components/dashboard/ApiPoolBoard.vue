@@ -62,13 +62,13 @@
                 :aria-label="row.label"
                 @change="onAssign(row.type, ($event.target as HTMLSelectElement).value)"
               >
-                <option value="default">{{ t('跟随默认 / 主流程') }}</option>
+                <option value="default">{{ t('跟随主流程（自动挑选）') }}</option>
                 <optgroup v-if="compatible(row.type).length" :label="t('可用渠道')">
                   <option v-for="p in compatible(row.type)" :key="p.apiId" :value="p.apiId" :disabled="!p.enabled">
                     {{ p.name }}{{ p.enabled ? '' : t('（已停用）') }}
                   </option>
                 </optgroup>
-                <optgroup v-if="incompatible(row.type).length" :label="t('渠道不匹配（会退回默认）')">
+                <optgroup v-if="incompatible(row.type).length" :label="t('渠道不匹配（会退回主流程）')">
                   <option v-for="p in incompatible(row.type)" :key="p.apiId" :value="p.apiId">
                     {{ p.name }} · {{ p.model }}
                   </option>
@@ -154,7 +154,7 @@ function incompatible(type: APIUsageType): ApiCapabilities[] {
 function onAssign(type: APIUsageType, apiId: string) {
   try {
     store.assignAPI(type, apiId);
-    const name = apiId === 'default' ? t('默认 / 主流程') : store.apiConfigs.find((x) => x.id === apiId)?.name ?? apiId;
+    const name = apiId === 'default' ? t('主流程') : store.apiConfigs.find((x) => x.id === apiId)?.name ?? apiId;
     toast.success(`${FUNCTION_NAMES[type]} → ${name}`);
   } catch (e) {
     toast.error((e as Error).message);
