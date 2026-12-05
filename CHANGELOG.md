@@ -40,8 +40,9 @@
 - 版本号 1.1.6 → 2.0.0；Android `versionCode 116 → 200` / `versionName 2.0.0`。
 - 界面版本号不再手写 `'5.0'`，改为读取 `package.json`（`APP_VERSION`），显示为 `V2.0.0`。
 - 闸门：`tsc --noEmit` 零错误、`eslint src` 0 error / 2180 warning（均为既有 `no-explicit-any`）、46 项 `test:*` 全绿。
-- 打包：单文件桌面版 `release/幻界 2.0.0.exe`（140 MB）。移动端本轮未出包（本机无 JDK / Android SDK）。
-  - 注意：`electron-builder` 在 WorkBuddy 宿主下会被 `NODE_OPTIONS` 注入的 safe-delete 垫片拦截（批量删 locales 超过 50 个即中止），需 `NODE_OPTIONS= npx electron-builder ...` 运行。
+- 打包：桌面单文件 `release/幻界 2.0.0.exe`（140 MB）与 Android `app-release.apk`（47.8 MB，`versionCode 200 / versionName 2.0.0`，release 自签名）。
+  - 坑一：`electron-builder` 在 WorkBuddy 宿主下会被 `NODE_OPTIONS` 注入的 safe-delete 垫片拦截（批量删 locales 超过 50 个即中止），需 `NODE_OPTIONS= npx electron-builder ...` 运行。
+  - 坑二：**打 APK 必须用 JDK 21**。`capacitor-android` 要求 `source release 21`，用 JDK 17 会在 `:capacitor-android:compileReleaseJavaWithJavac` 报「无效源发行版: 21」。工具链在 `D:\dev-tools\huanjie-android`（`jdk21` + `sdk`）。
 
 ### 已知遗留
 
