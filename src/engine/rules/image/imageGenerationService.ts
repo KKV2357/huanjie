@@ -1,8 +1,11 @@
 /**
  * 生图渠道。NAI 与 GPT 图片是独立类型，不走对话接口。
  * 连接测试只请求模型列表，不会触发生图。
+ *
+ * 所有请求统一走 platform/http 通道：桌面由主进程转发，绕开 app:// 下的 CORS；
+ * 移动走 CapacitorHttp；浏览器才用 fetch。之前这里直连 axios，桌面版必挂。
  */
-import axios from 'axios';
+import { httpFetchBuffer, httpRequest } from '@/platform/http/channel';
 import type { APIConfig } from '@/app/stores/apiManagementStore';
 import {
   buildGptImageBody,
@@ -27,16 +30,19 @@ function bearer(apiKey: string) {
   return { Authorization: `Bearer ${apiKey}` };
 }
 
-async function blobToDataUrl(blob: Blob): Promise<string> {
-  const buffer = await blob.arrayBuffer();
+function bytesToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+async function bufferToDataUrl(buffer: ArrayBuffer, mime?: string): Promise<string> {
   const bytes = new Uint8Array(buffer);
   let binary = '';
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
-  const mime = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/png';
-  return `data:${mime};base64,${btoa(binary)}`;
+  const type = mime && mime.startsWith('image/') ? mime : 'image/png';
+  return `data:${type};base64,${btoa(binary)}`;
 }
 
 function pngDataUrl(base64: string): string {
@@ -44,41 +50,34 @@ function pngDataUrl(base64: string): string {
   return `data:image/png;base64,${raw}`;
 }
 
+function toJsonOrText(text: string): any {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
 async function urlToDataUrl(url: string): Promise<string> {
   if (url.startsWith('data:image/')) return url;
-  const response = await axios.get(url, { responseType: 'blob', timeout: 60_000 });
-  return blobToDataUrl(response.data as Blob);
+  const r = await httpFetchBuffer({ url, method: 'GET', timeoutMs: 60_000 });
+  if (!r.ok) {
+    if (r.status === 0) throw new Error(r.error || '网络错误：无法连接到图片服务器');
+    throw new Error(`下载图片失败（HTTP ${r.status}）`);
+  }
+  return bufferToDataUrl(r.buffer, r.contentType);
 }
 
 export async function listImageModels(api: Pick<APIConfig, 'provider' | 'url' | 'apiKey'>): Promise<string[]> {
   const url = api.provider === 'nai' ? naiModelsUrl(api.url) : gptModelsUrl(api.url);
   const headers = { ...bearer(api.apiKey), Accept: 'application/json' };
-  let text: string;
-  // 桌面版走主进程代理：app:// 自定义源下直连会被 CORS 拦，模型列表同样拿不到。
-  const bridge = (window as any).huanJieBridge as
-    | {
-        apiFetch?: (p: {
-          url: string;
-          method: string;
-          headers: Record<string, string>;
-          timeoutMs: number;
-        }) => Promise<{ ok: boolean; status: number; text: string; error?: string }>;
-      }
-    | undefined;
-  if (bridge?.apiFetch) {
-    const r = await bridge.apiFetch({ url, method: 'GET', headers, timeoutMs: 20_000 });
-    if (!r.ok) throw new Error(r.status === 0 ? r.error || '网络错误' : `HTTP ${r.status}`);
-    text = r.text;
-  } else {
-    const response = await axios.get(url, { headers, timeout: 20_000 });
-    text = typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
+  const r = await httpRequest({ url, method: 'GET', headers, timeoutMs: 20_000 });
+  if (!r.ok) {
+    if (r.status === 0) throw new Error(r.error || '网络错误：无法连接到 API 服务器');
+    throw new Error(imageErrorMessage(toJsonOrText(r.text), r.status));
   }
-  let payload: any;
-  try {
-    payload = JSON.parse(text);
-  } catch {
-    throw new Error('模型列表接口返回的不是 JSON');
-  }
+  const payload = toJsonOrText(r.text);
+  if (typeof payload === 'string') throw new Error('模型列表接口返回的不是 JSON');
   const rows: unknown[] = Array.isArray(payload)
     ? payload
     : Array.isArray(payload?.data) ? payload.data
@@ -91,41 +90,32 @@ export async function listImageModels(api: Pick<APIConfig, 'provider' | 'url' | 
 
 export async function testImageConnection(api: Pick<APIConfig, 'provider' | 'url' | 'apiKey' | 'name'>): Promise<string[]> {
   if (!api.url?.trim() || !api.apiKey?.trim()) throw new Error('请先填写 API 地址和密钥');
-  try {
-    const models = await listImageModels(api);
-    if (!models.length) throw new Error('模型列表为空');
-    return models;
-  } catch (error) {
-    if (axios.isAxiosError(error) && error.response) {
-      throw new Error(imageErrorMessage(error.response.data, error.response.status));
-    }
-    throw error instanceof Error ? error : new Error('连接失败');
-  }
+  const models = await listImageModels(api);
+  if (!models.length) throw new Error('模型列表为空');
+  return models;
 }
 
 async function postOnce(url: string, body: unknown, headers: Record<string, string>, timeout: number) {
-  return axios.post(url, body, {
+  return httpRequest({
+    url,
+    method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/json', Accept: 'application/json' },
-    timeout,
-    validateStatus: () => true,
+    body: JSON.stringify(body),
+    timeoutMs: timeout,
   });
 }
 
 function decodePayload(data: ArrayBuffer): unknown {
-  const text = new TextDecoder().decode(data);
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
+  return toJsonOrText(new TextDecoder().decode(data));
 }
 
 async function postNai(url: string, body: unknown, headers: Record<string, string>, timeout: number) {
-  return axios.post(url, body, {
+  return httpFetchBuffer({
+    url,
+    method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/json', Accept: 'application/zip, application/json' },
-    timeout,
-    responseType: 'arraybuffer',
-    validateStatus: () => true,
+    body: JSON.stringify(body),
+    timeoutMs: timeout,
   });
 }
 
@@ -144,16 +134,15 @@ export async function generateNaiImage(api: APIConfig, prompt: string, size: str
   if (response.status === 429 || response.status === 503) {
     response = await postNai(url, body, headers, NAI_TIMEOUT);
   }
-  const payload = response.data as ArrayBuffer;
+  if (response.status === 0) throw new Error(response.error || '网络错误：无法连接到 API 服务器');
+  const payload = response.buffer;
   if (response.status !== 201 && response.status !== 200) {
     throw new Error(imageErrorMessage(decodePayload(payload), response.status));
   }
   const image = await readNaiPayload(payload);
   if (image?.base64) return { dataUrl: pngDataUrl(image.base64), seed: image.seed };
   if (image?.bytes) {
-    const copy = image.bytes.slice();
-    const blob = new Blob([copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.byteLength)], { type: image.mime });
-    return { dataUrl: await blobToDataUrl(blob), seed: image.seed };
+    return { dataUrl: await bufferToDataUrl(bytesToArrayBuffer(image.bytes), image.mime), seed: image.seed };
   }
   if (image?.url) return { dataUrl: await urlToDataUrl(image.url), seed: image.seed };
   throw new Error('生图接口没有返回图片');
@@ -161,11 +150,13 @@ export async function generateNaiImage(api: APIConfig, prompt: string, size: str
 
 export async function generateGptImage(api: APIConfig, prompt: string, size: string): Promise<GeneratedImage> {
   const body = buildGptImageBody({ prompt, model: api.model, size });
-  const response = await postOnce(gptImagesUrl(api.url), body, bearer(api.apiKey), GPT_TIMEOUT);
-  if (response.status < 200 || response.status >= 300) {
-    throw new Error(imageErrorMessage(response.data, response.status));
+  const r = await postOnce(gptImagesUrl(api.url), body, bearer(api.apiKey), GPT_TIMEOUT);
+  if (r.status === 0) throw new Error(r.error || '网络错误：无法连接到 API 服务器');
+  const payload = toJsonOrText(r.text);
+  if (r.status < 200 || r.status >= 300) {
+    throw new Error(imageErrorMessage(payload, r.status));
   }
-  const item = response.data?.data?.[0];
+  const item = payload?.data?.[0];
   if (item?.b64_json) return { dataUrl: pngDataUrl(String(item.b64_json)) };
   if (item?.url) return { dataUrl: await urlToDataUrl(String(item.url)) };
   throw new Error('生图接口没有返回图片');

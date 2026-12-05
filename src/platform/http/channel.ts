@@ -25,6 +25,20 @@ export interface NativeBridge {
     body?: string;
     timeoutMs: number;
   }) => Promise<BridgeFetchResult>;
+  /** 二进制响应（生图返回 ZIP / PNG），主进程用 base64 跨 IPC 传回来 */
+  apiFetchBinary?: (payload: {
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    body?: string;
+    timeoutMs: number;
+  }) => Promise<{
+    ok: boolean;
+    status: number;
+    base64: string;
+    contentType?: string;
+    error?: string;
+  }>;
   /** 流式转发（SSE）：先 onApiStream 注册，再 apiStreamStart */
   apiStreamStart?: (payload: {
     requestId: number;
@@ -60,6 +74,15 @@ export interface ChannelResponse {
   text: string;
   error?: string;
   /** 实际走通的通道，排查问题时很有用 */
+  via: 'bridge' | 'capacitor' | 'fetch';
+}
+
+export interface ChannelBufferResponse {
+  ok: boolean;
+  status: number;
+  buffer: ArrayBuffer;
+  contentType: string;
+  error?: string;
   via: 'bridge' | 'capacitor' | 'fetch';
 }
 
@@ -157,6 +180,117 @@ export async function httpRequest(req: ChannelRequest): Promise<ChannelResponse>
       text: '',
       error: error instanceof Error ? error.message : String(error),
       via: 'fetch',
+    };
+  }
+}
+
+function base64ToBuffer(base64: string): ArrayBuffer {
+  const binary = atob(base64 || '');
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
+
+function unknownToBuffer(data: unknown): ArrayBuffer {
+  if (data instanceof ArrayBuffer) return data;
+  if (ArrayBuffer.isView(data)) {
+    return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+  }
+  // Capacitor 遇到 application/json 会忽略 responseType 直接给对象，这里原样编码回去。
+  const text = typeof data === 'string' ? data : JSON.stringify(data ?? '');
+  const bytes = new TextEncoder().encode(text);
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+/**
+ * 发一个需要二进制响应的请求（生图返回 ZIP / PNG）。
+ *
+ * 和 httpRequest 一样三级降级，只是桌面的主进程通道多带一个 base64 字段：
+ * IPC 不能直接可靠地传 ArrayBuffer，转 base64 最稳。
+ */
+export async function httpFetchBuffer(req: ChannelRequest): Promise<ChannelBufferResponse> {
+  const method = req.method ?? 'GET';
+  const headers = req.headers ?? {};
+  const timeoutMs = Math.min(Math.max(req.timeoutMs ?? DEFAULT_TIMEOUT, 1000), 120000);
+  const empty = new ArrayBuffer(0);
+
+  const bridge = getNativeBridge();
+  if (bridge?.apiFetchBinary) {
+    try {
+      const r = await bridge.apiFetchBinary({ url: req.url, method, headers, body: req.body, timeoutMs });
+      return {
+        ok: r.ok,
+        status: r.status,
+        // 失败响应也要留着 body：上游常把错误原因放在 JSON 里
+        buffer: base64ToBuffer(r.base64),
+        contentType: r.contentType || '',
+        ...(r.error ? { error: r.error } : {}),
+        via: 'bridge',
+      };
+    } catch (error) {
+      return {
+        ok: false, status: 0, buffer: empty, contentType: '',
+        error: error instanceof Error ? error.message : String(error), via: 'bridge',
+      };
+    }
+  }
+
+  if (isCapacitorNative()) {
+    try {
+      const { CapacitorHttp } = await import('@capacitor/core');
+      const res = await CapacitorHttp.request({
+        url: req.url,
+        method,
+        headers,
+        data: req.body,
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs,
+        responseType: 'arraybuffer',
+      });
+      const headersOut = res.headers || {};
+      const contentType = Object.keys(headersOut).find((k) => k.toLowerCase() === 'content-type');
+      return {
+        ok: res.status >= 200 && res.status < 300,
+        status: res.status,
+        buffer: unknownToBuffer(res.data),
+        contentType: contentType ? String(headersOut[contentType] || '') : '',
+        via: 'capacitor',
+      };
+    } catch (error) {
+      return {
+        ok: false, status: 0, buffer: empty, contentType: '',
+        error: error instanceof Error ? error.message : String(error), via: 'capacitor',
+      };
+    }
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const abortRelay = () => controller.abort();
+    req.signal?.addEventListener('abort', abortRelay);
+    try {
+      const res = await fetch(req.url, {
+        method,
+        headers,
+        ...(req.body !== undefined ? { body: req.body } : {}),
+        signal: controller.signal,
+      });
+      return {
+        ok: res.ok,
+        status: res.status,
+        buffer: await res.arrayBuffer(),
+        contentType: res.headers.get('content-type') || '',
+        via: 'fetch',
+      };
+    } finally {
+      clearTimeout(timer);
+      req.signal?.removeEventListener('abort', abortRelay);
+    }
+  } catch (error) {
+    return {
+      ok: false, status: 0, buffer: empty, contentType: '',
+      error: error instanceof Error ? error.message : String(error), via: 'fetch',
     };
   }
 }

@@ -1,4 +1,4 @@
-import axios from 'axios';
+import { httpRequest } from '@/platform/http/channel';
 import type { APIProvider } from '@/engine/ai/aiService';
 
 export interface EmbeddingRequestConfig {
@@ -10,6 +10,43 @@ export interface EmbeddingRequestConfig {
 
 /** Embedding 请求超时：RAG 只是增强，不能无限期阻塞主剧情请求 */
 export const EMBEDDING_TIMEOUT_MS = 20_000;
+
+/**
+ * Embedding 的 JSON 请求统一走 HTTP 通道。
+ * 桌面由主进程转发，绕开 app:// 下的 CORS（福利站那类中转同样不给 ACAO）；
+ * 浏览器版回落到 fetch。错误在建筑层就包装好，testEmbeddingConnection 不必再认 AxiosError。
+ */
+async function postEmbeddingJson(url: string, apiKey: string, body: unknown): Promise<any> {
+  const r = await httpRequest({
+    url,
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+    timeoutMs: EMBEDDING_TIMEOUT_MS,
+  });
+  if (!r.ok) {
+    if (r.status === 0) {
+      const raw = r.error || '网络错误：无法连接到 API 服务器';
+      if (/timeout|timed?\s*out|aborted|ECONNABORTED/i.test(raw)) throw new Error('请求超时');
+      throw new Error(raw);
+    }
+    let hint = '';
+    try {
+      if (String(JSON.parse(r.text)?.code) === '20015') {
+        hint = '。硅基流动把超长文本、BAAI 模型上的 dimensions，以及对话字段都报成这个错误';
+      }
+    } catch { /* 上游回的不是 JSON，原样报出来 */ }
+    throw new Error(`API错误 ${r.status}: ${r.text}${hint}`);
+  }
+  try {
+    return JSON.parse(r.text);
+  } catch {
+    throw new Error(`Embedding 响应不是 JSON：${r.text.slice(0, 200)}`);
+  }
+}
 
 export function normalizeBaseUrl(url: string): string {
   return (url || '').toString().trim().replace(/\/v1\/?$/, '').replace(/\/+$/, '');
@@ -79,18 +116,8 @@ async function requestSiliconFlowEmbeddings(
   input: string | string[],
 ): Promise<number[][]> {
   const expected = Array.isArray(input) ? input.length : 1;
-  const resp = await axios.post(
-    endpoint,
-    { model, input, encoding_format: 'float' },
-    {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      timeout: EMBEDDING_TIMEOUT_MS,
-    },
-  );
-  return readOpenAIEmbeddings(resp.data?.data, expected);
+  const payload = await postEmbeddingJson(endpoint, apiKey, { model, input, encoding_format: 'float' });
+  return readOpenAIEmbeddings(payload?.data, expected);
 }
 
 /**
@@ -127,23 +154,10 @@ async function requestDashScopeEmbeddings(
   model: string,
   texts: string[],
 ): Promise<number[][]> {
-  const resp = await axios.post(
-    endpoint,
-    {
-      model,
-      input: { texts },
-    },
-    {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      timeout: EMBEDDING_TIMEOUT_MS,
-    },
-  );
+  const payload = await postEmbeddingJson(endpoint, apiKey, { model, input: { texts } });
 
   // DashScope: { output: { embeddings: [{ text_index, embedding: number[] }] } }
-  const embeddings = resp.data?.output?.embeddings;
+  const embeddings = payload?.output?.embeddings;
   if (!Array.isArray(embeddings) || embeddings.length !== texts.length) {
     throw new Error('Embedding 响应格式异常（DashScope）');
   }
@@ -267,23 +281,13 @@ export async function createEmbeddings(
   }
 
   if (provider === 'openai' || provider === 'deepseek' || provider === 'custom') {
-    const resp = await axios.post(
-      `${baseUrl}/v1/embeddings`,
-      {
-        model,
-        input: inputs,
-        encoding_format: 'float',
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        timeout: EMBEDDING_TIMEOUT_MS,
-      },
-    );
+    const payload = await postEmbeddingJson(`${baseUrl}/v1/embeddings`, apiKey, {
+      model,
+      input: inputs,
+      encoding_format: 'float',
+    });
 
-    const data = resp.data?.data;
+    const data = payload?.data;
     if (!Array.isArray(data) || data.length !== inputs.length) {
       throw new Error('Embedding 响应格式异常');
     }
@@ -300,24 +304,8 @@ export async function createEmbeddings(
 
 /** 用一条短文本打 Embedding 接口，成功时返回向量维度。 */
 export async function testEmbeddingConnection(config: EmbeddingRequestConfig): Promise<number> {
-  try {
-    const [vec] = await createEmbeddings(config, ['连通测试']);
-    if (!Array.isArray(vec) || vec.length === 0) throw new Error('Embedding 响应为空');
-    return vec.length;
-  } catch (error) {
-    if (axios.isAxiosError(error)) {
-      if (error.response) {
-        const data = error.response.data;
-        const body = typeof data === 'string' ? data : JSON.stringify(data);
-        const code = typeof data === 'object' && data ? (data as { code?: number | string }).code : undefined;
-        const hint = String(code ?? '') === '20015'
-          ? '。硅基流动把超长文本、BAAI 模型上的 dimensions，以及对话字段都报成这个错误'
-          : '';
-        throw new Error(`API错误 ${error.response.status}: ${body}${hint}`);
-      }
-      if (error.code === 'ECONNABORTED') throw new Error('请求超时');
-      throw new Error('网络错误：无法连接到 API 服务器');
-    }
-    throw error;
-  }
+  // 错误文案已在 postEmbeddingJson 里统一包装，这里不再按 AxiosError 分支识别。
+  const [vec] = await createEmbeddings(config, ['连通测试']);
+  if (!Array.isArray(vec) || vec.length === 0) throw new Error('Embedding 响应为空');
+  return vec.length;
 }

@@ -22,6 +22,13 @@ contextBridge.exposeInMainWorld('huanJieBridge', {
   apiFetch: (payload) => ipcRenderer.invoke('huanjie-api-fetch', payload),
 
   /**
+   * 通用 API 二进制转发：生图返回的 ZIP / PNG 走这里，主进程以 base64 跨 IPC 回传。
+   * @param {{ url: string, method?: string, headers?: Record<string,string>, body?: unknown, timeoutMs?: number }} payload
+   * @returns {Promise<{ ok: boolean, status: number, base64: string, contentType?: string, error?: string }>}
+   */
+  apiFetchBinary: (payload) => ipcRenderer.invoke('huanjie-api-fetch-binary', payload),
+
+  /**
    * 流式 API 代理（SSE）：对话生成走主进程 net.fetch，绕开 app:// 下的 CORS 预检。
    * 调用顺序：先 onApiStream(id, handlers) 注册监听，再 apiStreamStart({requestId:id, ...})。
    * @returns {Promise<{ ok: boolean, status: number, contentType?: string, error?: string }>}

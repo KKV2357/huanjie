@@ -10,7 +10,6 @@
  *    - 所有功能都通过配置的自定义API调用
  *    - 可为不同功能分配不同的API
  */
-import axios from 'axios';
 import { httpRequest, modelEndpointCandidates } from '@/platform/http/channel';
 import { httpFetchResponse } from '@/platform/http/stream';
 import type { APIUsageType, APIConfig as StoreAPIConfig } from '@/app/stores/apiManagementStore';
@@ -322,9 +321,8 @@ export interface GenerateOptions {
   thinkingLevel?: ThinkingLevel;
 }
 
-/** 代理层把 401 装成普通 Error，浏览器直连仍是 AxiosError，两种都要认 */
+/** 代理层和浏览器直连都把失败收敛成普通 Error，按文案识别 401 */
 function isGeminiAuth401(error: unknown): boolean {
-  if (axios.isAxiosError(error)) return error.response?.status === 401;
   return error instanceof Error && /API错误 401\b/.test(error.message);
 }
 
@@ -471,7 +469,7 @@ class AIService {
    *
    * 插件链路对外的回包形态取决于上游：OpenAI 兼容端点被强制 stream=true 会回 SSE，
    * Gemini 原生接口不认 stream 字段、直接回 JSON。两种都要能读，所以先试 JSON，再退化到 SSE 聚合。
-   * 返回 null 表示没接管，调用方走原来的 axios 路径。
+   * 返回 null 表示没接管，调用方走原来的 HTTP 通道。
    */
   private async relayNonStreamingText(
     endpoint: string,
@@ -494,7 +492,7 @@ class AIService {
     return await this.processSSEStream(wrapped, (data) => shape.delta(JSON.parse(data) as Record<string, unknown>));
   }
 
-  /** Claude 的 JSON 模式靠 prefill 实现：走的不是 axios 那条路时要自己把被吃掉的首字符补回来 */
+  /** Claude 的 JSON 模式靠 prefill 实现：走的不是预置响应那条路时要自己把被吃掉的首字符补回来 */
   private applyJsonPrefill(text: string, responseFormat?: 'json_object'): string {
     if (responseFormat === 'json_object' && text && !text.startsWith('{')) return '{' + text;
     return text;
@@ -987,18 +985,11 @@ class AIService {
       // 明确原因直接透传给界面，不再套一层笼统的「请检查网络和API配置」
       if (error instanceof ModelFetchError) throw error;
       console.error('[AI服务] 获取模型列表失败:', error);
-      if (axios.isAxiosError(error)) {
-        if (error.response?.status === 401) {
-          throw new Error('API密钥无效或已过期');
-        } else if (error.response?.status === 404) {
-          throw new Error('API端点不存在，请检查URL配置是否正确');
-        } else if (error.response) {
-          throw new Error(`获取模型列表失败: ${error.response.status} ${error.response.statusText}`);
-        } else if (error.code === 'ECONNABORTED') {
-          throw new Error('请求超时，请检查网络连接');
-        }
+      const message = error instanceof Error ? error.message : String(error);
+      if (/timeout|timed?\s*out|aborted|ECONNABORTED/i.test(message)) {
+        throw new Error('请求超时，请检查网络连接');
       }
-      throw new Error('获取模型列表失败，请检查网络连接和API配置');
+      throw new Error(`获取模型列表失败：${message}`);
     }
   }
 
@@ -1402,7 +1393,7 @@ class AIService {
       return String(error);
     })();
 
-    // axios / fetch-like errors
+    // fetch / 代理层错误
     const status = (() => {
       const anyErr = error as any;
       return anyErr?.status ?? anyErr?.response?.status ?? anyErr?.cause?.status ?? anyErr?.cause?.response?.status;
@@ -2101,15 +2092,8 @@ class AIService {
       }
     } catch (error) {
       console.error('[AI服务-OpenAI] 失败:', error);
-      if (axios.isAxiosError(error)) {
-        if (error.response) {
-          throw new Error(`API错误 ${error.response.status}: ${JSON.stringify(error.response.data)}`);
-        } else if (error.request) {
-          // 这种「请求发出但没收到任何响应」最常见的原因是 CORS 预检被上游拒绝，
-          // 不是服务器宕机。旧文案「无法连接到API服务器」把人往错方向带。
-          throw new Error('请求没有收到响应：可能是上游未开放跨域、网络不通或地址写错');
-        }
-      }
+      // 请求已统一走 HTTP 通道：失败在通道层包装成「API错误 / 网络错误」，
+      // 不再有 AxiosError 的 response/request 两个分支。
       const message = error instanceof Error ? error.message : String(error);
       // 代理层已经给出明确原因时不要再加一层前缀，否则玩家看到两遍。
       if (/^(API错误|网络请求|网络错误|请求没有收到响应|上游)/.test(message)) throw error;
@@ -2266,12 +2250,9 @@ class AIService {
       }
     } catch (error) {
       console.error('[AI服务-Claude] 失败:', error);
-      if (axios.isAxiosError(error)) {
-        if (error.response) {
-          throw new Error(`Claude API错误 ${error.response.status}: ${JSON.stringify(error.response.data)}`);
-        }
-      }
-      throw new Error(`Claude API调用失败: ${error instanceof Error ? error.message : '未知错误'}`);
+      const message = error instanceof Error ? error.message : String(error);
+      if (/^(API错误|网络请求|网络错误|请求没有收到响应|上游)/.test(message)) throw error;
+      throw new Error(`Claude API调用失败: ${message}`);
     }
   }
 
@@ -2442,12 +2423,9 @@ class AIService {
       }
     } catch (error) {
       console.error('[AI服务-Gemini] 失败:', error);
-      if (axios.isAxiosError(error)) {
-        if (error.response) {
-          throw new Error(`Gemini API错误 ${error.response.status}: ${JSON.stringify(error.response.data)}`);
-        }
-      }
-      throw new Error(`Gemini API调用失败: ${error instanceof Error ? error.message : '未知错误'}`);
+      const message = error instanceof Error ? error.message : String(error);
+      if (/^(API错误|网络请求|网络错误|请求没有收到响应|上游)/.test(message)) throw error;
+      throw new Error(`Gemini API调用失败: ${message}`);
     }
   }
 

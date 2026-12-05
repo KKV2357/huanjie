@@ -1331,6 +1331,12 @@ onBeforeUnmount(() => {
 const runtimeBrief = ref<{ label: string; text: string; receipts: string[] } | null>(null);
 
 function refreshRuntimeBrief() {
+  // 局外打开设置页时游戏还没加载，toSaveData 会因为字段缺失连续打三条 console.error。
+  // 这里只是给你看一眼运行时摘要，没存档就留空，不必惊动控制台。
+  if (!gameStateStore.isGameLoaded) {
+    runtimeBrief.value = null;
+    return;
+  }
   try {
     const save = gameStateStore.toSaveData() as any;
     const stats = runtimeStats(save);

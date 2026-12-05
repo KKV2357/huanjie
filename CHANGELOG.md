@@ -37,6 +37,19 @@
 
 端到端验证：真实 Electron 窗口里对 `apifuli.com` 点「测试连接」，回报从「无法连接到API服务器」变成 `API错误 401: {"code":"INVALID_API_KEY","message":"Invalid API key"}` —— 请求已到达上游。
 
+### 结构筛查报告：逐条核验后的收尾
+
+截图里的 9 项都实测过，确属实；本轮先把能安全落地的改完，大工程项另列方案：
+
+- **当前回合正文多一段【环境】**：历史和导出早就走 `stripNarrativePrefix` 剥多层前缀，当前回合仍用单层正则只剥一层，所以同一段正文「当前多一段、滚进历史就消失」。两处改为共用同一个函数。
+- **局外打开设置页刷三条 `console.error`**：`toSaveData()` 在游戏未加载时会因字段缺失连打三条错误。摘要只是给你看一眼，没存档就留空，先判 `isGameLoaded` 再取。
+- **`axios` 直连清零**：Embedding（硅基流动 / 百炼 / OpenAI 兼容）、生图（模型列表 / GPT / NAI）、AI 服务的 5 处 `isAxiosError` 分支全部收口到 `platform/http`。错误文案在通道层包装，调用方不再按 `AxiosError` 的 response / request 猜原因；`axios` 依赖从 `package.json` 与 lock 里移除。
+- **生图补二进制通道**：NAI 成功回 ZIP、部分中转回 PNG，文本通道接不住。新增 `httpFetchBuffer` —— 桌面走新的 `huanjie-api-fetch-binary` IPC（主进程 `net.fetch` + base64 跨 IPC），移动走 CapacitorHttp 的 `arraybuffer`，浏览器走 `fetch().arrayBuffer()`；失败响应保留 body，错误原因能读出来。请求头白名单补 `idempotency-key`，NAI 幂等键不再被代理吞掉。
+- **新增 `test:apibinary`**（15 项断言：base64 还原、状态与 content-type 透传、失败 body 可读、桥抛错、fetch 回落），测试总数 48 → 49。
+- **文档数据对齐**：eslint warning 以实测 2181 为准（2146 条 `no-explicit-any` + 35 条 `no-restricted-imports`）；APK 大小写成 `47,783,658 字节 = 45.6 MiB / 47.8 MB`，不再混用单位。
+
+仍在账上的大工程项（本轮未动，需要先定方案再改）：`engine/` 43 处反向读 store、`platform/` 7 处与 `schema/` 1 处反向依赖 `app`、4 组循环依赖（其中最大一组横跨 14 个文件）、4 个超大文件（最大 `AIBidirectionalSystem.ts` 5500 行）、`commitState` 只覆盖主流程而其他 25 处 set/unset 仍各自直写、756 处 `console.*`。
+
 ### 结构
 
 - **12 个平层目录收成 6 层**，依赖只允许 `ui → app → platform → engine → shared / schema` 单向。原 `services/`（74 个文件）与 `utils/`（154 个文件）平铺的 228 个文件，按职责拆进 `engine/`（191）、`shared/`（41）、`platform/`（32）。
@@ -61,12 +74,12 @@
 
 ### 工程
 
-- 新增 `test:all` 总控（自动遍历 `package.json` 的 `test:*`），测试项 44 → 48（新增 `test:realm` 21 项、`test:apiselect` 20 项、`test:apistream` 11 项断言）。
+- 新增 `test:all` 总控（自动遍历 `package.json` 的 `test:*`），测试项 44 → 49（新增 `test:realm` 21 项、`test:apiselect` 20 项、`test:apistream` 11 项、`test:apibinary` 15 项断言）。
 - 测试脚手架部分收口到 `scripts/lib/testCompile.mjs`（10 个脚本已迁移，其余仍为各自独立编译）。
 - 版本号 1.1.6 → 2.0.0；Android `versionCode 116 → 200` / `versionName 2.0.0`。
 - 界面版本号不再手写 `'5.0'`，改为读取 `package.json`（`APP_VERSION`），显示为 `V2.0.0`。
-- 闸门：`tsc --noEmit` 零错误、`eslint src` 0 error / 2180 warning（均为既有 `no-explicit-any`）、48 项 `test:*` 全绿。
-- 打包：桌面单文件 `release/幻界 2.0.0.exe`（140 MB）与 Android `app-release.apk`（47.8 MB，`versionCode 200 / versionName 2.0.0`，release 自签名）。
+- 闸门：`tsc --noEmit` 零错误、`eslint src scripts electron --quiet` 0 error / 2181 warning（2146 条 `no-explicit-any` + 35 条 `no-restricted-imports`）、49 项 `test:*` 全绿；`npm run build` 产出 `dist/HuanJie.js` 4.93 MiB。
+- 打包：桌面单文件 `release/幻界 2.0.0.exe`（140 MB）与 Android `app-release.apk`（47,783,658 字节 = 45.6 MiB / 47.8 MB，`versionCode 200 / versionName 2.0.0`，release 自签名）。
   - 坑一：`electron-builder` 在 WorkBuddy 宿主下会被 `NODE_OPTIONS` 注入的 safe-delete 垫片拦截（批量删 locales 超过 50 个即中止），需 `NODE_OPTIONS= npx electron-builder ...` 运行。
   - 坑二：**打 APK 必须用 JDK 21**。`capacitor-android` 要求 `source release 21`，用 JDK 17 会在 `:capacitor-android:compileReleaseJavaWithJavac` 报「无效源发行版: 21」。工具链在 `D:\dev-tools\huanjie-android`（`jdk21` + `sdk`）。
 

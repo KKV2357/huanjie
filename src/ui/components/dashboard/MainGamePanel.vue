@@ -1099,10 +1099,12 @@ const currentNarrative = computed(() => {
   // 优先从叙事历史取完整正文
   let content = '';
   if (narrativeHistory && narrativeHistory.length > 0) {
-    content = narrativeHistory[narrativeHistory.length - 1].content.replace(/^【.*?】\s*/, '');
+    // 和历史区、导出链路共用同一份多层剥离：正文可能带「【时间】【环境】」两段前缀，
+    // 这里只剥一层的话，当前回合会多显示一段【环境】，滚进历史后又消失。
+    content = stripNarrativePrefix(narrativeHistory[narrativeHistory.length - 1].content);
   } else if (shortTermMemory && shortTermMemory.length > 0) {
     // 没有叙事历史时才退回短期记忆（存档异常时的兜底）
-    content = shortTermMemory[shortTermMemory.length - 1].replace(/^【.*?】\s*/, '');
+    content = stripNarrativePrefix(shortTermMemory[shortTermMemory.length - 1]);
   }
 
   // actionOptions和stateChanges从叙事历史获取

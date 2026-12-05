@@ -252,7 +252,8 @@ function registerDecisionProxy() {
 
 const PROXY_HEADER_WHITELIST = [
   'authorization', 'accept', 'content-type', 'x-api-key', 'x-goog-api-key',
-  'anthropic-version' // Claude 原生接口必需，缺了会 400
+  'anthropic-version', // Claude 原生接口必需，缺了会 400
+  'idempotency-key' // NAI 生图靠它去重，缺了重复提交可能扣两次点数
 ]
 
 function filterProxyHeaders(source) {
@@ -263,48 +264,81 @@ function filterProxyHeaders(source) {
   return headers
 }
 
+function prepareApiProxyRequest(payload) {
+  const url = String(payload?.url || '').trim()
+  let parsed
+  try {
+    parsed = new URL(url)
+  } catch {
+    return { error: 'API 地址无效' }
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { error: '仅支持 http/https 地址' }
+  }
+  const method = String(payload?.method || 'GET').toUpperCase()
+  if (method !== 'GET' && method !== 'POST') {
+    return { error: '仅支持 GET / POST 请求' }
+  }
+  return {
+    url,
+    method,
+    // 只透传白名单内的请求头，理由见 PROXY_HEADER_WHITELIST。
+    headers: filterProxyHeaders(payload?.headers),
+    timeoutMs: Math.min(Math.max(Number(payload?.timeoutMs) || 15000, 1000), 120000),
+    body: method === 'POST' && payload?.body != null
+      ? (typeof payload.body === 'string' ? payload.body : JSON.stringify(payload.body))
+      : undefined
+  }
+}
+
+function describeProxyError(err) {
+  const cause = err && err.cause ? err.cause : null
+  const code = (cause && (cause.code || cause.errno)) || (err && err.code) || ''
+  const detail =
+    (cause && cause.message ? cause.message : '') ||
+    (err && err.message ? err.message : String(err))
+  return code ? `${detail} (${code})` : detail
+}
+
 function registerApiFetch() {
   ipcMain.handle('huanjie-api-fetch', async (_evt, payload) => {
-    const url = String(payload?.url || '').trim()
-    let parsed
+    const req = prepareApiProxyRequest(payload)
+    if (req.error) return { ok: false, status: 0, text: '', error: req.error }
     try {
-      parsed = new URL(url)
-    } catch {
-      return { ok: false, status: 0, text: '', error: 'API 地址无效' }
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return { ok: false, status: 0, text: '', error: '仅支持 http/https 地址' }
-    }
-    const method = String(payload?.method || 'GET').toUpperCase()
-    if (method !== 'GET' && method !== 'POST') {
-      return { ok: false, status: 0, text: '', error: '仅支持 GET / POST 请求' }
-    }
-    // 只透传白名单内的请求头，理由见 PROXY_HEADER_WHITELIST。
-    const headers = filterProxyHeaders(payload?.headers)
-    const timeoutMs = Math.min(Math.max(Number(payload?.timeoutMs) || 15000, 1000), 120000)
-    try {
-      const res = await net.fetch(url, {
-        method,
-        headers,
-        body: method === 'POST' && payload?.body != null
-          ? (typeof payload.body === 'string' ? payload.body : JSON.stringify(payload.body))
-          : undefined,
-        signal: AbortSignal.timeout(timeoutMs)
+      const res = await net.fetch(req.url, {
+        method: req.method,
+        headers: req.headers,
+        body: req.body,
+        signal: AbortSignal.timeout(req.timeoutMs)
       })
-      const text = await res.text()
-      return { ok: res.ok, status: res.status, text }
+      return { ok: res.ok, status: res.status, text: await res.text() }
     } catch (err) {
-      const cause = err && err.cause ? err.cause : null
-      const code = (cause && (cause.code || cause.errno)) || (err && err.code) || ''
-      const detail =
-        (cause && cause.message ? cause.message : '') ||
-        (err && err.message ? err.message : String(err))
+      return { ok: false, status: 0, text: '', error: describeProxyError(err) }
+    }
+  })
+}
+
+/** 生图返回 ZIP / PNG：IPC 传 base64 比传 ArrayBuffer 稳。 */
+function registerApiFetchBinary() {
+  ipcMain.handle('huanjie-api-fetch-binary', async (_evt, payload) => {
+    const req = prepareApiProxyRequest(payload)
+    if (req.error) return { ok: false, status: 0, base64: '', error: req.error }
+    try {
+      const res = await net.fetch(req.url, {
+        method: req.method,
+        headers: req.headers,
+        body: req.body,
+        signal: AbortSignal.timeout(req.timeoutMs)
+      })
+      const buffer = Buffer.from(await res.arrayBuffer())
       return {
-        ok: false,
-        status: 0,
-        text: '',
-        error: code ? `${detail} (${code})` : detail
+        ok: res.ok,
+        status: res.status,
+        base64: buffer.toString('base64'),
+        contentType: res.headers.get('content-type') || ''
       }
+    } catch (err) {
+      return { ok: false, status: 0, base64: '', error: describeProxyError(err) }
     }
   })
 }
@@ -666,6 +700,7 @@ if (!gotLock) {
     registerAppProtocol()
     registerDecisionProxy()
     registerApiFetch()
+    registerApiFetchBinary()
     registerApiStream()
     registerFileSaver()
     registerApiSeed()
