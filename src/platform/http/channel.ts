@@ -88,6 +88,46 @@ export interface ChannelBufferResponse {
 
 const DEFAULT_TIMEOUT = 30000;
 
+function abortError(): Error {
+  const error = new Error('请求已取消');
+  error.name = 'AbortError';
+  return error;
+}
+
+/**
+ * 让「不认 AbortSignal」的通道也能被取消。
+ *
+ * 桌面 IPC 与 Capacitor 的 HTTP 插件都没有取消接口，请求一旦发出去只能等它自己回来。
+ * 但回合被玩家打断、组件卸载时，调用方不该继续挂在那个 Promise 上：
+ * 这里 signal 一响就立刻以 AbortError 结束等待，底层结果到达后安静丢弃。
+ * （fetch 通道本来就支持 signal，不需要包这一层。）
+ */
+function withAbort<T>(signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
+  const work = run();
+  if (!signal) return work;
+  if (signal.aborted) {
+    void work.catch(() => {});
+    return Promise.reject(abortError());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      void work.catch(() => {});
+      reject(abortError());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 /** 桌面版 / 移动版注入的桥；浏览器版没有 */
 export function getNativeBridge(): NativeBridge | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -113,12 +153,15 @@ export function isCapacitorNative(): boolean {
 export async function httpRequest(req: ChannelRequest): Promise<ChannelResponse> {
   const method = req.method ?? 'GET';
   const headers = req.headers ?? {};
-  const timeoutMs = Math.min(Math.max(req.timeoutMs ?? DEFAULT_TIMEOUT, 1000), 120000);
+  const timeoutMs = Math.min(Math.max(req.timeoutMs ?? DEFAULT_TIMEOUT, 1000), 600000);
 
   const bridge = getNativeBridge();
-  if (bridge?.apiFetch) {
+  const bridgeFetch = bridge?.apiFetch;
+  if (bridgeFetch) {
     try {
-      const r = await bridge.apiFetch({ url: req.url, method, headers, body: req.body, timeoutMs });
+      const r = await withAbort(req.signal, () =>
+        bridgeFetch({ url: req.url, method, headers, body: req.body, timeoutMs }),
+      );
       return { ok: r.ok, status: r.status, text: r.text, ...(r.error ? { error: r.error } : {}), via: 'bridge' };
     } catch (error) {
       return {
@@ -134,14 +177,16 @@ export async function httpRequest(req: ChannelRequest): Promise<ChannelResponse>
   if (isCapacitorNative()) {
     try {
       const { CapacitorHttp } = await import('@capacitor/core');
-      const res = await CapacitorHttp.request({
-        url: req.url,
-        method,
-        headers,
-        data: req.body,
-        connectTimeout: timeoutMs,
-        readTimeout: timeoutMs,
-      });
+      const res = await withAbort(req.signal, () =>
+        CapacitorHttp.request({
+          url: req.url,
+          method,
+          headers,
+          data: req.body,
+          connectTimeout: timeoutMs,
+          readTimeout: timeoutMs,
+        }),
+      );
       const text = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? '');
       return { ok: res.status >= 200 && res.status < 300, status: res.status, text, via: 'capacitor' };
     } catch (error) {
@@ -211,18 +256,28 @@ function unknownToBuffer(data: unknown): ArrayBuffer {
 export async function httpFetchBuffer(req: ChannelRequest): Promise<ChannelBufferResponse> {
   const method = req.method ?? 'GET';
   const headers = req.headers ?? {};
-  const timeoutMs = Math.min(Math.max(req.timeoutMs ?? DEFAULT_TIMEOUT, 1000), 120000);
+  const timeoutMs = Math.min(Math.max(req.timeoutMs ?? DEFAULT_TIMEOUT, 1000), 600000);
   const empty = new ArrayBuffer(0);
 
   const bridge = getNativeBridge();
-  if (bridge?.apiFetchBinary) {
+  const bridgeFetchBinary = bridge?.apiFetchBinary;
+  if (bridgeFetchBinary) {
     try {
-      const r = await bridge.apiFetchBinary({ url: req.url, method, headers, body: req.body, timeoutMs });
+      const r = await withAbort(req.signal, () =>
+        bridgeFetchBinary({ url: req.url, method, headers, body: req.body, timeoutMs }),
+      );
+      // 解码失败不能连带把真实状态码抹成 0，否则 4xx/5xx 会被误报成「连不上」
+      let buffer = empty;
+      try {
+        buffer = base64ToBuffer(r.base64);
+      } catch {
+        /* 保留原状态码，buffer 留空 */
+      }
       return {
         ok: r.ok,
         status: r.status,
         // 失败响应也要留着 body：上游常把错误原因放在 JSON 里
-        buffer: base64ToBuffer(r.base64),
+        buffer,
         contentType: r.contentType || '',
         ...(r.error ? { error: r.error } : {}),
         via: 'bridge',
@@ -238,15 +293,17 @@ export async function httpFetchBuffer(req: ChannelRequest): Promise<ChannelBuffe
   if (isCapacitorNative()) {
     try {
       const { CapacitorHttp } = await import('@capacitor/core');
-      const res = await CapacitorHttp.request({
-        url: req.url,
-        method,
-        headers,
-        data: req.body,
-        connectTimeout: timeoutMs,
-        readTimeout: timeoutMs,
-        responseType: 'arraybuffer',
-      });
+      const res = await withAbort(req.signal, () =>
+        CapacitorHttp.request({
+          url: req.url,
+          method,
+          headers,
+          data: req.body,
+          connectTimeout: timeoutMs,
+          readTimeout: timeoutMs,
+          responseType: 'arraybuffer',
+        }),
+      );
       const headersOut = res.headers || {};
       const contentType = Object.keys(headersOut).find((k) => k.toLowerCase() === 'content-type');
       return {

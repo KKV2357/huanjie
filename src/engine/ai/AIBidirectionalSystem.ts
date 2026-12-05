@@ -122,6 +122,69 @@ import type { InnateAttributes } from '@/schema/game';
 type PlainObject = Record<string, unknown>;
 
 /**
+ * 把 store 里现有的图片 id 合并进即将回写的存档快照。
+ *
+ * 为什么要这一层：回合的 saveData 是回合开始时 toSaveData() 出来的副本，
+ * 而肖像 / 部位图 / 正文插图都是在回合进行中才由后台任务挂回 store 的。
+ * 结算末尾直接 loadFromSaveData(saveData) 等于用旧副本覆盖 store，
+ * 图刚挂上就被抹掉，紧接着的一次保存把「没有图」写进磁盘 —— 玩家看到的是
+ * 图闪一下、刷新后消失。
+ *
+ * 规则：图片字段一律以 store 里的值为准（它只会比快照更新）；
+ * store 里没有的保留快照原值，避免把模型本回合刚写的肖像/部位图冲掉。
+ */
+function mergeImageIdsFromStore(saveData: any): void {
+  if (!saveData || typeof saveData !== 'object') return;
+  let gs: ReturnType<typeof useGameStateStore>;
+  try {
+    gs = useGameStateStore();
+  } catch {
+    return;
+  }
+
+  // 1) 正文插图：按下标合并，只补 imageId，正文一个字不动
+  const snapshotHistory = saveData?.系统?.历史?.叙事;
+  const liveHistory = (gs.narrativeHistory || []) as any[];
+  if (Array.isArray(snapshotHistory) && Array.isArray(liveHistory)) {
+    const count = Math.min(snapshotHistory.length, liveHistory.length);
+    for (let i = 0; i < count; i += 1) {
+      const imageId = liveHistory[i]?.imageId;
+      if (imageId && snapshotHistory[i]) snapshotHistory[i].imageId = imageId;
+    }
+  }
+
+  // 2) 玩家肖像 / 部位图（存档路径：角色.肖像、角色.身体.部位生图）
+  const liveCharacter = gs.character as any;
+  const snapshotCharacter = saveData?.角色;
+  if (liveCharacter && snapshotCharacter && typeof snapshotCharacter === 'object') {
+    if (liveCharacter.肖像) snapshotCharacter.肖像 = liveCharacter.肖像;
+    const liveBody = (gs.body || {}) as any;
+    if (liveBody.部位生图 && snapshotCharacter.身体 && typeof snapshotCharacter.身体 === 'object') {
+      snapshotCharacter.身体.部位生图 = cloneDeep(liveBody.部位生图);
+    }
+  }
+
+  // 3) NPC 肖像 / 部位图（存档路径：社交.关系[键].肖像 / 部位生图）
+  const liveRel = (gs.relationships || {}) as Record<string, any>;
+  const snapshotRel = saveData?.社交?.关系;
+  if (snapshotRel && typeof snapshotRel === 'object') {
+    const snapshotValues = Object.values(snapshotRel) as any[];
+    for (const [key, person] of Object.entries(liveRel)) {
+      if (!person) continue;
+      const portrait = person.肖像;
+      const partMap = person.部位生图;
+      if (!portrait && !partMap) continue;
+      const target =
+        (snapshotRel as any)[key] ||
+        snapshotValues.find((p) => p && String(p?.名字 || '') === String(person.名字 || ''));
+      if (!target) continue;
+      if (portrait) target.肖像 = portrait;
+      if (partMap) target.部位生图 = cloneDeep(partMap);
+    }
+  }
+}
+
+/**
  * [自动 NSFW 切换] 把决策服务注入判定模块。
  *
  * autoNsfwSwitch 有意不 import 任何服务（避免 store / 别名链路把它变成不可单测的模块），
@@ -2783,6 +2846,10 @@ ${step1Text}
     }
 
     // 处理 text：可选写入叙事历史（正文全文仍留在叙事里，供展示/导出小说）
+    // [正文生图] 派发要等下面 loadFromSaveData 把本回合写回 store：拼提示词要读
+    // 玩家当前位置与图像锚点，提前派发拿到的是上一回合的状态，插图会和正文对不上。
+    // 所以这里只记下标，真正派发在两处 loadFromSaveData 之后。
+    let pendingSceneImage: { index: number; text: string } | null = null;
     if (textContent && behavior.appendNarrativeHistory) {
       const playerInput = String(options?.playerInput || '').trim();
       const newNarrative = {
@@ -2796,14 +2863,12 @@ ${step1Text}
       (saveData as any).系统.历史.叙事.push(newNarrative);
 
       // [正文生图] 正文先落库，插图转后台：和肖像一样不阻塞回合，完成后由任务中心
-      // 把图片 id 按这一条的下标挂回去，右下角统一提示。默认关闭，开关在 API 管理里。
+      // 把图片 id 按这一条的下标挂回去，右下角统一提示。默认关闭，开关在生图管理里。
       if (!isInitialization && options?.playerInput && textContent) {
-        const narrativeIndex = (saveData as any).系统.历史.叙事.length - 1;
-        try {
-          startSceneImageTask(narrativeIndex, textContent);
-        } catch (error) {
-          console.warn('[正文生图] 派发后台任务失败（不影响本回合）:', error);
-        }
+        pendingSceneImage = {
+          index: (saveData as any).系统.历史.叙事.length - 1,
+          text: textContent,
+        };
       }
 
       changes.push({
@@ -2896,7 +2961,18 @@ ${step1Text}
       // 提前返回 → 落库等于空转。用户 2026-11-23 09:10 的诊断行「收到流式内容 1276 字」
       // 就是它：字收到了、也写进 saveData 了、但没回写 store。
       if (!isInitialization) {
+        // 先把后台刚挂上的图片 id 合进快照，否则这一行会把插图/肖像抹掉
+        mergeImageIdsFromStore(saveData);
         useGameStateStore().loadFromSaveData(saveData);
+        if (pendingSceneImage) {
+          const { index, text } = pendingSceneImage;
+          pendingSceneImage = null;
+          try {
+            startSceneImageTask(index, text);
+          } catch (error) {
+            console.warn('[正文生图] 派发后台任务失败（不影响本回合）:', error);
+          }
+        }
         if (wantMemoryConsolidation) {
           try {
             const { scheduleMemoryConsolidation } = await import('@/engine/memory/memoryConsolidator');
@@ -3544,8 +3620,21 @@ ${step1Text}
     }
 
     if (!isInitialization) {
+      // 同上：回合快照早于后台回挂，直接覆盖会丢掉本回合的肖像与插图
+      mergeImageIdsFromStore(saveData);
       const gameStateStore = useGameStateStore();
       gameStateStore.loadFromSaveData(saveData);
+    }
+
+    // [正文生图] store 已换成含本回合正文的状态，此刻派发才拿得到正确的位置与锚点
+    if (pendingSceneImage && !isInitialization) {
+      const { index, text } = pendingSceneImage;
+      pendingSceneImage = null;
+      try {
+        startSceneImageTask(index, text);
+      } catch (error) {
+        console.warn('[正文生图] 派发后台任务失败（不影响本回合）:', error);
+      }
     }
 
     // [记忆归并] 存档已回写 store，此刻派发归并才读到本回合的真实条数。

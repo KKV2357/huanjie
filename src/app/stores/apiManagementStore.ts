@@ -277,7 +277,13 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
             ...data.aiGenerationSettings
           };
         }
-        apiConfigs.value = (data.apiConfigs || []).map((config: APIConfig) => normalizeOpenAIConfig(normalizeDeepSeekConfig(config)));
+        // 老存档里可能混进 null / 字符串之类的脏成员，一旦让 normalize* 抛错，
+        // 整个 loadFromStorage 会从中间断掉，apiConfigs 留在空数组，
+        // 之后任何一次 saveToStorage 都会把「没有渠道」永久写回去。
+        apiConfigs.value = (Array.isArray(data.apiConfigs) ? data.apiConfigs : [])
+          .filter((config: unknown): config is APIConfig => !!config && typeof config === 'object')
+          .map((config: APIConfig) => normalizeOpenAIConfig(normalizeDeepSeekConfig(config)))
+          .filter((config: APIConfig) => typeof config?.id === 'string' && config.id.length > 0);
 
         // 清掉老存档里的「默认API」占位条目；填过配置的转成普通条目
         const migratedDefaultId = migrateLegacyDefaultEntry();
@@ -378,7 +384,8 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
   // 更新API配置
   const updateAPI = (id: string, updates: Partial<APIConfig>) => {
     const index = apiConfigs.value.findIndex(api => api.id === id);
-    if (index === -1) return;
+    // 不要静默 no-op：调用方会提示「保存成功」然后关窗，改动全丢
+    if (index === -1) throw new Error('这条 API 已被删除，请关闭后刷新列表');
     const current = apiConfigs.value[index];
     apiConfigs.value[index] = { ...current, ...updates };
     saveToStorage();
@@ -397,6 +404,19 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
     });
 
     apiConfigs.value = apiConfigs.value.filter(api => api.id !== id);
+
+    // 删掉最后一条可用生图渠道后，三类生图开关一并关掉：
+    // 否则正文生图会每回合派发一个必然失败的任务，一直刷错误提示。
+    const hasImageChannel = apiConfigs.value.some(
+      api => api.enabled && (api.provider === 'nai' || api.provider === 'gpt-image'),
+    );
+    if (!hasImageChannel) {
+      for (const type of ['image_portrait', 'image_scene', 'image_private'] as APIUsageType[]) {
+        const config = functionEnabled.value.find(c => c.type === type);
+        if (config) config.enabled = false;
+      }
+    }
+
     saveToStorage();
   };
 

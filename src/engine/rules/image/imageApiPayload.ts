@@ -67,8 +67,10 @@ export function buildNaiBody(input: {
 }): Record<string, unknown> {
   const parsed = parseSize(input.size);
   const { width, height } = snapNaiSize(parsed.width, parsed.height);
-  const steps = Math.min(28, Math.max(1, Math.round(input.steps ?? 23)));
-  const scale = Number.isFinite(Number(input.scale)) ? Number(input.scale) : 5;
+  // 输入框清空时 v-model.number 会给空字符串，直接 Math.round 会变成 0 步
+  const steps = Math.min(28, Math.max(1, Math.round(Number(input.steps) || 23)));
+  const scaleNum = Number(input.scale);
+  const scale = Number.isFinite(scaleNum) && scaleNum > 0 ? scaleNum : 5;
   return {
     input: input.prompt,
     model: input.model || 'nai-diffusion-4-5-full',
@@ -84,7 +86,7 @@ export function buildNaiBody(input: {
   };
 }
 
-export function buildGptImageBody(input: { prompt: string; model: string; size: string }): Record<string, unknown> {
+export function buildGptImageBody(input: { prompt: string; model: string; size: string; quality?: string }): Record<string, unknown> {
   const model = input.model || 'gpt-image-2.5-sunburst';
   const body: Record<string, unknown> = {
     model,
@@ -92,6 +94,9 @@ export function buildGptImageBody(input: { prompt: string; model: string; size: 
     n: 1,
     size: gptImageSize(input.size),
   };
+  // auto 是接口默认值，不显式传，避免部分中转站不认这个字段
+  const quality = String(input.quality || '').trim();
+  if (quality && quality !== 'auto') body.quality = quality;
   if (model.toLowerCase().includes('gpt-image')) body.output_format = 'png';
   else body.response_format = 'b64_json';
   return body;

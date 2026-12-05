@@ -26,6 +26,12 @@ export function useApiRouting() {
 
   /** 下拉框切换主流程：酒馆里主流程不能换，只能改辅助功能 */
   const selectMain = (apiId: string) => {
+    // 允许切回「未指定」：由 getAPIForType 自动挑一条可用渠道
+    if (apiId === 'default') {
+      store.assignAPI('main', 'default');
+      toast.success('主流程已改为自动挑选');
+      return;
+    }
     const api = store.apiConfigs.find((a) => a.id === apiId);
     if (!api) return;
     if (inTavern) {

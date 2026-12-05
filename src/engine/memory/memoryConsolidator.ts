@@ -131,6 +131,15 @@ const asStringArray = (v: unknown): string[] =>
 /** 当前存档的身份，用来判断「AI 调用这几秒里玩家有没有换存档」 */
 const currentSaveId = (): string => String((useGameStateStore().saveMeta as any)?.存档ID ?? '');
 
+/**
+ * 是否已经换了存档。
+ * 正常存档比 ID；老存档没有 ID 时退化成比 saveMeta 的引用（loadFromSaveData 会整体替换它）。
+ */
+const switchedSave = (idAtStart: string, metaAtStart: unknown, gs: { saveMeta?: unknown }): boolean => {
+  if (idAtStart) return currentSaveId() !== idAtStart;
+  return gs.saveMeta !== metaAtStart;
+};
+
 /** 按值移除：AI 调用期间列表可能已经被追加过，按位置 slice 会误删没归并的内容 */
 const removeEntriesByValue = (list: string[], entries: string[]): string[] => {
   const pending = [...entries];
@@ -167,6 +176,8 @@ export async function consolidateShortToMid(force = false): Promise<ConsolidateO
   const take = Math.min(shortBatch, shortList.length);
   const batch = shortList.slice(0, take);
   const saveIdAtStart = currentSaveId();
+  // 老存档可能没有「存档ID」；这时用 saveMeta 的引用变化判断是否换档
+  const saveMetaAtStart = gs.saveMeta;
 
   running = true;
   try {
@@ -182,7 +193,7 @@ export async function consolidateShortToMid(force = false): Promise<ConsolidateO
 
     // [B-9] AI 调用要几秒，期间玩家可能换存档 / 读档：store 里的 memory 已经是另一个对象，
     // 还往开局抓到的那个引用里 push，结果就是「归并跑完了但产物不见了」。
-    if (saveIdAtStart && currentSaveId() !== saveIdAtStart) {
+    if (switchedSave(saveIdAtStart, saveMetaAtStart, gs)) {
       console.warn('[记忆归并] 归并期间切换了存档，本次短期→中期结果丢弃');
       return null;
     }
@@ -228,6 +239,8 @@ export async function consolidateMidToLong(force = false): Promise<ConsolidateOu
   const take = Math.min(midBatch, midList.length);
   const batch = midList.slice(0, take);
   const saveIdAtStart = currentSaveId();
+  // 老存档可能没有「存档ID」；这时用 saveMeta 的引用变化判断是否换档
+  const saveMetaAtStart = gs.saveMeta;
 
   running = true;
   try {
@@ -242,7 +255,7 @@ export async function consolidateMidToLong(force = false): Promise<ConsolidateOu
     if (!summary) throw new Error('AI 返回空总结');
 
     // [B-9] 与短期→中期同一口径：换了存档就丢弃，别把结果写进新存档。
-    if (saveIdAtStart && currentSaveId() !== saveIdAtStart) {
+    if (switchedSave(saveIdAtStart, saveMetaAtStart, gs)) {
       console.warn('[记忆归并] 归并期间切换了存档，本次中期→长期结果丢弃');
       return null;
     }

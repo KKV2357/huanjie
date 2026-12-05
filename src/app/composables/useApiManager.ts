@@ -104,7 +104,10 @@ export function useApiManager() {
       saveSplit();
       toast.success('已自动开启分步生成（指令生成需要分步模式）');
     }
-    toast.success(`${FUNCTION_NAMES[type]} 已分配到 ${displayName(store.apiConfigs.find((a) => a.id === apiId) || ({ name: 'API' } as APIConfig))}`);
+    const target = apiId === 'default'
+      ? '未指定（自动挑选）'
+      : displayName(store.apiConfigs.find((a) => a.id === apiId) || ({ name: 'API' } as APIConfig));
+    toast.success(`${FUNCTION_NAMES[type]} 已分配到 ${target}`);
   };
 
   /** 把对话切到这个 API。沿用主流程的功能会跟着走；叙事检索仍用单独的向量模型。 */
@@ -222,13 +225,30 @@ export function useApiManager() {
     }
   };
 
+  /** 输入框清空时 v-model.number 给的是空字符串，存进存档前统一转成 undefined */
+  const numOrUndef = (value: unknown): number | undefined => {
+    if (value === '' || value == null) return undefined;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : undefined;
+  };
+
   const save = (id: string | null, draft: Partial<APIConfig>) => {
     if (!draft.name?.trim()) throw new Error('请填写配置名称');
     const p = (draft.provider || 'openai') as APIProvider;
     const forceJson = JSON_CAPABLE.includes(p) && !!draft.forceJsonOutput;
-    const url = String(draft.url || API_PROVIDER_PRESETS[p]?.url || 'https://api.openai.com').trim();
+    // 预设厂商有默认地址；「自定义」必须自己填，不能静默兜底成官方地址
+    const url = String(draft.url || API_PROVIDER_PRESETS[p]?.url || '').trim();
+    if (!url) throw new Error('请填写 API 地址');
     const apiKey = normalizeKey(draft.apiKey);
-    if (id) store.updateAPI(id, { ...draft, url, apiKey, forceJsonOutput: forceJson });
+    const imageNumbers = {
+      imageWidth: numOrUndef(draft.imageWidth),
+      imageHeight: numOrUndef(draft.imageHeight),
+      imageSteps: numOrUndef(draft.imageSteps),
+      imageScale: numOrUndef(draft.imageScale),
+      imageTimeout: numOrUndef(draft.imageTimeout),
+      imageRpm: numOrUndef(draft.imageRpm),
+    };
+    if (id) store.updateAPI(id, { ...draft, ...imageNumbers, url, apiKey, forceJsonOutput: forceJson });
     else {
       store.addAPI({
         name: draft.name.trim(),
@@ -240,11 +260,9 @@ export function useApiManager() {
         maxTokens: draft.maxTokens || API_PROVIDER_PRESETS[p]?.defaultMaxTokens || 16000,
         enabled: true,
         forceJsonOutput: forceJson,
-        imageWidth: draft.imageWidth,
-        imageHeight: draft.imageHeight,
-        imageSteps: draft.imageSteps,
-        imageScale: draft.imageScale,
+        ...imageNumbers,
         negativePrompt: draft.negativePrompt,
+        imageQuality: draft.imageQuality,
       });
     }
     syncMainApi();

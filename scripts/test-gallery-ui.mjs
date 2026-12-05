@@ -38,7 +38,8 @@ check('生图模式默认 gpt-image', /provider: 'gpt-image'/.test(modal))
 check('生图模式只显示生图接口一组', /v-if="mode === 'all'"[\s\S]*v-if="mode === 'all'"[\s\S]*<span class="pg-label">{{ mode === 'image' \? '生图接口'/s.test(modal))
 check('弹窗由父页面注入获取模型', /fetchModels: \(draft: Partial<APIConfig>\) => Promise<string\[\]>/.test(modal))
 check('弹窗由父页面注入保存', /save: \(editingId: string \| null, draft: Partial<APIConfig>\) => void/.test(modal))
-check('生图模式提供测试连接', /mode === 'image' && test/.test(modal))
+// vue-tsc 会把 `&& test` 里的函数类型判成永真，必须写 typeof 才通得过模板检查
+check('生图模式提供测试连接', /mode === 'image' && typeof test === 'function'/.test(modal))
 check('生图模式补齐尺寸 / 质量 / 超时 / RPM', /imageWidth/.test(modal) && /imageQuality/.test(modal) && /imageTimeout/.test(modal) && /imageRpm/.test(modal))
 
 // ── 2. 两个页面都接弹窗 ──────────────────────────────────────────
@@ -47,7 +48,10 @@ check('API 页不再内联三组服务商', !/CHAT_PROVIDER_OPTIONS/.test(apiPag
 check('API 页编辑器脚本已移除', !/const saveEditor = \(\)/.test(apiPage))
 check('生图管理页改用共享弹窗', /<ApiEditorModal[\s\S]*?mode="image"[\s\S]*?:test="testApi"/.test(galleryPage))
 check('生图管理页不再内联编辑器', !/const blankDraft = /.test(galleryPage) && !/class="editor"/.test(galleryPage))
-check('生图管理页保存走 store', /store\.addAPI\(payload as Omit<APIConfig, 'id'>\)/.test(galleryPage))
+// 保存统一走 useApiManager.save：里面才有关键字归一化（去 Bearer）和地址校验
+check('生图管理页保存走 useApiManager', /m\.save\(id, \{ \.\.\.d, name \}\)/.test(galleryPage))
+check('生图管理页不再自己拼 payload', !/addAPI\(payload/.test(galleryPage))
+check('保存前补默认渠道名', /\|\| '生图渠道'/.test(galleryPage))
 check('生图管理页测试走生图连接', /testImageConnection\(\{/.test(galleryPage))
 
 // ── 3. 三类用途选择搬到生图管理 ──────────────────────────────────

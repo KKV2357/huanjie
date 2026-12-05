@@ -26,6 +26,12 @@ export interface GeneratedImage {
 const NAI_TIMEOUT = 180_000;
 const GPT_TIMEOUT = 240_000;
 
+/** 渠道里填了「超时（秒）」就用它；空值 / 非法值回落到默认 */
+function imageTimeoutOf(api: APIConfig, fallback: number): number {
+  const seconds = Number(api.imageTimeout);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : fallback;
+}
+
 function bearer(apiKey: string) {
   return { Authorization: `Bearer ${apiKey}` };
 }
@@ -35,13 +41,18 @@ function bytesToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 async function bufferToDataUrl(buffer: ArrayBuffer, mime?: string): Promise<string> {
+  // 明确不是图片时直接报错：把 200 的 HTML 错误页包成 PNG 会得到一张永远空白的图
+  const contentType = String(mime || '').split(';')[0].trim();
+  if (contentType && !/^image\//i.test(contentType)) {
+    throw new Error(`图片地址返回的不是图片（${contentType}）`);
+  }
   const bytes = new Uint8Array(buffer);
   let binary = '';
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
-  const type = mime && mime.startsWith('image/') ? mime : 'image/png';
+  const type = contentType || 'image/png';
   return `data:${type};base64,${btoa(binary)}`;
 }
 
@@ -65,7 +76,12 @@ async function urlToDataUrl(url: string): Promise<string> {
     if (r.status === 0) throw new Error(r.error || '网络错误：无法连接到图片服务器');
     throw new Error(`下载图片失败（HTTP ${r.status}）`);
   }
-  return bufferToDataUrl(r.buffer, r.contentType);
+  const contentType = String(r.contentType || '').split(';')[0].trim();
+  // 需要 cookie 的 CDN / 中转站登录页会返回 200 的 HTML，这种不能入库
+  if (contentType && !/^image\//i.test(contentType)) {
+    throw new Error(`图片地址返回的不是图片（${contentType}）`);
+  }
+  return bufferToDataUrl(r.buffer, contentType);
 }
 
 export async function listImageModels(api: Pick<APIConfig, 'provider' | 'url' | 'apiKey'>): Promise<string[]> {
@@ -130,9 +146,10 @@ export async function generateNaiImage(api: APIConfig, prompt: string, size: str
   });
   const url = naiGenerateUrl(api.url);
   const headers = { ...bearer(api.apiKey), 'Idempotency-Key': idempotencyKey };
-  let response = await postNai(url, body, headers, NAI_TIMEOUT);
+  const timeout = imageTimeoutOf(api, NAI_TIMEOUT);
+  let response = await postNai(url, body, headers, timeout);
   if (response.status === 429 || response.status === 503) {
-    response = await postNai(url, body, headers, NAI_TIMEOUT);
+    response = await postNai(url, body, headers, timeout);
   }
   if (response.status === 0) throw new Error(response.error || '网络错误：无法连接到 API 服务器');
   const payload = response.buffer;
@@ -149,8 +166,8 @@ export async function generateNaiImage(api: APIConfig, prompt: string, size: str
 }
 
 export async function generateGptImage(api: APIConfig, prompt: string, size: string): Promise<GeneratedImage> {
-  const body = buildGptImageBody({ prompt, model: api.model, size });
-  const r = await postOnce(gptImagesUrl(api.url), body, bearer(api.apiKey), GPT_TIMEOUT);
+  const body = buildGptImageBody({ prompt, model: api.model, size, quality: api.imageQuality });
+  const r = await postOnce(gptImagesUrl(api.url), body, bearer(api.apiKey), imageTimeoutOf(api, GPT_TIMEOUT));
   if (r.status === 0) throw new Error(r.error || '网络错误：无法连接到 API 服务器');
   const payload = toJsonOrText(r.text);
   if (r.status < 200 || r.status >= 300) {

@@ -228,7 +228,7 @@ function findNpcEntry(target: PortraitTarget): { rel: Record<string, any>; key: 
   return key ? { rel, key } : null
 }
 
-async function persistPartPortraitMap(target: PortraitTarget, map: IntimatePortraitMap): Promise<void> {
+async function persistPartPortraitMap(target: PortraitTarget, map: IntimatePortraitMap): Promise<boolean> {
   const gs = useGameStateStore()
   if (target.kind === 'player') {
     const next = cloneDeep(playerBody())
@@ -244,9 +244,10 @@ async function persistPartPortraitMap(target: PortraitTarget, map: IntimatePortr
     gs.updateState('relationships', next)
   }
   try {
-    await useCharacterStore().saveCurrentGame({ notifyIfNoActive: false })
+    return await useCharacterStore().saveCurrentGame({ notifyIfNoActive: false })
   } catch (error) {
     console.warn('[部位生图] 保存失败', error)
+    return false
   }
 }
 
@@ -298,8 +299,8 @@ export async function attachPartImage(
     entry.生成时间 = Date.now()
     if (extra?.styleKey) entry.画风 = extra.styleKey
     map[part] = entry
-    await persistPartPortraitMap(target, map)
-    return true
+    // 落盘失败就当没挂上，任务会保持「待补绑」，下次进面板再试
+    return await persistPartPortraitMap(target, map)
   } catch (error) {
     console.warn('[部位生图] 回绑角色失败', error)
     return false

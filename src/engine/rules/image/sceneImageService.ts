@@ -92,9 +92,10 @@ export async function attachSceneImage(narrativeIndex: number, imageId: string):
   history[narrativeIndex] = { ...(history[narrativeIndex] as GameMessage), imageId } as GameMessage
   gs.updateState('narrativeHistory', history)
   try {
-    await useCharacterStore().saveCurrentGame({ notifyIfNoActive: false })
+    // 落盘失败返回 false：任务保持「待补绑」，别让界面以为已经挂上了
+    return await useCharacterStore().saveCurrentGame({ notifyIfNoActive: false })
   } catch (error) {
     console.warn('[正文插图] 保存失败', error)
+    return false
   }
-  return true
 }

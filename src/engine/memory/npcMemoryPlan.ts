@@ -51,7 +51,7 @@ function nameOf(key: string, npc: NpcMemoryLike | undefined): string {
  */
 export function pickMergeCandidates(
   relations: Record<string, NpcMemoryLike> | null | undefined,
-  options: { mergeThreshold: number; skip?: (name: string) => boolean }
+  options: { mergeThreshold: number; skip?: (name: string, key?: string) => boolean }
 ): NpcMergeCandidate[] {
   if (!relations) return [];
   const threshold = Math.floor(options.mergeThreshold);
@@ -63,7 +63,7 @@ export function pickMergeCandidates(
     if (!Array.isArray(mem)) continue;
     if (mem.length <= threshold) continue;
     const name = nameOf(key, npc);
-    if (options.skip?.(name)) continue;
+    if (options.skip?.(name, key)) continue;
     out.push({ key, name, total: mem.length });
   }
   return out.sort((a, b) => b.total - a.total);

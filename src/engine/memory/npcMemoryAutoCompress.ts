@@ -58,6 +58,9 @@ export function isAutoCompressRunning(): boolean {
 export function clearCompressCooldown(): void {
   failedAt.clear();
   lastMergedLength.clear();
+  // 某一轮卡在上游请求时 running 永远是 true，之后每回合都会直接 return。
+  // 这里一并复位，手动重试才真的能重试。
+  running = false;
 }
 
 function cooldownOk(name: string, now: number): boolean {
@@ -81,8 +84,9 @@ async function runMergeStage(mergeThreshold: number): Promise<Map<string, number
 
   const candidates = pickMergeCandidates(relations, {
     mergeThreshold,
-    // 条数没变过就跳过：没有新写入就不会产生新的重复
-    skip: (name) => lastMergedLength.get(name) === (relations[name]?.记忆?.length ?? -1),
+    // 条数没变过就跳过：没有新写入就不会产生新的重复。
+    // 缓存按关系键存，这里也要按 key 取（键与名字不一定相同）。
+    skip: (_name, key) => lastMergedLength.get(key ?? '') === (relations[key ?? '']?.记忆?.length ?? -1),
   });
   if (!candidates.length) return merged;
 

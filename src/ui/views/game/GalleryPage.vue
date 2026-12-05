@@ -20,7 +20,7 @@
           </div>
           <div class="inline">
             <label class="gm-switch" :title="`启用${f.title}`">
-              <input type="checkbox" :checked="store.isFunctionEnabled(f.type)" :aria-label="`启用${f.title}`" @change="setImageEnabled(f.type, ($event.target as HTMLInputElement).checked)" />
+              <input type="checkbox" :checked="store.isFunctionEnabled(f.type)" :aria-label="`启用${f.title}`" @change="setImageEnabled(f.type, ($event.target as HTMLInputElement).checked, $event)" />
               <span></span>
             </label>
             <select v-if="store.isFunctionEnabled(f.type)" class="cc-input usage-select" :value="m.assignmentOf(f.type)" @change="m.assign(f.type, ($event.target as HTMLSelectElement).value)">
@@ -165,7 +165,7 @@
       <ul v-else class="grid">
         <li v-for="row in libraryRows" :key="row.id" class="card">
           <div class="frame">
-            <img :src="row.dataUrl" :alt="row.prompt" />
+            <img :src="row.dataUrl" :alt="row.prompt" loading="lazy" decoding="async" />
             <span v-if="row.style" class="badge">{{ styleLabel(row.style) }}</span>
             <button type="button" class="trash" title="删除这张图片" @click="removeImage(row)">
               <Trash2 :size="14" />
@@ -197,7 +197,7 @@ import { useAPIManagementStore, type APIConfig } from '@/app/stores/apiManagemen
 import { FUNCTION_NAMES, isImageProvider } from '@/shared/data/apiProviders'
 import { providerName, useApiManager } from '@/app/composables/useApiManager'
 import { enableImageChannel, type ImageUsageType } from '@/platform/native/imageChannel'
-import { listImageModels, testImageConnection } from '@/engine/rules/image/imageGenerationService'
+import { testImageConnection } from '@/engine/rules/image/imageGenerationService'
 import type { APIProvider } from '@/engine/ai/aiService'
 import {
   PORTRAIT_STYLE_OPTIONS,
@@ -241,35 +241,55 @@ const editorOpen = ref(false)
 const editorInitial = ref<APIConfig | null>(null)
 const openCreate = () => { editorInitial.value = null; editorOpen.value = true }
 const openEdit = (api: APIConfig) => { editorInitial.value = api; editorOpen.value = true }
+const m = useApiManager()
 const saveApi = (id: string | null, d: Partial<APIConfig>) => {
-  const payload = { ...d } as APIConfig
-  if (id) store.updateAPI(id, payload)
-  else store.addAPI(payload as Omit<APIConfig, 'id'>)
+  // 复用 API 管理的校验、密钥归一化（去掉误粘的 Bearer）与地址校验；
+  // 名称留空时补默认值，避免下拉里出现空 label 的选项。
+  const name = String(d.name || '').trim() || '生图渠道'
+  m.save(id, { ...d, name })
   toast.success(id ? '生图渠道已更新' : '生图渠道已添加')
 }
-const fetchApiModels = async (d: Partial<APIConfig>) => listImageModels({
-  provider: d.provider as APIProvider,
-  url: d.url || '',
-  apiKey: d.apiKey || '',
-})
+const fetchApiModels = (d: Partial<APIConfig>) => m.fetchModels(d)
 const testApi = async (d: Partial<APIConfig>) => {
+  if (!String(d.url || '').trim() || !String(d.apiKey || '').trim()) {
+    throw new Error('请先填写 API 地址和密钥')
+  }
   const models = await testImageConnection({
     provider: d.provider as APIProvider,
     url: d.url || '',
     apiKey: d.apiKey || '',
-    name: d.name,
+    name: d.name || '',
   })
   return models.length ? `连接正常，可用模型 ${models.length} 个` : '连接正常'
 }
 
-const m = useApiManager()
+const removeApi = async (api: APIConfig) => {
+  const ok = await confirmDialog({
+    title: '删除生图渠道',
+    message: `确定删除「${api.name || api.model || '未命名渠道'}」吗？删除后与它相关的出图会停止。`,
+    confirmText: '删除',
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    store.deleteAPI(api.id)
+    if (editorInitial.value?.id === api.id) {
+      editorOpen.value = false
+      editorInitial.value = null
+    }
+    toast.success('已删除')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '删除失败')
+  }
+}
+
 const imageFunctions: Array<{ type: ImageUsageType; title: string; hint: string; desc: string }> = [
   { type: 'image_portrait', title: '肖像生图', hint: '主角与 NPC 的人物肖像', desc: '在「人物名录」里点角色右侧的肖像按钮出图；可以离开页面，完成后右下角提示。' },
   { type: 'image_scene', title: '正文生图', hint: '每回合正文的后台插图', desc: '正文落库后在后台出一张场景插图，完成后自动挂回那一回合；默认关闭，按回合计费。' },
   { type: 'image_private', title: '隐私生图', hint: '私密部位特写', desc: '仍受成人向开关约束，在人物名录的「私密」页触发；可单独指定一条生图渠道。' },
 ]
 const imageChoices = computed(() => imageApis.value)
-const setImageEnabled = (type: ImageUsageType, on: boolean) => {
+const setImageEnabled = (type: ImageUsageType, on: boolean, ev?: Event) => {
   const label = FUNCTION_NAMES[type]
   if (!on) {
     store.setFunctionEnabled(type, false)
@@ -278,7 +298,12 @@ const setImageEnabled = (type: ImageUsageType, on: boolean) => {
   }
   const result = enableImageChannel(type)
   if (result.ok) toast.success(result.message)
-  else toast.warning(result.message)
+  else {
+    // 浏览器已把复选框拨到开启，但 store 仍是关闭；拨回去，避免「看着开着其实没开」
+    const input = ev?.target as HTMLInputElement | undefined
+    if (input) input.checked = store.isFunctionEnabled(type)
+    toast.warning(result.message)
+  }
 }
 
 // ---------- 二、生图模板 ----------
@@ -425,10 +450,16 @@ usePageActions(
   ]),
 )
 
-// [B-7] 图像库只在 onMounted 载入：页面是 keep-alive 的，从别处生成的新图不会出现在列表里，
-// 计数也一直停在进页面那一刻。每次重新激活都刷新一次。
-onMounted(refreshLibrary)
-onActivated(refreshLibrary)
+// [B-7] 页面是 keep-alive 的，从别处生成的新图不会自动出现在列表里。
+// 重新激活时刷新，但只在图像库标签页才读——base64 全量读取在图片多时很贵。
+onMounted(() => {
+  void refreshLibrary()
+  // 用途指派里「指定指令生成时自动开分步」依赖 split，先把设置读进来
+  void m.load()
+})
+onActivated(() => {
+  if (tab.value === 'library') void refreshLibrary()
+})
 </script>
 
 <style scoped>
@@ -436,7 +467,9 @@ onActivated(refreshLibrary)
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
+  flex: 1;
   min-height: 0;
+  overflow: hidden;
 }
 
 .hub-summary {
@@ -448,7 +481,10 @@ onActivated(refreshLibrary)
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
+  flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  padding-right: 0.2rem;
 }
 
 .hint {

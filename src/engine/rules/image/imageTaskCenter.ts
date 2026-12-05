@@ -14,6 +14,7 @@
 
 import { computed, readonly, ref } from 'vue'
 import { useAPIManagementStore } from '@/app/stores/apiManagementStore'
+import { useGameStateStore } from '@/app/stores/gameStateStore'
 import { PORTRAIT_STYLE_OPTIONS, loadPortraitTemplates, type PortraitStyleKey } from '@/engine/rules/image/imageTemplates'
 import type { LibraryImage } from '@/engine/rules/image/imageLibrary'
 import {
@@ -46,6 +47,8 @@ export interface ImageTask {
   narrativeIndex?: number
   /** 同一角色的任务键：player / npc:名字；正文按回合编号 */
   targetKey: string
+  /** 派发这张图时所在的存档（老存档没有 存档ID 时为空串，表示无法判断） */
+  saveId?: string
   target: PortraitTarget
   displayName: string
   styleKey: PortraitStyleKey
@@ -114,6 +117,25 @@ function latestOf(key: string): ImageTask | undefined {
   return undefined
 }
 
+/** 当前存档标识；老存档没有 存档ID 时返回空串，代表「无法判断」 */
+function currentSaveId(): string {
+  return String((useGameStateStore().saveMeta as { 存档ID?: unknown } | null)?.存档ID ?? '')
+}
+
+/**
+ * 这张图能不能挂到当前存档上。
+ *
+ * 生图要跑几十秒，期间玩家完全可能退出存档换另一个存档接着玩。
+ * 那时同名 NPC 在新存档里是另一个人，按名字回挂就把别人的肖像换掉了。
+ * 任一侧为空（老存档没有 存档ID）时不做拦截，避免老档从此绑不上图。
+ */
+function belongsToCurrentSave(task: ImageTask): boolean {
+  const mine = task.saveId || ''
+  const now = currentSaveId()
+  if (!mine || !now) return true
+  return mine === now
+}
+
 /** 某个角色最近一条任务（可能是正在跑，也可能是上一次的结果） */
 export function findPortraitTask(target: PortraitTarget): ImageTask | undefined {
   return latestOf(portraitTargetKey(target))
@@ -144,6 +166,11 @@ export function dismissImageTask(id: string): void {
     task.runningDismissed = true
     return
   }
+  if (task.attachPending) {
+    // 还没挂回角色：删掉任务就再也补不上了，只收提示、保留任务
+    task.acknowledged = true
+    return
+  }
   tasks.value.splice(index, 1)
 }
 
@@ -155,6 +182,7 @@ export async function retryAttachPortraitTask(id: string): Promise<boolean> {
   const task = tasks.value.find((t) => t.id === id)
   if (!task || task.status !== 'done' || !task.imageId) return false
   if (!task.attachPending) return true
+  if (!belongsToCurrentSave(task)) return false
   if (Date.now() - (task.finishedAt || task.startedAt) > ATTACH_TTL) return false
   const attached = await attachPortraitRecord(task.target, task.imageId)
   if (attached) task.attachPending = false
@@ -166,8 +194,11 @@ export async function retryAttachPartTask(id: string): Promise<boolean> {
   const task = tasks.value.find((t) => t.id === id)
   if (!task || task.kind !== 'part' || !task.part || task.status !== 'done' || !task.imageId) return false
   if (!task.attachPending) return true
+  if (!belongsToCurrentSave(task)) return false
   if (Date.now() - (task.finishedAt || task.startedAt) > ATTACH_TTL) return false
-  const attached = await attachPartImage(task.target, task.part, task.imageId)
+  const attached = await attachPartImage(task.target, task.part, task.imageId, {
+    styleKey: task.styleKey,
+  })
   if (attached) task.attachPending = false
   return attached
 }
@@ -178,6 +209,7 @@ export async function retryAttachSceneTask(id: string): Promise<boolean> {
   if (!task || task.kind !== 'scene' || task.status !== 'done' || !task.imageId) return false
   if (!task.attachPending) return true
   if (task.narrativeIndex === undefined) return false
+  if (!belongsToCurrentSave(task)) return false
   if (Date.now() - (task.finishedAt || task.startedAt) > ATTACH_TTL) return false
   const attached = await attachSceneImage(task.narrativeIndex, task.imageId)
   if (attached) task.attachPending = false
@@ -187,9 +219,9 @@ export async function retryAttachSceneTask(id: string): Promise<boolean> {
 function trimHistory(): void {
   const overflow = tasks.value.length - MAX_TASKS
   if (overflow <= 0) return
-  // 先丢已经关掉提示的，再丢没弹过的；正在跑的永远保留
-  const closed = tasks.value.filter((t) => t.status !== 'running' && t.acknowledged)
-  const pending = tasks.value.filter((t) => t.status !== 'running' && !t.acknowledged)
+  // 先丢已经关掉提示的，再丢没弹过的；正在跑的、以及还没挂回角色的都保留
+  const closed = tasks.value.filter((t) => t.status !== 'running' && t.acknowledged && !t.attachPending)
+  const pending = tasks.value.filter((t) => t.status !== 'running' && !t.acknowledged && !t.attachPending)
   for (const task of [...closed, ...pending].slice(0, overflow)) {
     const index = tasks.value.findIndex((t) => t.id === task.id)
     if (index >= 0) tasks.value.splice(index, 1)
@@ -218,6 +250,7 @@ export function startPortraitTask(
     id: `img_${Date.now()}_${serial}`,
     kind: 'portrait',
     targetKey: key,
+    saveId: currentSaveId(),
     target,
     displayName: displayName || '角色',
     styleKey,
@@ -231,7 +264,9 @@ export function startPortraitTask(
   const live = tasks.value[tasks.value.length - 1]
   trimHistory()
 
-  const promise = (async () => {
+  // 放进微任务：让函数体在 inFlight.set 之后才开始跑。
+  // 否则 prepare 同步抛错时 finally 的 delete 是空操作，随后又塞进一个永不删除的 rejected promise。
+  const promise = Promise.resolve().then(async () => {
     try {
       const prepared = preparePortraitRequest(target, options)
       live.styleKey = prepared.styleKey
@@ -242,7 +277,8 @@ export function startPortraitTask(
       live.imageId = record.id
       live.dataUrl = record.dataUrl
       // 图已经进库了，回绑失败只是「没挂上」，不算生成失败
-      live.attachPending = !(await attachPortraitRecord(target, record.id))
+      // 生成期间换了存档就不回挂，留着任务等玩家切回来再补
+      live.attachPending = !belongsToCurrentSave(live) || !(await attachPortraitRecord(target, record.id))
       live.status = 'done'
       live.finishedAt = Date.now()
       return record
@@ -254,7 +290,7 @@ export function startPortraitTask(
     } finally {
       inFlight.delete(live.id)
     }
-  })()
+  })
 
   inFlight.set(live.id, promise)
   return { task: live, promise }
@@ -284,6 +320,7 @@ export function startPartPortraitTask(
     kind: 'part',
     part,
     targetKey: key,
+    saveId: currentSaveId(),
     target,
     displayName: displayName || '角色',
     styleKey,
@@ -296,7 +333,9 @@ export function startPartPortraitTask(
   const live = tasks.value[tasks.value.length - 1]
   trimHistory()
 
-  const promise = (async () => {
+  // 放进微任务：让函数体在 inFlight.set 之后才开始跑。
+  // 否则 prepare 同步抛错时 finally 的 delete 是空操作，随后又塞进一个永不删除的 rejected promise。
+  const promise = Promise.resolve().then(async () => {
     try {
       const prepared = preparePartPortraitRequest(target, part, options)
       live.styleKey = prepared.styleKey
@@ -306,7 +345,7 @@ export function startPartPortraitTask(
       const record = await renderPartImage(prepared)
       live.imageId = record.id
       live.dataUrl = record.dataUrl
-      live.attachPending = !(await attachPartImage(target, part, record.id, {
+      live.attachPending = !belongsToCurrentSave(live) || !(await attachPartImage(target, part, record.id, {
         styleKey: prepared.styleKey,
       }))
       live.status = 'done'
@@ -320,7 +359,7 @@ export function startPartPortraitTask(
     } finally {
       inFlight.delete(live.id)
     }
-  })()
+  })
 
   inFlight.set(live.id, promise)
   return { task: live, promise }
@@ -353,6 +392,7 @@ export function startSceneImageTask(
     kind: 'scene',
     narrativeIndex,
     targetKey: key,
+    saveId: currentSaveId(),
     target: PLAYER_TARGET,
     displayName: `第 ${narrativeIndex + 1} 回合插图`,
     styleKey,
@@ -365,7 +405,9 @@ export function startSceneImageTask(
   const live = tasks.value[tasks.value.length - 1]
   trimHistory()
 
-  const promise = (async () => {
+  // 放进微任务：让函数体在 inFlight.set 之后才开始跑。
+  // 否则 prepare 同步抛错时 finally 的 delete 是空操作，随后又塞进一个永不删除的 rejected promise。
+  const promise = Promise.resolve().then(async () => {
     try {
       const prepared = prepareSceneRequest({ narrative: narrativeText, narrativeIndex, styleKey: options.style })
       live.styleKey = prepared.styleKey
@@ -375,7 +417,7 @@ export function startSceneImageTask(
       const record = await renderSceneImage(prepared)
       live.imageId = record.id
       live.dataUrl = record.dataUrl
-      live.attachPending = !(await attachSceneImage(narrativeIndex, record.id))
+      live.attachPending = !belongsToCurrentSave(live) || !(await attachSceneImage(narrativeIndex, record.id))
       live.status = 'done'
       live.finishedAt = Date.now()
       return record
@@ -387,7 +429,7 @@ export function startSceneImageTask(
     } finally {
       inFlight.delete(live.id)
     }
-  })()
+  })
 
   inFlight.set(live.id, promise)
   // 后台任务没人 await，失败必须就地消化，否则浏览器报未捕获的 Promise rejection

@@ -70,7 +70,11 @@ console.log('\n[三] 先入库再回绑，回绑失败不算生成失败')
 const renderIdx = center.indexOf('await renderPortraitImage(prepared)')
 const attachIdx = center.indexOf('await attachPortraitRecord(target, record.id)')
 check('先出图入库，再回绑角色', renderIdx > 0 && attachIdx > renderIdx)
-check('回绑失败只记 attachPending', /live\.attachPending = !\(await attachPortraitRecord\(target, record\.id\)\)/.test(center))
+check('回绑失败只记 attachPending', /live\.attachPending = !belongsToCurrentSave\(live\) \|\| !\(await attachPortraitRecord\(target, record\.id\)\)/.test(center))
+check('任务记住派发时的存档', /saveId: currentSaveId\(\)/.test(center))
+check('别的存档的图不往当前档里挂', /function belongsToCurrentSave\(/.test(center))
+check('补绑前也要校验存档归属', (center.match(/if \(!belongsToCurrentSave\(task\)\) return false/g) || []).length >= 3)
+check('老存档没有存档ID 时不拦截', /if \(!mine \|\| !now\) return true/.test(center))
 check('attachPending 不会把任务置为 error', !/attachPending[\s\S]{0,120}live\.status = 'error'/.test(center))
 check('出图失败才置 error', /catch \(error\) \{[\s\S]{0,160}live\.status = 'error'/.test(center))
 check('回绑本身不抛错（返回布尔）', /export async function attachPortraitRecord\([\s\S]{0,400}return false/.test(portraitService))
@@ -207,6 +211,14 @@ fs.writeFileSync(path.join(outDir, 'typesGame.ts'), `
 export type IntimatePartKey = 'face' | 'chest' | 'waist' | 'legs'
 `)
 
+// 存档标识桩：跨存档保护要读 store.saveMeta.存档ID
+fs.writeFileSync(path.join(outDir, 'gameStateStore.ts'), `
+export const __gameState = { saveId: 'save-A' }
+export function useGameStateStore() {
+  return { saveMeta: { 存档ID: __gameState.saveId } }
+}
+`)
+
 // 正文生图与功能开关的桩：结构测试不碰真实 store / IndexedDB
 fs.writeFileSync(path.join(outDir, 'apiManagementStore.ts'), `
 export function useAPIManagementStore() {
@@ -274,6 +286,8 @@ check('同角色连点复用同一个 Promise', again.promise === started.promis
 
 // 3. 出图成功 + 回绑成功
 check('准备阶段已把画风落到任务上', started.task.styleLabel === '仙侠')
+// 请求体放在微任务里起跑（先登记 inFlight 再执行），这里要让出一拍才能拿到 pending
+await flush()
 const firstPending = stubs.__state.pending
 check('提示词准备完成并开始请求', !!firstPending)
 firstPending.resolve(image('img_1'))
@@ -289,6 +303,7 @@ check('完成弹出一条提示', centerJs.pendingImageNotices.value.length === 
 // 4. 回绑失败（角色已退出存档）→ 仍算完成，只是留 attachPending
 stubs.__state.attachResult = false
 const second = centerJs.startPortraitTask(npc('韩立'), '韩立', {})
+await flush()
 stubs.__state.pending.resolve(image('img_2'))
 await second.promise
 await flush()
@@ -319,19 +334,27 @@ const muted = centerJs.startPortraitTask(npc('南宫婉'), '南宫婉', {})
 centerJs.dismissImageTask(muted.task.id)
 check('收起后运行提示不再显示', centerJs.runningImageTasks.value.every((t) => t.id !== muted.task.id))
 check('收起不等于已读', muted.task.acknowledged === false)
+await flush()
 stubs.__state.pending.resolve(image('img_3'))
 await muted.promise
 await flush()
 check('收起过也仍会弹完成提示', centerJs.pendingImageNotices.value.some((t) => t.id === muted.task.id))
 
-// 8. 关掉完成提示 → 从列表移除
-const noticeId = centerJs.pendingImageNotices.value[0].id
-centerJs.dismissImageTask(noticeId)
-check('关掉后任务被移除', !centerJs.imageTasks.value.some((t) => t.id === noticeId))
+// 8. 关掉完成提示 → 已经挂上的从列表移除；还没挂上的只收提示（删了就再也补不上）
+const noticeList = centerJs.pendingImageNotices.value
+const plainNotice = noticeList.find((t) => !t.attachPending)
+centerJs.dismissImageTask(plainNotice.id)
+check('关掉后任务被移除', !centerJs.imageTasks.value.some((t) => t.id === plainNotice.id))
+const pendingAttachNotice = centerJs.imageTasks.value.find((t) => t.attachPending && t.status === 'done')
+check('存在待补绑的完成任务', !!pendingAttachNotice)
+centerJs.dismissImageTask(pendingAttachNotice.id)
+check('待补绑任务关提示不删除', centerJs.imageTasks.value.some((t) => t.id === pendingAttachNotice.id))
+check('待补绑任务标记已读', pendingAttachNotice.acknowledged === true)
 
 // 9. 超过 10 分钟的旧任务不再自动补绑
 stubs.__state.attachResult = true
 const stale = centerJs.startPortraitTask(npc('旧人'), '旧人', {})
+await flush()
 stubs.__state.pending.resolve(image('img_4'))
 await stale.promise
 await flush()
@@ -341,6 +364,25 @@ const attachBeforeStale = stubs.__state.attachCalls
 const staleResult = await centerJs.retryAttachPortraitTask(stale.task.id)
 check('过期的补绑返回 false', staleResult === false)
 check('过期补绑不再发请求', stubs.__state.attachCalls === attachBeforeStale)
+
+// 10. 生成期间换了存档 → 不往新存档里挂，等切回来再补
+const stubsGame = require(path.join(outDir, 'gameStateStore.js'))
+stubsGame.__gameState.saveId = 'save-A'
+const crossSave = centerJs.startPortraitTask(npc('跨界'), '跨界', {})
+await flush()
+stubsGame.__gameState.saveId = 'save-B'
+const attachBeforeCross = stubs.__state.attachCalls
+stubs.__state.pending.resolve(image('img_5'))
+await crossSave.promise
+await flush()
+check('换存档后不回挂到新档', crossSave.task.attachPending === true)
+check('换存档不发起回绑请求', stubs.__state.attachCalls === attachBeforeCross)
+check('换存档仍算生成成功', crossSave.task.status === 'done')
+check('在别的存档里补绑被拒绝', (await centerJs.retryAttachPortraitTask(crossSave.task.id)) === false)
+check('别的存档不会消耗补绑次数', crossSave.task.attachPending === true)
+stubsGame.__gameState.saveId = 'save-A'
+check('切回原存档可以补绑', (await centerJs.retryAttachPortraitTask(crossSave.task.id)) === true)
+check('补绑成功清掉 attachPending', crossSave.task.attachPending === false)
 
 console.log('\n[九] 正文生图复用同一套后台任务与画风')
 const imageChannel = read('src/platform/native/imageChannel.ts')

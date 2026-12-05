@@ -102,7 +102,10 @@ eq('回合收尾兜底也读流式存档',
 // 叙事只写进了函数返回的副本，而主面板从不消费返回值（不传 onStateChange）——
 // 于是「正文先行落库」在流水线里每次都空转（它传的正是 tavern_commands: []）。
 // 界面上正文流完就消失，占位写「本回合没有正文」，诊断行却是「收到 1276 字」。
-const sys = fs.readFileSync(path.join(root, 'src/engine/ai/AIBidirectionalSystem.ts'), 'utf8')
+// 统一成 LF 再切片：Windows 检出可能是 CRLF，一换行符这里按字符数取的窗口就偏了
+const sys = fs
+  .readFileSync(path.join(root, 'src/engine/ai/AIBidirectionalSystem.ts'), 'utf8')
+  .replace(/\r\n/g, '\n')
 
 const noCmdAt = sys.indexOf('if (!response.tavern_commands?.length) {')
 const noCmdBlock = noCmdAt >= 0 ? sys.slice(noCmdAt, noCmdAt + 1200) : ''

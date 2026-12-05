@@ -120,6 +120,7 @@
             </div>
             <span v-if="m.inTavern.value" class="gm-muted">使用酒馆配置</span>
             <select v-else class="gm-field" :value="m.assignmentOf('main')" @change="pub.selectMain(($event.target as HTMLSelectElement).value)">
+              <option value="default">跟随自动挑选（未指定）</option>
               <optgroup v-if="ownChatEnabled.length" label="我的 API">
                 <option v-for="api in ownChatEnabled" :key="api.id" :value="api.id">{{ m.displayName(api) }}</option>
               </optgroup>
@@ -217,6 +218,7 @@ import {
   AUX_FUNCTIONS, EMBEDDING_USABLE, FUNCTION_DESCS, FUNCTION_NAMES, JSON_CAPABLE, PROVIDER_ICONS, findModelPreset, isEmbeddingProvider, isImageProvider,
 } from '@/shared/data/apiProviders';
 import { providerName, useApiManager } from '@/app/composables/useApiManager';
+import { previewApiRequest } from '@/engine/ai/apiEndpoint';
 import { usePageActions } from '@/app/composables/usePageActions';
 import { confirmDialog } from '@/app/composables/useDialog';
 import { downloadText } from '@/shared/utils/gameDisplay';
@@ -296,6 +298,8 @@ const pick = (id: string) => {
 };
 const statusText = (id: string) => ({ success: '连接正常', fail: '连接失败' })[m.testResults.value[id] as 'success' | 'fail'] || '未测试';
 const preset = (api: APIConfig) => findModelPreset(api.provider, api.model);
+const endpointOf = (api: { provider?: APIProvider; url?: string; model?: string }) =>
+  previewApiRequest((api.provider || 'openai') as APIProvider, api.url || '', api.model);
 
 const setJson = (api: APIConfig, on: boolean) => {
   m.store.updateAPI(api.id, { forceJsonOutput: on });
@@ -313,6 +317,11 @@ const removeApi = async (api: APIConfig) => {
   try {
     m.remove(api.id);
     selectedId.value = '';
+    // 正在编辑的就是它时把弹窗一起关掉，避免保存时更新一个已删除的 id
+    if (editorInitial.value?.id === api.id) {
+      editorOpen.value = false;
+      editorInitial.value = null;
+    }
     toast.success('已删除');
   } catch (e) {
     toast.error((e as Error).message);

@@ -16,6 +16,39 @@
 - 首页「插件导入」换成「生图管理」。新增 `/gallery` 顶级路由与外壳 `GallerySettingsView.vue`，无存档也能进；游戏内 `/game/gallery` 不变。脚本库功能仍在「系统设置 → 脚本库」，App.vue 的弹窗代码保留。
 - 新增 `test:galleryui`（35 项静态断言），Electron CDP 实测 13/13（首页入口、三类用途、共享弹窗仅生图渠道）。闸门 tsc 0 错、eslint 0 error、`test:all` 52/52、build 成功。
 
+### 缺陷筛查与修复（第三轮）
+
+**图片回挂**
+- `attach*` 以前只把 id 写进内存就返回成功，`saveCurrentGame()` 返回 false（没激活存档 / 正在切档 / 存档库失败）被静默吞掉，任务标成已挂、`attachPending` 保持 false，下次进存档图就没了。现在 `persistPortrait` / `persistPartPortraitMap` / `attachSceneImage` 都返回落盘结果，`attachPortraitRecord` / `attachPartImage` 透传，失败留给下次补绑。
+- 「待补绑」的任务关提示时只标已读、不再从任务栈里删掉（删了补绑机制就永久失效）；`trimHistory` 同样跳过它们；`retryAttachPartTask` 补回 `styleKey`，补绑后画风不再回落默认。
+
+**跨存档**
+- `ImageTask` 新增 `saveId`：三个 `start*Task` 记录派发时的存档，三处回挂与三个 `retryAttach*` 都过 `belongsToCurrentSave()`。生图要跑几十秒，期间换存档时同名 NPC 是另一个人，按名字回挂等于换掉别人的肖像。老存档没有 `存档ID` 时按「无法判断」放行。
+
+**结算覆盖**
+- 回合末尾 `loadFromSaveData(saveData)` 用的是回合开始的快照，会把这段时间后台刚挂上的插图 / 肖像抹掉，紧接着一次保存就把「没有图」写进磁盘。新增 `mergeImageIdsFromStore()`，在两处回写前合并 `叙事[i].imageId`、`角色.肖像`、`角色.身体.部位生图`、`社交.关系[*]` 的图片字段。
+
+**派发时机**
+- 正文生图原先在 `loadFromSaveData` 之前派发，拼提示词读的是上一回合的当前位置与图像锚点。改为先记 `pendingSceneImage`，两处 `loadFromSaveData` 之后才 `startSceneImageTask`。
+
+**通道与超时**
+- `channel.ts` 的 bridge / Capacitor 分支完全不理会 `AbortSignal`，玩家点停止后仍在等。新增 `withAbort()`：signal 一响立刻以 `AbortError` 结束等待，底层结果到达后丢弃。
+- 超时上限 120000 → 600000：NAI 需 180 秒、GPT 需 240 秒，原来长图必然被自己掐断；`imageTimeout` 现在真正生效。
+
+**其余同批修复**
+- `ApiEditorModal`：打开逐次复位会话与 loading，`await` 后比对会话号丢弃旧结果；服务商切换只在「真的换了」时覆盖地址，点已选中的「自定义」不再清空；`mode` 默认值 `'all'` 保留（去掉会让 API 页只剩生图服务商）。
+- `useApiManager.save`：地址为空直接报错（不再兜底成官方地址），生图质量 / 超时 / RPM 一并存入；`assign` 文案支持「未指定」。
+- `apiManagementStore`：`updateAPI` 找不到条目改为抛错（原来静默 no-op，界面还提示成功）；`deleteAPI` 在没有生图渠道时关掉三类开关；`loadFromStorage` 过滤 `null` 等脏成员（原来一条坏数据就让整份渠道列表变空并被写回）。
+- `imageApiPayload`：步数输入框清空（`''`）不再被 clamp 成 1 步；`imageQuality` 接入 GPT 请求体。`imageGenerationService`：校验返回的不是图片时报错。
+- `stream.ts`：`cancel()` 清掉 `controller`，IPC 残留分片不再往已关闭的流 `enqueue`。
+- `imageLibrary`：打开失败不缓存 `dbPromise`（原来一次失败整场会话图像库不可用）；`tx` 改在 `transaction.oncomplete` 才 resolve（原来只监听 request，事务回滚也当成功）。
+- `npcMemoryAutoCompress`：`clearCompressCooldown()` 补 `running = false`（串行锁卡死后再也压不动）；缓存改为按 key 命中。`npcMemoryPlan` 的 `skip` 签名同步支持 key。`memoryConsolidator` 的换档保护在没有 `存档ID` 的老档上退化为比较 `saveMeta` 引用。
+- `GalleryPage`：补回被误删的 `removeApi`；开关失败时回滚视觉状态；保存改走 `useApiManager.save`；补滚动容器与图片懒加载。
+
+**闸门**
+- `tsc --noEmit` 0 错、`vue-tsc --noEmit` 0 错（模板引用不存在的 `removeApi` / `endpointOf` 只有它能抓到）、eslint 0 error、`test:all` 53/53、`npm run build` 成功。
+- 新增 `test:imagepersist`（32 项，含 bridge 通道 abort 的真实行为测试）；`test:imagetask` 扩到 81 项、`test:galleryui` 36 项、`test:streamretry` 源码切片兼容 CRLF。
+
 ## V2.1.0 (2026-12-05)
 
 2.0.0 发版之后的改动汇总：API 池清理、连接修复、三类生图与正文插图，以及一轮文案去 AI 腔。存档格式与玩法未动。

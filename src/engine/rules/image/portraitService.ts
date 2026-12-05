@@ -69,11 +69,16 @@ export function resolveHolder(target: PortraitTarget): PortraitHolder | null {
   return key ? rel[key] : null
 }
 
-/** 把肖像 id 写回 store 并落盘 */
-export async function persistPortrait(target: PortraitTarget, id: string): Promise<void> {
+/**
+ * 把肖像 id 写回 store 并落盘。
+ * @returns 是否真的写进了存档。false 表示内存改了但没落盘（没有激活存档 /
+ *          正在切存档 / 存档库失败），调用方要据此把任务标成「待补绑」，
+ *          否则切回这个存档时肖像会凭空消失。
+ */
+export async function persistPortrait(target: PortraitTarget, id: string): Promise<boolean> {
   const gs = useGameStateStore()
   if (target.kind === 'player') {
-    if (!gs.character) return
+    if (!gs.character) return false
     const next = { ...(gs.character as PortraitHolder) }
     if (id) next.肖像 = id
     else delete next.肖像
@@ -88,9 +93,10 @@ export async function persistPortrait(target: PortraitTarget, id: string): Promi
     gs.updateState('relationships', next)
   }
   try {
-    await useCharacterStore().saveCurrentGame({ notifyIfNoActive: false })
+    return await useCharacterStore().saveCurrentGame({ notifyIfNoActive: false })
   } catch (error) {
     console.warn('[肖像] 保存失败', error)
+    return false
   }
 }
 
@@ -224,8 +230,8 @@ export async function attachPortraitRecord(target: PortraitTarget, imageId: stri
   if (!imageId) return false
   if (!resolveHolder(target)) return false
   try {
-    await persistPortrait(target, imageId)
-    return true
+    // 只有真的落盘才算挂上；没落盘时返回 false，让任务保持「待补绑」
+    return await persistPortrait(target, imageId)
   } catch (error) {
     console.warn('[肖像] 回绑角色失败', error)
     return false

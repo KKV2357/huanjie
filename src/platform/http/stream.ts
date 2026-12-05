@@ -98,6 +98,8 @@ function viaBridge(req: StreamRequest, bridge: NativeBridge): Promise<Response> 
         cancel() {
           // 玩家点「停止」时 SSE reader 会 cancel，这里把 abort 传回主进程，
           // 否则上游还在继续生成、继续计费。
+          // 同时清空 controller：IPC 队列里可能还有几条分片，到达后 enqueue 已关闭的流会抛错。
+          controller = null;
           void bridge.apiStreamCancel?.(requestId);
         },
       });

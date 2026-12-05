@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <div v-if="open" class="cc-modal-overlay editor-layer" @click.self="emit('close')">
-      <div class="cc-modal wide solid editor" role="dialog" aria-modal="true" aria-labelledby="api-editor-title" @keydown.esc="emit('close')">
+      <div ref="shell" class="cc-modal wide solid editor" role="dialog" aria-modal="true" aria-labelledby="api-editor-title" tabindex="-1" @keydown.esc="emit('close')">
         <header class="cc-modal-head">
           <span class="p-icon lg">
             <img v-if="PROVIDER_ICONS[draft.provider as APIProvider]" :src="PROVIDER_ICONS[draft.provider as APIProvider]" alt="" />
@@ -133,7 +133,7 @@
         </div>
         <footer class="cc-modal-foot">
           <button type="button" class="cc-btn" @click="emit('close')">取消</button>
-          <button v-if="mode === 'image' && test" type="button" class="cc-btn" :disabled="testing" @click="testDraft">{{ testing ? '测试中…' : '测试连接' }}</button>
+          <button v-if="mode === 'image' && typeof test === 'function'" type="button" class="cc-btn" :disabled="testing" @click="testDraft">{{ testing ? '测试中…' : '测试连接' }}</button>
           <button type="button" class="cc-btn primary" @click="saveEditor">保存</button>
           <span v-if="testMessage" class="test-msg">{{ testMessage }}</span>
         </footer>
@@ -143,13 +143,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { RefreshCw, Server, X } from 'lucide-vue-next';
 import type { APIConfig } from '@/app/stores/apiManagementStore';
 import type { APIProvider } from '@/engine/ai/aiService';
 import {
   CHAT_PROVIDER_OPTIONS, EMBEDDING_PROVIDER_OPTIONS, IMAGE_PROVIDER_OPTIONS, JSON_CAPABLE, MODEL_PRESETS,
-  PROVIDER_ICONS, findModelPreset, isEmbeddingProvider, isImageProvider, type ModelPreset,
+  PROVIDER_ICONS, isEmbeddingProvider, isImageProvider, type ModelPreset,
 } from '@/shared/data/apiProviders';
 import { providerName, providerPreset } from '@/app/composables/useApiManager';
 import { previewApiRequest } from '@/engine/ai/apiEndpoint';
@@ -164,7 +164,7 @@ const props = withDefaults(defineProps<{
   fetchModels: (draft: Partial<APIConfig>) => Promise<string[]>;
   save: (editingId: string | null, draft: Partial<APIConfig>) => void;
   test?: (draft: Partial<APIConfig>) => Promise<string>;
-}>(), { initial: null, mode: 'all', test: undefined });
+}>(), { initial: null, mode: 'all' });
 
 const emit = defineEmits<{
   (e: 'close'): void;
@@ -181,6 +181,7 @@ const blank = (): Partial<APIConfig> => props.mode === 'image'
       temperature: 0.7, maxTokens: providerPreset('openai')?.defaultMaxTokens || 16000, enabled: true, forceJsonOutput: false,
     };
 
+const shell = ref<HTMLElement | null>(null);
 const draft = ref<Partial<APIConfig>>(blank());
 const editingId = ref<string | null>(null);
 const fetched = ref<string[]>([]);
@@ -189,13 +190,21 @@ const dropdown = ref(false);
 const testing = ref(false);
 const testMessage = ref('');
 
+/** 每次打开递增，用来作废上一次会话遗留的异步结果 */
+let session = 0;
 watch(() => props.open, (open) => {
   if (!open) return;
+  session += 1;
   editingId.value = props.initial?.id ?? null;
   draft.value = props.initial ? { ...props.initial } : blank();
   fetched.value = [];
   testMessage.value = '';
   dropdown.value = false;
+  // 上一次关窗时若还在请求，这里必须复位，否则新弹窗会卡在「测试中… / 获取中」
+  fetching.value = false;
+  testing.value = false;
+  // 焦点移进弹窗，Esc 才能不依赖用户先点输入框
+  void nextTick(() => shell.value?.focus());
 }, { immediate: true });
 
 const title = computed(() => editingId.value
@@ -206,13 +215,25 @@ const channelKind = (provider?: APIProvider) => (isImageProvider(provider) ? '�
 const showImageFields = computed(() => props.mode === 'image' || isImageProvider(draft.value.provider as APIProvider));
 
 const pickProvider = (p: APIProvider) => {
+  const changed = draft.value.provider !== p;
   draft.value.provider = p;
   if (!JSON_CAPABLE.includes(p)) draft.value.forceJsonOutput = false;
   const pre = providerPreset(p);
-  if (pre) {
+  // 只有真正切换、且预设地址非空时才覆盖。否则点一下已选中的「自定义」会把用户手填的地址清空，
+  // 保存时再被兜底成 api.openai.com。
+  if (pre && changed && pre.url) {
     draft.value.url = pre.url;
     draft.value.model = pre.defaultModel;
     draft.value.maxTokens = pre.defaultMaxTokens || 16000;
+  }
+  if (changed) {
+    // 切换类型时清掉对家的专有字段，避免 GPT 渠道带着 NAI 的负面词 / 步数
+    if (p !== 'nai') {
+      delete draft.value.imageSteps;
+      delete draft.value.imageScale;
+      delete draft.value.negativePrompt;
+    }
+    if (p !== 'gpt-image') delete draft.value.imageQuality;
   }
   if (p === 'nai') {
     draft.value.imageSteps = draft.value.imageSteps || 23;
@@ -236,31 +257,39 @@ const modelMatches = computed(() => {
 const hideDropdown = () => setTimeout(() => (dropdown.value = false), 120);
 
 const loadModels = async () => {
+  const s = session;
   fetching.value = true;
   try {
-    fetched.value = await props.fetchModels(draft.value);
+    const list = await props.fetchModels(draft.value);
+    if (s !== session) return;
+    fetched.value = list;
     dropdown.value = true;
-    toast.success(`获取到 ${fetched.value.length} 个模型`);
+    toast.success(`获取到 ${list.length} 个模型`);
   } catch (e) {
+    if (s !== session) return;
     fetched.value = [];
     toast.error(`获取模型列表失败：${(e as Error).message}`);
   } finally {
-    fetching.value = false;
+    if (s === session) fetching.value = false;
   }
 };
 
 const testDraft = async () => {
   if (!props.test) return;
+  const s = session;
   testing.value = true;
   testMessage.value = '';
   try {
-    testMessage.value = await props.test(draft.value);
-    toast.success(testMessage.value);
+    const message = await props.test(draft.value);
+    if (s !== session) return;
+    testMessage.value = message;
+    toast.success(message);
   } catch (e) {
+    if (s !== session) return;
     testMessage.value = (e as Error).message;
     toast.error(testMessage.value);
   } finally {
-    testing.value = false;
+    if (s === session) testing.value = false;
   }
 };
 

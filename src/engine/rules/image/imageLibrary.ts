@@ -44,7 +44,12 @@ function openLibrary(): Promise<IDBDatabase> {
       }
     }
     request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
+    request.onerror = () => {
+      // 不要缓存失败的 promise：否则一次打开失败（隐私模式、磁盘满、IDB 被拒）
+      // 之后整场会话都拿不到图像库，只能刷新页面。
+      dbPromise = null
+      reject(request.error)
+    }
   })
   return dbPromise
 }
@@ -55,8 +60,15 @@ function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequ
       new Promise<T>((resolve, reject) => {
         const transaction = db.transaction(STORE, mode)
         const request = run(transaction.objectStore(STORE))
-        request.onsuccess = () => resolve(request.result)
+        let result!: T
+        request.onsuccess = () => {
+          result = request.result
+        }
         request.onerror = () => reject(request.error)
+        // request 成功只代表语句执行完，事务提交失败（配额、连接被关）仍要算失败
+        transaction.oncomplete = () => resolve(result)
+        transaction.onabort = () => reject(transaction.error || request.error)
+        transaction.onerror = () => reject(transaction.error || request.error)
       }),
   )
 }
