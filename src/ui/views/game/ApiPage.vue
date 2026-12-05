@@ -182,25 +182,6 @@
             </div>
           </div>
 
-          <template v-for="f in imageFunctions" :key="f.type">
-            <h4 class="gm-label group">{{ f.title }} <small>{{ f.hint }}</small></h4>
-            <div class="gm-form-row">
-              <div class="gm-form-info">
-                <span class="gm-form-name">生图渠道</span>
-                <span class="gm-form-desc">{{ f.desc }}</span>
-              </div>
-              <div class="inline">
-                <label class="gm-switch" :title="`启用${f.title}`">
-                  <input type="checkbox" :checked="m.store.isFunctionEnabled(f.type)" :aria-label="`启用${f.title}`" @change="setImageEnabled(f.type, ($event.target as HTMLInputElement).checked)" />
-                  <span></span>
-                </label>
-                <select v-if="m.store.isFunctionEnabled(f.type)" class="gm-field" :value="m.assignmentOf(f.type)" @change="m.assign(f.type, ($event.target as HTMLSelectElement).value)">
-                  <option value="default">未选择生图渠道（自动挑选）</option>
-                  <option v-for="api in imageChoices" :key="api.id" :value="api.id" :disabled="!api.enabled">{{ m.displayName(api) }}{{ api.enabled ? '' : '（未启用）' }}</option>
-                </select>
-              </div>
-            </div>
-          </template>
         </div>
         <aside class="overview" aria-label="调用概览">
           <h4 class="gm-label">调用概览</h4>
@@ -223,165 +204,19 @@
       </div>
     </div>
 
-    <!-- 新增 / 编辑 -->
-    <Teleport to="body">
-      <div v-if="editorOpen" class="cc-modal-overlay editor-layer" @click.self="closeEditor">
-        <div class="cc-modal wide solid editor" role="dialog" aria-modal="true" aria-labelledby="api-editor-title" @keydown.esc="closeEditor">
-          <header class="cc-modal-head">
-            <span class="p-icon lg">
-              <img v-if="PROVIDER_ICONS[draft.provider as APIProvider]" :src="PROVIDER_ICONS[draft.provider as APIProvider]" alt="" />
-              <Server v-else :size="22" />
-            </span>
-            <div class="e-title">
-              <h3 id="api-editor-title" class="cc-modal-title">{{ editingId ? '编辑 API' : '新增 API' }}</h3>
-              <small>{{ providerName(draft.provider as APIProvider) }} · {{ channelKind(draft.provider as APIProvider) }}</small>
-            </div>
-            <button type="button" class="cc-modal-close" aria-label="关闭" @click="closeEditor"><X :size="18" /></button>
-          </header>
-          <div class="cc-modal-body">
-            <label class="cc-field"><span class="cc-field-label">配置名称</span><input v-model="draft.name" class="cc-input" placeholder="例如：主力 API" /></label>
-
-            <div class="cc-field">
-              <span class="cc-field-label">服务商</span>
-              <div class="provider-groups">
-                <div>
-                  <span class="pg-label">对话</span>
-                  <div class="providers" role="radiogroup" aria-label="对话服务商">
-                    <button
-                      v-for="p in CHAT_PROVIDER_OPTIONS"
-                      :key="p.value"
-                      type="button"
-                      role="radio"
-                      class="provider"
-                      :class="{ active: draft.provider === p.value }"
-                      :aria-checked="draft.provider === p.value"
-                      @click="pickProvider(p.value)"
-                    >
-                      <img v-if="PROVIDER_ICONS[p.value]" :src="PROVIDER_ICONS[p.value]" alt="" />
-                      <Server v-else :size="18" />
-                      <span>{{ p.label }}</span>
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <span class="pg-label">向量</span>
-                  <div class="providers" role="radiogroup" aria-label="嵌入模型">
-                    <button
-                      v-for="p in EMBEDDING_PROVIDER_OPTIONS"
-                      :key="p.value"
-                      type="button"
-                      role="radio"
-                      class="provider"
-                      :class="{ active: draft.provider === p.value }"
-                      :aria-checked="draft.provider === p.value"
-                      @click="pickProvider(p.value)"
-                    >
-                      <img v-if="PROVIDER_ICONS[p.value]" :src="PROVIDER_ICONS[p.value]" alt="" />
-                      <Server v-else :size="18" />
-                      <span>{{ p.label }}</span>
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <span class="pg-label">生图</span>
-                  <div class="providers" role="radiogroup" aria-label="生图渠道">
-                    <button
-                      v-for="p in IMAGE_PROVIDER_OPTIONS"
-                      :key="p.value"
-                      type="button"
-                      role="radio"
-                      class="provider"
-                      :class="{ active: draft.provider === p.value }"
-                      :aria-checked="draft.provider === p.value"
-                      @click="pickProvider(p.value)"
-                    >
-                      <img v-if="PROVIDER_ICONS[p.value]" :src="PROVIDER_ICONS[p.value]" alt="" />
-                      <Server v-else :size="18" />
-                      <span>{{ p.label }}</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <label class="cc-field"><span class="cc-field-label">API 地址</span><input v-model="draft.url" class="cc-input" :placeholder="providerPreset(draft.provider as APIProvider)?.url" /></label>
-            <div class="endpoint-preview" aria-live="polite">
-              <div class="ep-row">
-                <span class="ep-method">POST</span>
-                <code class="ep-url"><span class="ep-base">{{ draftEndpoint.base || '（填写上面的地址）' }}</span><span class="ep-path">{{ draftEndpoint.path }}</span></code>
-              </div>
-              <p class="ep-format">{{ draftEndpoint.format }}。金色部分是程序拼在地址后面的路径。</p>
-              <div v-if="draftEndpoint.streamPath" class="ep-row sub">
-                <span class="ep-method">流式</span>
-                <code class="ep-url"><span class="ep-base">{{ draftEndpoint.base || '（地址）' }}</span><span class="ep-path">{{ draftEndpoint.streamPath }}</span></code>
-              </div>
-              <div v-if="draftEndpoint.modelsPath" class="ep-row sub">
-                <span class="ep-method">GET</span>
-                <code class="ep-url"><span class="ep-base">{{ draftEndpoint.base || '（地址）' }}</span><span class="ep-path">{{ draftEndpoint.modelsPath }}</span></code>
-                <span class="ep-hint">获取模型</span>
-              </div>
-              <p v-if="draftEndpoint.warning" class="ep-warn">{{ draftEndpoint.warning }}</p>
-            </div>
-            <label class="cc-field"><span class="cc-field-label">API 密钥</span><input v-model="draft.apiKey" class="cc-input" type="password" placeholder="sk-..." autocomplete="off" /></label>
-
-            <div class="cc-field model-field">
-              <span class="cc-field-label">
-                模型
-                <small>{{ fetched.length ? `已从当前 API 获取 ${fetched.length} 个模型` : '点右侧按钮读取当前 API 的最新模型' }}</small>
-              </span>
-              <div class="model-input">
-                <input v-model="draft.model" class="cc-input" :placeholder="providerPreset(draft.provider as APIProvider)?.defaultModel" @focus="dropdown = true" @blur="hideDropdown" @input="dropdown = true" />
-                <button type="button" class="cc-icon-btn fetch" title="获取模型列表" aria-label="获取模型列表" :disabled="fetching" @click="loadModels">
-                  <RefreshCw :size="15" :class="{ 'cc-spin': fetching }" />
-                </button>
-                <ul v-if="dropdown && modelMatches.length" class="dropdown">
-                  <li v-for="mm in modelMatches" :key="mm"><button type="button" :class="{ active: draft.model === mm }" @mousedown.prevent="draft.model = mm; dropdown = false">{{ mm }}</button></li>
-                </ul>
-              </div>
-              <div v-if="presets.length" class="presets">
-                <button v-for="p in presets" :key="p.id" type="button" class="preset" :class="{ active: draft.model === p.id }" @click="applyPreset(p)">
-                  <b>{{ p.name }}</b><small>{{ p.context }}</small>
-                </button>
-              </div>
-              <p v-if="currentPreset" class="preset-desc">{{ currentPreset.description }} · 最大输出 {{ currentPreset.maxOutput }}</p>
-            </div>
-
-            <div v-if="draft.provider === 'nai'" class="two">
-              <label class="cc-field"><span class="cc-field-label">步数</span><input v-model.number="draft.imageSteps" class="cc-input" type="number" min="1" max="28" /></label>
-              <label class="cc-field"><span class="cc-field-label">提示词强度</span><input v-model.number="draft.imageScale" class="cc-input" type="number" min="0" max="10" step="0.5" /></label>
-            </div>
-            <label v-if="draft.provider === 'nai'" class="cc-field"><span class="cc-field-label">负面提示词</span><input v-model="draft.negativePrompt" class="cc-input" placeholder="low quality, blurry" /></label>
-
-            <div v-if="isChatProvider(draft.provider as APIProvider)" class="two">
-              <label class="cc-field"><span class="cc-field-label">温度</span><input v-model.number="draft.temperature" class="cc-input" type="number" min="0" max="2" step="0.1" /></label>
-              <label class="cc-field"><span class="cc-field-label">最大 Token</span><input v-model.number="draft.maxTokens" class="cc-input" type="number" min="100" :max="providerPreset(draft.provider as APIProvider)?.maxOutputTokens || 384000" /></label>
-            </div>
-
-            <div v-if="JSON_CAPABLE.includes(draft.provider as APIProvider)" class="gm-form-row json-row">
-              <div class="gm-form-info"><span class="gm-form-name">强制 JSON 输出</span></div>
-              <label class="gm-switch"><input v-model="draft.forceJsonOutput" type="checkbox" /><span></span></label>
-            </div>
-          </div>
-          <footer class="cc-modal-foot">
-            <button type="button" class="cc-btn" @click="closeEditor">取消</button>
-            <button type="button" class="cc-btn primary" @click="saveEditor">保存</button>
-          </footer>
-        </div>
-      </div>
-    </Teleport>
+    <ApiEditorModal :open="editorOpen" :initial="editorInitial" :fetch-models="m.fetchModels" :save="m.save" @close="editorOpen = false" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { ArrowLeftRight, Beer, Download, FlaskConical, Globe, Loader2, Lock, Pencil, Plus, RefreshCw, Server, Trash2, Upload, X } from 'lucide-vue-next';
+import { ArrowLeftRight, Beer, Download, FlaskConical, Globe, Loader2, Lock, Pencil, Plus, Server, Trash2, Upload } from 'lucide-vue-next';
 import type { APIConfig, APIUsageType } from '@/app/stores/apiManagementStore';
 import type { APIProvider } from '@/engine/ai/aiService';
 import {
-  AUX_FUNCTIONS, CHAT_PROVIDER_OPTIONS, EMBEDDING_PROVIDER_OPTIONS, EMBEDDING_USABLE, FUNCTION_DESCS, FUNCTION_NAMES, IMAGE_PROVIDER_OPTIONS, JSON_CAPABLE, MODEL_PRESETS, PROVIDER_ICONS, findModelPreset, isEmbeddingProvider, isImageProvider, type ModelPreset,
+  AUX_FUNCTIONS, EMBEDDING_USABLE, FUNCTION_DESCS, FUNCTION_NAMES, JSON_CAPABLE, PROVIDER_ICONS, findModelPreset, isEmbeddingProvider, isImageProvider,
 } from '@/shared/data/apiProviders';
-import { providerName, providerPreset, useApiManager } from '@/app/composables/useApiManager';
-import { previewApiRequest } from '@/engine/ai/apiEndpoint';
+import { providerName, useApiManager } from '@/app/composables/useApiManager';
 import { usePageActions } from '@/app/composables/usePageActions';
 import { confirmDialog } from '@/app/composables/useDialog';
 import { downloadText } from '@/shared/utils/gameDisplay';
@@ -393,46 +228,12 @@ import SealBadge from '@/ui/components/game/SealBadge.vue';
 import DecisionPanel from '@/ui/components/dashboard/DecisionPanel.vue';
 import ApiPoolBoard from '@/ui/components/dashboard/ApiPoolBoard.vue';
 import AutoNsfwPanel from '@/ui/components/dashboard/AutoNsfwPanel.vue';
+import ApiEditorModal from '@/ui/components/dashboard/ApiEditorModal.vue';
 import { useApiRouting } from '@/app/composables/useApiRouting';
-import { enableImageChannel, type ImageUsageType } from '@/platform/native/imageChannel';
 
 defineOptions({ name: 'ApiPage' });
 
 const m = useApiManager();
-
-/** 三类生图各有独立渠道，画风统一由「生图管理 → 生图模板」控制 */
-const imageFunctions: Array<{ type: ImageUsageType; title: string; hint: string; desc: string }> = [
-  {
-    type: 'image_portrait',
-    title: '肖像生图',
-    hint: '主角与 NPC 的人物肖像',
-    desc: '在「人物名录」里点角色右侧的肖像按钮出图。可以离开页面，完成后右下角提示。',
-  },
-  {
-    type: 'image_scene',
-    hint: '每回合正文的后台插图',
-    title: '正文生图',
-    desc: '正文落库后在后台出一张场景插图，完成后自动挂回那一回合；默认关闭，按回合计费。',
-  },
-  {
-    type: 'image_private',
-    title: '隐私生图',
-    hint: '私密部位特写',
-    desc: '仍受成人向开关约束，在人物名录的「私密」页触发；可以单独指定一条生图渠道。',
-  },
-];
-
-const setImageEnabled = (type: ImageUsageType, on: boolean) => {
-  const label = FUNCTION_NAMES[type];
-  if (!on) {
-    m.store.setFunctionEnabled(type, false);
-    toast.success(`${label}已关闭`);
-    return;
-  }
-  const result = enableImageChannel(type);
-  if (result.ok) toast.success(result.message);
-  else toast.warning(result.message);
-};
 const pub = useApiRouting();
 
 onMounted(() => {
@@ -459,7 +260,6 @@ const chatEnabled = computed(() => m.store.enabledAPIs.filter((a) => isChatProvi
 const ownChatEnabled = computed(() => chatEnabled.value);
 const ownChatOthers = computed(() => others.value.filter((a) => isChatProvider(a.provider)));
 const embeddingChoices = computed(() => others.value.filter((a) => EMBEDDING_USABLE.includes(a.provider)));
-const imageChoices = computed(() => others.value.filter((a) => isImageProvider(a.provider)));
 const canSwitchTo = (api: APIConfig) => isChatProvider(api.provider);
 const isCurrentMain = (api: APIConfig) => !m.inTavern.value && pub.resolveApi('main')?.id === api.id;
 
@@ -519,77 +319,12 @@ const removeApi = async (api: APIConfig) => {
   }
 };
 
-// ─── 编辑器 ───
+// ─── 编辑器（共享弹窗，与生图管理同一套） ───
 const editorOpen = ref(false);
-const editingId = ref<string | null>(null);
-const blank = (): Partial<APIConfig> => ({
-  name: '', provider: 'openai', url: providerPreset('openai')?.url || '', apiKey: '', model: 'gpt-6-astra', temperature: 0.7, maxTokens: providerPreset('openai')?.defaultMaxTokens || 16000, enabled: true, forceJsonOutput: false,
-});
-const draft = ref<Partial<APIConfig>>(blank());
-const fetched = ref<string[]>([]);
-const fetching = ref(false);
-const dropdown = ref(false);
-
+const editorInitial = ref<APIConfig | null>(null);
 const openEditor = (api: APIConfig | null) => {
-  editingId.value = api?.id ?? null;
-  draft.value = api ? { ...api } : blank();
-  fetched.value = [];
+  editorInitial.value = api;
   editorOpen.value = true;
-};
-const closeEditor = () => {
-  editorOpen.value = false;
-};
-const pickProvider = (p: APIProvider) => {
-  draft.value.provider = p;
-  if (!JSON_CAPABLE.includes(p)) draft.value.forceJsonOutput = false;
-  const pre = providerPreset(p);
-  if (pre) {
-    draft.value.url = pre.url;
-    draft.value.model = pre.defaultModel;
-    draft.value.maxTokens = pre.defaultMaxTokens || 16000;
-  }
-  if (p === 'nai') {
-    draft.value.imageSteps = draft.value.imageSteps || 23;
-    draft.value.imageScale = draft.value.imageScale || 5;
-    draft.value.negativePrompt = draft.value.negativePrompt || 'low quality, blurry';
-  }
-};
-const presets = computed(() => MODEL_PRESETS[draft.value.provider as APIProvider] || []);
-const currentPreset = computed(() => presets.value.find((p) => p.id === draft.value.model?.trim()));
-const endpointOf = (api: { provider?: APIProvider; url?: string; model?: string }) =>
-  previewApiRequest((api.provider || 'openai') as APIProvider, api.url || '', api.model);
-const draftEndpoint = computed(() => endpointOf(draft.value));
-const applyPreset = (p: ModelPreset) => {
-  draft.value.model = p.id;
-  draft.value.maxTokens = p.maxTokens;
-  if (p.temperature !== undefined) draft.value.temperature = p.temperature;
-};
-const modelMatches = computed(() => {
-  const q = (draft.value.model || '').toLowerCase();
-  return (q ? fetched.value.filter((x) => x.toLowerCase().includes(q)) : fetched.value).slice(0, 80);
-});
-const hideDropdown = () => setTimeout(() => (dropdown.value = false), 120);
-const loadModels = async () => {
-  fetching.value = true;
-  try {
-    fetched.value = await m.fetchModels(draft.value);
-    dropdown.value = true;
-    toast.success(`获取到 ${fetched.value.length} 个模型`);
-  } catch (e) {
-    fetched.value = [];
-    toast.error(`获取模型列表失败：${(e as Error).message}`);
-  } finally {
-    fetching.value = false;
-  }
-};
-const saveEditor = () => {
-  try {
-    m.save(editingId.value, draft.value);
-    toast.success(editingId.value ? 'API 配置已更新' : 'API 配置已添加');
-    editorOpen.value = false;
-  } catch (e) {
-    toast.warning((e as Error).message);
-  }
 };
 
 // ─── 导入导出 ───

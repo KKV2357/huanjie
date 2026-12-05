@@ -50,6 +50,7 @@
     "test:age-life": "node scripts/test-age-and-life.mjs",
     "test:npc-memory-prompt": "node scripts/test-npc-memory-prompt.mjs",
     "test:npc-bottomline": "node scripts/test-npc-bottomline.mjs",
+    "test:galleryui": "node scripts/test-gallery-ui.mjs",
     "test:item-landing": "node scripts/test-item-landing.mjs",
     "test:trait-limit": "node scripts/test-trait-limit.mjs",
     "test:spirit": "node scripts/test-spirit-settlement.mjs",

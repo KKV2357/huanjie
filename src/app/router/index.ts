@@ -56,6 +56,7 @@ import PromptManagementPanel from '@/ui/components/dashboard/PromptManagementPan
 import ApiPage from '@/ui/views/game/ApiPage.vue';
 import ImportPage from '@/ui/views/game/ImportPage.vue';
 import GalleryPage from '@/ui/views/game/GalleryPage.vue';
+import GallerySettingsView from '@/ui/views/GallerySettingsView.vue';
 
 const routes = [
   {
@@ -80,6 +81,13 @@ const routes = [
     path: '/api',
     name: 'ApiStandalone',
     component: ApiSettingsView,
+  },
+  {
+    // 生图管理 - 与游戏内 /game/gallery 同一个页面（GalleryPage），
+    // 顶级路由让首页在没有存档时也能直接进
+    path: '/gallery',
+    name: 'GalleryStandalone',
+    component: GallerySettingsView,
   },
   {
     path: '/game',

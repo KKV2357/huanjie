@@ -7,9 +7,29 @@
     <!-- ================= 一、生图 API ================= -->
     <section v-if="tab === 'api'" class="pane">
       <p class="hint">
-        这里管理生图渠道（肖像 / 正文 / 隐私三类共用）。各用途分别指派到哪条渠道，请到「API 管理 → 功能分配」里设置；对话模型也在那里配置。
+        在这里新增生图渠道，并为肖像 / 正文 / 隐私三类分别指派。三类共用同一套画风（见「生图模板」）；对话模型仍到「API 管理」配置。
         未启用任何渠道时，人物肖像无法生成。
       </p>
+
+      <div class="usage-board">
+        <h4 class="usage-title">用途分配 <small>每类可单独开关并指定一条渠道；画风统一由「生图模板」控制</small></h4>
+        <div v-for="f in imageFunctions" :key="f.type" class="usage-row">
+          <div class="usage-info">
+            <b>{{ f.title }}</b><small>{{ f.hint }}</small>
+            <p>{{ f.desc }}</p>
+          </div>
+          <div class="inline">
+            <label class="gm-switch" :title="`启用${f.title}`">
+              <input type="checkbox" :checked="store.isFunctionEnabled(f.type)" :aria-label="`启用${f.title}`" @change="setImageEnabled(f.type, ($event.target as HTMLInputElement).checked)" />
+              <span></span>
+            </label>
+            <select v-if="store.isFunctionEnabled(f.type)" class="cc-input usage-select" :value="m.assignmentOf(f.type)" @change="m.assign(f.type, ($event.target as HTMLSelectElement).value)">
+              <option value="default">未选择生图渠道（自动挑选）</option>
+              <option v-for="api in imageChoices" :key="api.id" :value="api.id" :disabled="!api.enabled">{{ m.displayName(api) }}{{ api.enabled ? '' : '（未启用）' }}</option>
+            </select>
+          </div>
+        </div>
+      </div>
 
       <div class="api-grid">
         <article v-for="api in imageApis" :key="api.id" class="api-card" :class="{ off: !api.enabled }">
@@ -30,131 +50,26 @@
             <dt>RPM</dt><dd>{{ api.imageRpm ? api.imageRpm + ' 次/分' : '不限' }}</dd>
           </dl>
           <footer class="api-ops">
-            <button type="button" class="cc-btn small" @click="startEdit(api)">编辑</button>
-            <button type="button" class="cc-btn small" @click="startEdit(api, true)">测试</button>
+            <button type="button" class="cc-btn small" @click="openEdit(api)">编辑</button>
             <button type="button" class="cc-btn small danger" @click="removeApi(api)">删除</button>
           </footer>
         </article>
 
-        <button type="button" class="api-add" @click="startCreate">
+        <button type="button" class="api-add" @click="openCreate">
           <Plus :size="18" />
           <span>新增生图渠道</span>
         </button>
       </div>
 
-      <div v-if="draft" class="editor">
-        <header class="editor-head">
-          <h4>{{ editingId ? '编辑生图渠道' : '新增生图渠道' }}</h4>
-          <button type="button" class="cc-btn small" @click="cancelEdit">收起</button>
-        </header>
-
-        <div class="fields">
-          <label class="field">
-            <span class="lab">配置名称（可选）</span>
-            <input v-model="draft.name" class="cc-input" placeholder="例如：NAI 主号 / GPT 生图" />
-            <em class="tip">只用于在列表与用途选择里快速辨认这条渠道。</em>
-          </label>
-
-          <div class="switch-row">
-            <div>
-              <span class="lab">启用图片路由</span>
-              <em class="tip">关闭后会保留 URL / Key / 模型，但生图时会自动跳过这条渠道。</em>
-            </div>
-            <label class="gm-switch"><input v-model="draft.enabled" type="checkbox" /><span></span></label>
-          </div>
-
-          <label class="field">
-            <span class="lab">接口类型</span>
-            <select v-model="draft.provider" class="cc-input">
-              <option v-for="opt in IMAGE_PROVIDER_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-            </select>
-          </label>
-
-          <label class="field">
-            <span class="lab">API URL</span>
-            <input v-model="draft.url" class="cc-input" placeholder="https://api.example.com/v1" />
-          </label>
-
-          <label class="field">
-            <span class="lab">API Key</span>
-            <div class="inline">
-              <input v-model="draft.apiKey" class="cc-input" :type="showKey ? 'text' : 'password'" placeholder="sk-..." />
-              <button type="button" class="cc-btn small" @click="showKey = !showKey">{{ showKey ? '隐藏' : '显示' }}</button>
-            </div>
-          </label>
-
-          <label class="field">
-            <span class="lab">模型</span>
-            <div class="inline">
-              <input v-model="draft.model" class="cc-input" placeholder="可直接输入模型名，也可先同步模型列表" />
-              <button type="button" class="cc-btn small" :disabled="fetchingModels" @click="fetchModels">
-                {{ fetchingModels ? '获取中…' : '获取模型列表' }}
-              </button>
-            </div>
-            <select v-if="modelList.length" v-model="draft.model" class="cc-input">
-              <option value="">从列表中选择…</option>
-              <option v-for="m in modelList" :key="m" :value="m">{{ m }}</option>
-            </select>
-            <em class="tip">尚未同步模型列表时，仍可直接手动输入模型名。</em>
-          </label>
-
-          <div class="two">
-            <label class="field">
-              <span class="lab">尺寸 · 宽</span>
-              <input v-model.number="draft.imageWidth" class="cc-input" type="number" min="256" max="4096" step="16" />
-            </label>
-            <label class="field">
-              <span class="lab">尺寸 · 高</span>
-              <input v-model.number="draft.imageHeight" class="cc-input" type="number" min="256" max="4096" step="16" />
-            </label>
-          </div>
-
-          <label class="field">
-            <span class="lab">质量</span>
-            <select v-model="draft.imageQuality" class="cc-input">
-              <option value="auto">auto（默认）</option>
-              <option value="low">low（低，最快）</option>
-              <option value="medium">medium（中）</option>
-              <option value="high">high（高，最慢）</option>
-            </select>
-          </label>
-
-          <label class="field">
-            <span class="lab">请求超时（秒）</span>
-            <input v-model.number="draft.imageTimeout" class="cc-input" type="number" min="0" placeholder="留空则不主动超时" />
-            <em class="tip">到达该秒数会主动中止本次图片请求。</em>
-          </label>
-
-          <label class="field">
-            <span class="lab">RPM 上限</span>
-            <input v-model.number="draft.imageRpm" class="cc-input" type="number" min="0" placeholder="留空不限制，例如 3 / 10 / 60" />
-            <em class="tip">每分钟最多发几次。这里只做记录和提醒，不会真的拦。</em>
-          </label>
-
-          <template v-if="draft.provider === 'nai'">
-            <div class="two">
-              <label class="field">
-                <span class="lab">步数</span>
-                <input v-model.number="draft.imageSteps" class="cc-input" type="number" min="1" max="28" />
-              </label>
-              <label class="field">
-                <span class="lab">提示词强度</span>
-                <input v-model.number="draft.imageScale" class="cc-input" type="number" min="0" max="10" step="0.5" />
-              </label>
-            </div>
-            <label class="field">
-              <span class="lab">负面提示词</span>
-              <input v-model="draft.negativePrompt" class="cc-input" placeholder="low quality, blurry" />
-            </label>
-          </template>
-        </div>
-
-        <footer class="editor-foot">
-          <button type="button" class="cc-btn primary" @click="saveDraft">保存</button>
-          <button type="button" class="cc-btn" :disabled="testing" @click="testDraft">{{ testing ? '测试中…' : '测试连接' }}</button>
-          <span v-if="testMessage" class="test-msg">{{ testMessage }}</span>
-        </footer>
-      </div>
+      <ApiEditorModal
+        :open="editorOpen"
+        :initial="editorInitial"
+        mode="image"
+        :fetch-models="fetchApiModels"
+        :save="saveApi"
+        :test="testApi"
+        @close="editorOpen = false"
+      />
     </section>
 
     <!-- ================= 二、生图模板 ================= -->
@@ -276,10 +191,12 @@ import { computed, onActivated, onMounted, reactive, ref } from 'vue'
 import { Download, Images, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-vue-next'
 import PageTabs from '@/ui/components/game/PageTabs.vue'
 import EmptyState from '@/ui/components/game/EmptyState.vue'
+import ApiEditorModal from '@/ui/components/dashboard/ApiEditorModal.vue'
 import { usePageActions } from '@/app/composables/usePageActions'
 import { useAPIManagementStore, type APIConfig } from '@/app/stores/apiManagementStore'
-import { IMAGE_PROVIDER_OPTIONS, isImageProvider } from '@/shared/data/apiProviders'
-import { providerName } from '@/app/composables/useApiManager'
+import { FUNCTION_NAMES, isImageProvider } from '@/shared/data/apiProviders'
+import { providerName, useApiManager } from '@/app/composables/useApiManager'
+import { enableImageChannel, type ImageUsageType } from '@/platform/native/imageChannel'
 import { listImageModels, testImageConnection } from '@/engine/rules/image/imageGenerationService'
 import type { APIProvider } from '@/engine/ai/aiService'
 import {
@@ -319,125 +236,49 @@ const tabs = computed(() => [
 // ---------- 一、生图 API ----------
 const imageApis = computed(() => store.apiConfigs.filter((api) => isImageProvider(api.provider)))
 
-type Draft = Omit<APIConfig, 'id'> & { id?: string }
-const draft = ref<Draft | null>(null)
-const editingId = ref('')
-const showKey = ref(false)
-const modelList = ref<string[]>([])
-const fetchingModels = ref(false)
-const testing = ref(false)
-const testMessage = ref('')
-
-const blankDraft = (): Draft => ({
-  name: '',
-  provider: 'gpt-image' as APIProvider,
-  url: '',
-  apiKey: '',
-  model: '',
-  temperature: 1,
-  maxTokens: 4096,
-  enabled: true,
-  imageWidth: 1024,
-  imageHeight: 1024,
-  imageQuality: 'auto',
-  imageTimeout: 0,
-  imageRpm: 0,
+// 共享弹窗：与「API 管理 → 新增 API」同一套表单，这里限定为生图渠道
+const editorOpen = ref(false)
+const editorInitial = ref<APIConfig | null>(null)
+const openCreate = () => { editorInitial.value = null; editorOpen.value = true }
+const openEdit = (api: APIConfig) => { editorInitial.value = api; editorOpen.value = true }
+const saveApi = (id: string | null, d: Partial<APIConfig>) => {
+  const payload = { ...d } as APIConfig
+  if (id) store.updateAPI(id, payload)
+  else store.addAPI(payload as Omit<APIConfig, 'id'>)
+  toast.success(id ? '生图渠道已更新' : '生图渠道已添加')
+}
+const fetchApiModels = async (d: Partial<APIConfig>) => listImageModels({
+  provider: d.provider as APIProvider,
+  url: d.url || '',
+  apiKey: d.apiKey || '',
 })
-
-const startCreate = () => {
-  editingId.value = ''
-  draft.value = blankDraft()
-  modelList.value = []
-  testMessage.value = ''
-}
-
-const startEdit = (api: APIConfig, focusTest = false) => {
-  editingId.value = api.id
-  draft.value = { ...api }
-  modelList.value = []
-  testMessage.value = ''
-  if (focusTest) void testDraft()
-}
-
-const cancelEdit = () => {
-  draft.value = null
-  editingId.value = ''
-  testMessage.value = ''
-}
-
-const saveDraft = () => {
-  if (!draft.value) return
-  const payload = { ...draft.value }
-  delete (payload as any).id
-  if (!payload.url.trim()) {
-    toast.warning('请先填写 API URL')
-    return
-  }
-  if (editingId.value) {
-    store.updateAPI(editingId.value, payload)
-    toast.success('生图渠道已更新')
-  } else {
-    store.addAPI(payload as Omit<APIConfig, 'id'>)
-    toast.success('生图渠道已添加')
-  }
-  cancelEdit()
-}
-
-const removeApi = async (api: APIConfig) => {
-  const ok = await confirmDialog({
-    title: '删除生图渠道',
-    message: `确定删除「${api.name || api.model || '未命名渠道'}」吗？删除后与它相关的出图会停止。`,
-    confirmText: '删除',
-    danger: true,
+const testApi = async (d: Partial<APIConfig>) => {
+  const models = await testImageConnection({
+    provider: d.provider as APIProvider,
+    url: d.url || '',
+    apiKey: d.apiKey || '',
+    name: d.name,
   })
-  if (!ok) return
-  try {
-    store.deleteAPI(api.id)
-    if (editingId.value === api.id) cancelEdit()
-    toast.success('已删除')
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '删除失败')
-  }
+  return models.length ? `连接正常，可用模型 ${models.length} 个` : '连接正常'
 }
 
-const fetchModels = async () => {
-  if (!draft.value) return
-  const { provider, url, apiKey } = draft.value
-  if (!url.trim()) {
-    toast.warning('请先填写 API URL')
+const m = useApiManager()
+const imageFunctions: Array<{ type: ImageUsageType; title: string; hint: string; desc: string }> = [
+  { type: 'image_portrait', title: '肖像生图', hint: '主角与 NPC 的人物肖像', desc: '在「人物名录」里点角色右侧的肖像按钮出图；可以离开页面，完成后右下角提示。' },
+  { type: 'image_scene', title: '正文生图', hint: '每回合正文的后台插图', desc: '正文落库后在后台出一张场景插图，完成后自动挂回那一回合；默认关闭，按回合计费。' },
+  { type: 'image_private', title: '隐私生图', hint: '私密部位特写', desc: '仍受成人向开关约束，在人物名录的「私密」页触发；可单独指定一条生图渠道。' },
+]
+const imageChoices = computed(() => imageApis.value)
+const setImageEnabled = (type: ImageUsageType, on: boolean) => {
+  const label = FUNCTION_NAMES[type]
+  if (!on) {
+    store.setFunctionEnabled(type, false)
+    toast.success(`${label}已关闭`)
     return
   }
-  fetchingModels.value = true
-  try {
-    modelList.value = await listImageModels({ provider, url, apiKey })
-    if (modelList.value.length) toast.success(`已获取 ${modelList.value.length} 个模型`)
-    else toast.info('接口没有返回模型列表，可直接手动输入模型名')
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '获取模型列表失败')
-  } finally {
-    fetchingModels.value = false
-  }
-}
-
-const testDraft = async () => {
-  if (!draft.value) return
-  testing.value = true
-  testMessage.value = ''
-  try {
-    const models = await testImageConnection({
-      provider: draft.value.provider,
-      url: draft.value.url,
-      apiKey: draft.value.apiKey,
-      name: draft.value.name,
-    })
-    testMessage.value = models.length ? `连接正常，可用模型 ${models.length} 个` : '连接正常'
-    toast.success(testMessage.value)
-  } catch (err) {
-    testMessage.value = err instanceof Error ? err.message : '连接失败'
-    toast.error(testMessage.value)
-  } finally {
-    testing.value = false
-  }
+  const result = enableImageChannel(type)
+  if (result.ok) toast.success(result.message)
+  else toast.warning(result.message)
 }
 
 // ---------- 二、生图模板 ----------
@@ -618,6 +459,72 @@ onActivated(refreshLibrary)
 }
 
 /* ---------- 生图 API ---------- */
+.usage-board {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--cc-border);
+  border-radius: 8px;
+  background: var(--cc-inset);
+}
+
+.usage-title {
+  margin: 0 0 0.2rem;
+  font-size: 0.95rem;
+  color: var(--cc-text);
+}
+
+.usage-title small {
+  margin-left: 0.4rem;
+  font-size: 0.76rem;
+  font-weight: 400;
+  color: var(--cc-text-3);
+}
+
+.usage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--cc-border);
+}
+
+.usage-info b {
+  font-size: 0.88rem;
+}
+
+.usage-info small {
+  margin-left: 0.5rem;
+  font-size: 0.76rem;
+  color: var(--cc-text-3);
+}
+
+.usage-info p {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--cc-text-3);
+}
+
+.usage-select {
+  min-width: 220px;
+}
+
+@media (max-width: 768px) {
+  .usage-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .usage-select {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
 .api-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));

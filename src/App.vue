@@ -39,7 +39,7 @@
         @open-api="openApiSettings"
         @open-settings="showSettingsModal = true"
         @open-import="openImport('prompt')"
-        @open-scripts="showScriptModal = true"
+        @open-gallery="openGallerySettings"
       />
     </router-view>
 
@@ -306,6 +306,14 @@ const handleShowCharacterList = () => {
  */
 const openApiSettings = () => {
   router.push('/api');
+};
+
+/**
+ * 首页「生图管理」：与游戏内左侧栏共用 GalleryPage。
+ * 同样走顶级路由，未加载存档也能查看渠道、模板与图像库。
+ */
+const openGallerySettings = () => {
+  router.push('/gallery');
 };
 
 const handleBack = () => {

@@ -42,9 +42,9 @@
           <Plug :size="15" />
           <span>{{ $t('API 管理') }}</span>
         </button>
-        <button type="button" class="home-tile" @click="emit('open-scripts')">
-          <Puzzle :size="15" />
-          <span>{{ $t('插件导入') }}</span>
+        <button type="button" class="home-tile" @click="emit('open-gallery')">
+          <Images :size="15" />
+          <span>{{ $t('生图管理') }}</span>
         </button>
         <button type="button" class="home-tile" @click="emit('open-settings')">
           <Settings :size="15" />
@@ -62,7 +62,7 @@
 </template>
 
 <script setup lang="ts">
-import { Sparkles, History, Plug, Settings, FolderInput, Puzzle } from 'lucide-vue-next';
+import { Sparkles, History, Plug, Settings, FolderInput, Images } from 'lucide-vue-next';
 import { useTheme } from '@/app/composables/useTheme';
 import bgUrl from '@/ui/assets/start/start-bg-ink.png';
 
@@ -78,8 +78,8 @@ const emit = defineEmits<{
   (e: 'open-settings'): void;
   /** 导入：提示词预设 / 世界书 同一个面板的两个标签 */
   (e: 'open-import'): void;
-  /** 插件导入（酒馆脚本库） */
-  (e: 'open-scripts'): void;
+  /** 生图管理（独立页，无存档也能进） */
+  (e: 'open-gallery'): void;
 }>();
 
 const startNewGame = () => {
