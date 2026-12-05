@@ -48,7 +48,7 @@
 - **新增 `test:apibinary`**（15 项断言：base64 还原、状态与 content-type 透传、失败 body 可读、桥抛错、fetch 回落），测试总数 48 → 49。
 - **文档数据对齐**：eslint warning 以实测 2181 为准（2146 条 `no-explicit-any` + 35 条 `no-restricted-imports`）；APK 大小写成 `47,783,658 字节 = 45.6 MiB / 47.8 MB`，不再混用单位。
 
-仍在账上的大工程项（本轮未动，需要先定方案再改）：`engine/` 43 处反向读 store、`platform/` 7 处与 `schema/` 1 处反向依赖 `app`、4 组循环依赖（其中最大一组横跨 14 个文件）、4 个超大文件（最大 `AIBidirectionalSystem.ts` 5500 行）、`commitState` 只覆盖主流程而其他 25 处 set/unset 仍各自直写、756 处 `console.*`。
+仍在账上的大工程项（本轮未动，需要先定方案再改）：`engine/` 36 处反向读 store、`platform/` 7 处与 `schema/` 1 处反向依赖 `app`、3 组真实循环依赖（最大一组横跨 14 个文件；原先统计的第 4 组是注释里的 `import('@/schema')` 示例造成的误报，剔除注释后消失）、4 个超大文件（最大 `AIBidirectionalSystem.ts` 5508 行）、`commandPipeline.commitState` 目前没有任何调用点（主流程只接了 `gateCommands` 前置闸门，其余 set/unset 仍各自直写）、`console.*` 共 1120 处（log 558 / error 200 / warn 341）。
 
 ### 结构
 
