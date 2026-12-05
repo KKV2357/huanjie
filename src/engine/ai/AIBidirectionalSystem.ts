@@ -46,6 +46,7 @@ import { salvageNarrative, rejectReasonOf } from '@/engine/parse/narrativeSalvag
 import { pickInstructionFallback } from '@/engine/parse/instructionFallback';
 import { convertNpcInventoryRootCommand, isItemDict } from '@/engine/rules/item/itemCommands';
 import { isEmbeddingProvider, isImageProvider } from '@/shared/data/apiProviders';
+import { startSceneImageTask } from '@/engine/rules/image/imageTaskCenter';
 import type { APIConfig } from '@/app/stores/apiManagementStore';
 import { placeNameOf } from '@/engine/memory/memoryMeta';
 import { limitChinese } from '@/engine/parse/chineseText';
@@ -2793,6 +2794,18 @@ ${step1Text}
         actionOptions: this.sanitizeActionOptionsForDisplay(response.action_options || [])
       };
       (saveData as any).系统.历史.叙事.push(newNarrative);
+
+      // [正文生图] 正文先落库，插图转后台：和肖像一样不阻塞回合，完成后由任务中心
+      // 把图片 id 按这一条的下标挂回去，右下角统一提示。默认关闭，开关在 API 管理里。
+      if (!isInitialization && options?.playerInput && textContent) {
+        const narrativeIndex = (saveData as any).系统.历史.叙事.length - 1;
+        try {
+          startSceneImageTask(narrativeIndex, textContent);
+        } catch (error) {
+          console.warn('[正文生图] 派发后台任务失败（不影响本回合）:', error);
+        }
+      }
+
       changes.push({
         key: `系统.历史.叙事[${(saveData as any).系统.历史.叙事.length - 1}]`,
         action: 'push',

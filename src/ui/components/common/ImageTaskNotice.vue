@@ -15,16 +15,16 @@
           <template v-if="task.status === 'running'">
             <span class="itask-icon"><Loader2 :size="16" class="itask-spin" /></span>
             <div class="itask-body">
-              <p class="itask-title">{{ task.kind === 'part' ? `${task.part || '部位'}生成中` : '肖像生成中' }}</p>
+              <p class="itask-title">{{ taskLabel(task) }}生成中</p>
               <p class="itask-sub">{{ task.displayName }} · 已转到后台，可继续其它操作</p>
             </div>
           </template>
 
           <!-- 完成 -->
           <template v-else-if="task.status === 'done'">
-            <img v-if="task.dataUrl" class="itask-thumb" :class="{ 'is-part': task.kind === 'part' }" :src="task.dataUrl" alt="" />
+            <img v-if="task.dataUrl" class="itask-thumb" :class="{ 'is-part': task.kind === 'part', 'is-scene': task.kind === 'scene' }" :src="task.dataUrl" alt="" />
             <div class="itask-body">
-              <p class="itask-title">{{ task.kind === 'part' ? `${task.part || '部位'}生成完成` : '肖像生成完成' }}</p>
+              <p class="itask-title">{{ taskLabel(task) }}生成完成</p>
               <p class="itask-sub">{{ task.displayName }}{{ task.kind === 'part' ? ` · ${task.part}` : ` · ${task.styleLabel}` }}</p>
               <p v-if="task.attachPending" class="itask-warn">图片已存入图像库，角色下次打开时自动挂上</p>
               <div class="itask-actions">
@@ -38,7 +38,7 @@
           <template v-else>
             <span class="itask-icon danger"><TriangleAlert :size="16" /></span>
             <div class="itask-body">
-              <p class="itask-title">{{ task.kind === 'part' ? `${task.part || '部位'}生成失败` : '肖像生成失败' }}</p>
+              <p class="itask-title">{{ taskLabel(task) }}生成失败</p>
               <p class="itask-sub">{{ task.displayName }}：{{ task.error || '未知错误' }}</p>
               <div class="itask-actions">
                 <button type="button" class="itask-link ghost" @click="close(task.id)">关闭</button>
@@ -71,9 +71,13 @@ import {
   dismissImageTask,
   pendingImageNotices,
   retryAttachPartTask,
+  retryAttachSceneTask,
   runningImageTasks,
   type ImageTask,
 } from '@/engine/rules/image/imageTaskCenter';
+
+const taskLabel = (task: ImageTask) =>
+  task.kind === 'scene' ? '正文插图' : task.kind === 'part' ? `${task.part || '部位'}` : '肖像';
 
 const router = useRouter();
 const route = useRoute();
@@ -128,6 +132,18 @@ const locate = async (task: ImageTask) => {
       toast.info('图片已存入图像库；进入对应存档后打开生图面板会自动挂上');
       return;
     }
+  }
+  if (task.kind === 'scene' && task.attachPending) {
+    const attached = await retryAttachSceneTask(task.id);
+    if (!attached) {
+      toast.info('插图已存入图像库；进入对应存档后会自动挂回那一回合');
+      return;
+    }
+  }
+  if (task.kind === 'scene') {
+    close(task.id);
+    toast.info('插图已挂到对应回合');
+    return;
   }
   close(task.id);
   if (!route.path.startsWith('/game')) {
@@ -213,6 +229,11 @@ const locate = async (task: ImageTask) => {
 
 .itask-thumb.is-part {
   width: 52px;
+  height: 52px;
+}
+
+.itask-thumb.is-scene {
+  width: 78px;
   height: 52px;
 }
 

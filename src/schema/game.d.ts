@@ -1324,6 +1324,11 @@ export interface GameMessage {
    * 旧存档没有这个字段，只能从新回合开始记录。
    */
   playerInput?: string;
+  /**
+   * 正文生图挂在这一回合上的插图 id（图片本体在全局图像库）。
+   * 旧存档没有这个字段；生成成功后按叙事下标回填。
+   */
+  imageId?: string;
   stateChanges?: StateChangeLog; // 状态变更记录
   actionOptions: string[]; // 行动选项（必填）
   metadata?: {

@@ -121,6 +121,7 @@ fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify({ type: 'comm
 // 桩：把「在飞请求」握在测试手里，按需 resolve / reject
 fs.writeFileSync(path.join(outDir, 'portraitService.ts'), `
 export type PortraitTarget = { kind: 'player' } | { kind: 'npc'; name: string }
+export const PLAYER_TARGET: PortraitTarget = { kind: 'player' }
 export const __state = {
   prepareError: '',
   attachResult: true,
@@ -204,6 +205,26 @@ export async function attachPartImage(..._args: any[]) {
 
 fs.writeFileSync(path.join(outDir, 'typesGame.ts'), `
 export type IntimatePartKey = 'face' | 'chest' | 'waist' | 'legs'
+`)
+
+// 正文生图与功能开关的桩：结构测试不碰真实 store / IndexedDB
+fs.writeFileSync(path.join(outDir, 'apiManagementStore.ts'), `
+export function useAPIManagementStore() {
+  return { isFunctionEnabled: (_type: string) => true }
+}
+`)
+
+fs.writeFileSync(path.join(outDir, 'sceneImageService.ts'), `
+export function prepareSceneRequest(options: any) {
+  return { api: {}, prompt: 'stub-scene-prompt', size: '1216x832',
+    styleKey: options.style || 'xianxia', characterName: '陆清羽', narrativeIndex: options.narrativeIndex }
+}
+export async function renderSceneImage(_prepared: any) {
+  return { id: 'img_scene', dataUrl: 'data:image/png;base64,img_scene', prompt: 'stub-scene-prompt' }
+}
+export async function attachSceneImage(_index: number, _imageId: string) {
+  return true
+}
 `)
 
 // 只改临时副本里的导入说明符，源文件不动
@@ -320,6 +341,27 @@ const attachBeforeStale = stubs.__state.attachCalls
 const staleResult = await centerJs.retryAttachPortraitTask(stale.task.id)
 check('过期的补绑返回 false', staleResult === false)
 check('过期补绑不再发请求', stubs.__state.attachCalls === attachBeforeStale)
+
+console.log('\n[九] 正文生图复用同一套后台任务与画风')
+const imageChannel = read('src/platform/native/imageChannel.ts')
+const scenePrompt = read('src/engine/rules/image/sceneImagePrompt.ts')
+const sceneService = read('src/engine/rules/image/sceneImageService.ts')
+const intimate = read('src/engine/rules/image/intimatePortraitService.ts')
+check('三类生图各有独立用途类型', /'image_portrait' \| 'image_scene' \| 'image_private'/.test(imageChannel))
+check('肖像 / 正文 / 隐私分别挑渠道',
+  /pickImageApi\('image_portrait'\)/.test(portraitService) &&
+  /pickImageApi\('image_scene'\)/.test(sceneService) &&
+  /pickImageApi\('image_private'\)/.test(intimate))
+check('导出正文生图任务入口', /export function startSceneImageTask\(/.test(center))
+check('任务类型包含 scene', /kind: 'portrait' \| 'part' \| 'scene'/.test(center))
+check('正文任务按回合编号去重', /sceneTargetKey/.test(center))
+check('正文插图完成后回挂叙事消息', /attachSceneImage\(narrativeIndex/.test(center))
+check('正文任务默认关，开着才派发', /isFunctionEnabled\('image_scene'\)/.test(center))
+check('完成提示认识正文插图', /task\.kind === 'scene'/.test(notice))
+check('正文提示词与肖像共用子画风文字',
+  /imageStylePrompt/.test(scenePrompt) &&
+  /imageStylePrompt\(styleKey\)/.test(sceneService) &&
+  /imageStylePrompt\(styleKey\)/.test(intimate))
 
 fs.rmSync(outDir, { recursive: true, force: true })
 

@@ -24,7 +24,7 @@ import type {
 import { generateImage } from '@/engine/rules/image/imageGenerationService'
 import { pickImageApi } from '@/platform/native/imageChannel'
 import { addLibraryImage, getLibraryImage, newImageId, type LibraryImage } from '@/engine/rules/image/imageLibrary'
-import { loadPortraitTemplates, type PortraitStyleKey } from '@/engine/rules/image/imageTemplates'
+import { imageStylePrompt, loadPortraitTemplates, type PortraitStyleKey } from '@/engine/rules/image/imageTemplates'
 import { buildCharacterAnchor } from '@/engine/rules/npc/imageAnchor'
 import { resolveAnchorForPrompt } from '@/engine/rules/npc/imageAnchorRecord'
 import { resolveHolder, type PortraitHolder, type PortraitTarget } from '@/engine/rules/image/portraitService'
@@ -327,15 +327,6 @@ export async function resolvePartImageUrl(target: PortraitTarget, part: Intimate
   return image?.dataUrl || ''
 }
 
-const STYLE_PROMPTS: Record<PortraitStyleKey, string> = {
-  xianxia:
-    '东方仙侠修真美学，顶级3D动画电影CG，UE5影视级渲染；冷调通透，柔和体积光，玉石般细腻的次表面散射皮肤，清冷出尘。',
-  ancient:
-    '中国古代写实向，顶级3D动画电影CG；暖调柔光，细腻的肌肤与织物质感，含蓄古典，光影层次柔和。',
-  modern:
-    '现代都市写实向，顶级3D动画电影CG；干净自然的生活光感，肌肤真实通透，质感细腻，克制不炫技。',
-}
-
 const PART_FRAME: Record<IntimatePartKey, string> = {
   胸部: '锁骨以下至下乳弧线，双乳完整入画；可带到腰腹与手臂内侧，不出现面部',
   小穴: '下腹、胯部至大腿根，女性外阴完整入画；不出现面部与胸部',
@@ -384,10 +375,12 @@ function buildPartPrompt(input: {
   characterName: string
   description: string
   styleKey: PortraitStyleKey
+  /** 三类生图共用的子画风文字，由 imageStylePrompt 提供 */
+  styleText: string
   anchorText: string
   appearance: string
 }): string {
-  const { part, gender, characterName, description, styleKey, anchorText, appearance } = input
+  const { part, gender, characterName, description, styleText, anchorText, appearance } = input
   const detail = textOf(description) || PART_DEFAULT[part]
   const name = textOf(characterName) || '这个角色'
   // 有些模型不认识「扶他 / 伪娘」，把身体结构直接写清楚，避免画错器官
@@ -407,7 +400,7 @@ function buildPartPrompt(input: {
     `【性别与器官】${organFor(part, gender)}。`,
     `【部位特征】${detail}。`,
     `【构图与镜头】${PART_CAMERA[part]}；局部占满画面，边缘自然裁切，不摆拍、不加入玩具或道具。`,
-    `【画风】${STYLE_PROMPTS[styleKey]}`,
+    `【画风】${styleText}`,
     '【光影与材质】电影级柔光主光 + 细腻轮廓光；皮肤有真实的次表面散射、柔和高光与湿润感，阴影干净通透。',
     '【画面要求】高细节、高完成度、解剖结构自然；私密部位是唯一视觉中心，背景虚化或极简，不抢主体。',
     '【禁止】低清晰度、模糊、噪点、过度锐化、解剖结构错误、多余肢体、多余手指、双阴道、双阴茎、器官错位、文字、水印、签名、拼图、多人、全身像、服装堆积、猎奇、血腥、排泄。',
@@ -431,7 +424,7 @@ export function preparePartPortraitRequest(
   part: IntimatePartKey,
   options?: { style?: PortraitStyleKey; detail?: string; size?: string },
 ): PartPreparedRequest {
-  const api = pickImageApi()
+  const api = pickImageApi('image_private')
   if (!api) throw new Error('尚未启用生图渠道，请到「生图管理 → 生图 API」配置并启用一条渠道')
 
   const holder = resolveIntimateHolder(target)
@@ -449,6 +442,8 @@ export function preparePartPortraitRequest(
     characterName,
     description,
     styleKey,
+    // 和肖像 / 正文生图取同一份画风文字，避免三处画风漂移
+    styleText: imageStylePrompt(styleKey),
     anchorText,
     appearance,
   })

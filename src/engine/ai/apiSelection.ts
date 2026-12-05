@@ -34,7 +34,9 @@ export function apiKindOf(provider?: string): ApiKind {
 
 /** 分配用途对应的渠道类型：只有这三种，别的一律按对话处理 */
 export function apiKindOfUsage(type: string): ApiKind {
-  return type === 'embedding' ? 'embedding' : type === 'image' ? 'image' : 'chat';
+  if (type === 'embedding') return 'embedding';
+  // 肖像 / 正文 / 隐私三类生图都只能挑生图渠道（老配置里的 'image' 也认）
+  return type === 'image' || type.startsWith('image_') ? 'image' : 'chat';
 }
 
 /**

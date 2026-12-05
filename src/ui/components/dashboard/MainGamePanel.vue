@@ -17,6 +17,9 @@
             <div class="prose">
               <FormattedText :text="item.text" />
             </div>
+            <figure v-if="item.imageId && imageUrls[item.imageId]" class="turn-image">
+              <img :src="imageUrls[item.imageId]" :alt="`${item.time} 的正文插图`" loading="lazy" />
+            </figure>
           </div>
         </section>
 
@@ -196,6 +199,9 @@
           <div v-else class="prose">
             <FormattedText :text="currentNarrative.content" />
           </div>
+          <figure v-if="currentNarrative.imageId && imageUrls[currentNarrative.imageId]" class="turn-image is-current">
+            <img :src="imageUrls[currentNarrative.imageId]" alt="本回合正文插图" />
+          </figure>
 
           <section
             v-if="uiStore.enableActionOptions && currentNarrative.actionOptions?.length"
@@ -489,6 +495,7 @@ import FormattedText from '@/ui/components/common/FormattedText.vue';
 import GameTimeEditor from '@/ui/components/common/GameTimeEditor.vue';
 import { formatGameTimeLabel, gameTimePrefix, retimeMemoryEntry, withTimePrefix } from '@/engine/rules/world/gameClock';
 import { stripNarrativePrefix } from '@/engine/prompt/narrativePrefix';
+import { getLibraryImage } from '@/engine/rules/image/imageLibrary';
 import type { GameTime } from '@/schema/game';
 import { useGameStateStore } from '@/app/stores/gameStateStore';
 import { clearSnapshots, getSnapshots, loadSnapshots, snapshotVersion } from '@/platform/storage/snapshotManager';
@@ -1115,7 +1122,8 @@ const currentNarrative = computed(() => {
       content: content || '...',
       time: currentTimeString,
       stateChanges: latestNarrative.stateChanges || { changes: [] },
-      actionOptions: latestNarrative.actionOptions || []
+      actionOptions: latestNarrative.actionOptions || [],
+      imageId: String((latestNarrative as any).imageId || '')
     };
   }
 
@@ -1125,9 +1133,35 @@ const currentNarrative = computed(() => {
     content: content || '开局没生成成功。多半是上下文不够，或接口不支持流式。回主页换一份预设再试。',
     time: currentTimeString,
     stateChanges: { changes: [] },
-    actionOptions: []
+    actionOptions: [],
+    imageId: ''
   };
 });
+
+// [正文生图] 叙事消息里只存图片 id，本体在 IndexedDB；这里按需解析成 dataUrl。
+// 每个 id 只读一次并缓存，长期存档里大量插图不会反复读 IndexedDB。
+const imageUrls = ref<Record<string, string>>({});
+const loadingImageIds = new Set<string>();
+const narrativeImageIds = computed(() => {
+  const history = gameStateStore.narrativeHistory || [];
+  return history.map((m) => String((m as any)?.imageId || '')).filter(Boolean);
+});
+watch(
+  narrativeImageIds,
+  (ids) => {
+    for (const id of ids) {
+      if (!id || imageUrls.value[id] || loadingImageIds.has(id)) continue;
+      loadingImageIds.add(id);
+      void getLibraryImage(id)
+        .then((row) => {
+          if (row?.dataUrl) imageUrls.value = { ...imageUrls.value, [id]: row.dataUrl };
+        })
+        .catch(() => { /* 图被从图像库删了，正文照常显示 */ })
+        .finally(() => loadingImageIds.delete(id));
+    }
+  },
+  { immediate: true },
+);
 
 // [本地增强] 历史回放
 // 原版只渲染 narrativeHistory 的最后一条（见上方 currentNarrative），
@@ -1180,7 +1214,11 @@ const historyItems = computed(() => {
   const start = showAllHistory.value ? 0 : Math.max(0, history.length - HISTORY_SCAN_LIMIT);
   const items = history
     .slice(start)
-    .map((m) => ({ time: String(m.time || '').replace(/^(?:仙道|仙历)\s*/, ''), text: normalizeNarrativeText(m.content) }))
+    .map((m) => ({
+      time: String(m.time || '').replace(/^(?:仙道|仙历)\s*/, ''),
+      text: normalizeNarrativeText(m.content),
+      imageId: String((m as any).imageId || ''),
+    }))
     .filter((i) => i.text);
 
   // 按“位置”跳过最后一条，不依赖文本比对：
@@ -3195,6 +3233,28 @@ const syncGameState = async () => {
   letter-spacing: 0.1em;
   color: var(--cc-text-3, #8a8f98);
   user-select: none;
+}
+
+/* 正文生图：插图跟在这一回合正文下面，窄屏不撑破正文列 */
+.turn-image {
+  margin: 0.35rem 0 0;
+  padding: 0;
+}
+
+.turn-image img {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  max-height: 420px;
+  object-fit: contain;
+  border: 1px solid var(--cc-border, rgba(128, 128, 128, 0.3));
+  border-radius: 8px;
+  background: var(--cc-inset, transparent);
+}
+
+.turn-image.is-current {
+  margin-top: 0.8rem;
+  margin-bottom: 0.8rem;
 }
 
 .history-load-more {

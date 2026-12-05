@@ -72,7 +72,8 @@
     "test:realm": "node scripts/test-realm-progress.mjs",
     "test:apiselect": "node scripts/test-api-selection.mjs",
     "test:apistream": "node scripts/test-api-stream.mjs",
-    "test:apibinary": "node scripts/test-api-binary.mjs"
+    "test:apibinary": "node scripts/test-api-binary.mjs",
+    "test:sceneimage": "node scripts/test-scene-image.mjs"
   },
   "build": {
     "appId": "local.huanjie.portable",

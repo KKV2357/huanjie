@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "module": "esnext",
+    "target": "es2022",
+    "moduleResolution": "node",
+    "skipLibCheck": true,
+    "strict": true,
+    "baseUrl": "..",
+    "paths": {
+      "@/*": ["src/*"]
+    },
+    "outDir": "../.tmp-sceneimage",
+    "rootDir": "../src"
+  },
+  "files": [
+    "../src/engine/rules/image/sceneImagePrompt.ts",
+    "../src/engine/rules/image/imageTemplates.ts",
+    "../src/engine/prompt/narrativePrefix.ts"
+  ]
+}

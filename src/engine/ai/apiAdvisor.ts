@@ -281,14 +281,32 @@ export const FUNCTION_NEEDS: Record<APIUsageType, FunctionNeed> = {
     weight: { quality: 0.7, cost: 0.2, speed: 0.1 },
     why: '必须是向量接口，对话模型顶不上；没有它叙事检索会退化成关键词匹配。',
   },
-  image: {
-    type: 'image',
-    label: FUNCTION_NAMES.image,
+  image_portrait: {
+    type: 'image_portrait',
+    label: FUNCTION_NAMES.image_portrait,
     kind: 'image',
     needsJson: false,
     minContext: 0,
     weight: { quality: 0.7, cost: 0.2, speed: 0.1 },
-    why: '必须是生图渠道，不沿用对话模型。',
+    why: '必须是生图渠道，不沿用对话模型；和正文 / 隐私生图共用渠道池但可分别指派。',
+  },
+  image_scene: {
+    type: 'image_scene',
+    label: FUNCTION_NAMES.image_scene,
+    kind: 'image',
+    needsJson: false,
+    minContext: 0,
+    weight: { quality: 0.6, cost: 0.3, speed: 0.1 },
+    why: '每回合后台出插图，量比肖像大得多；便宜稳定优先，画风由生图模板统一。',
+  },
+  image_private: {
+    type: 'image_private',
+    label: FUNCTION_NAMES.image_private,
+    kind: 'image',
+    needsJson: false,
+    minContext: 0,
+    weight: { quality: 0.7, cost: 0.2, speed: 0.1 },
+    why: '必须是生图渠道；仍受成人向开关约束，画风跟肖像保持一致。',
   },
 };
 
@@ -444,7 +462,7 @@ export function advise(input: AdvisorInput): AdvisorResult {
           : 'medium';
 
     const enabledFlag = input.enabledFunctions?.[type];
-    if (enabledFlag === false && (type === 'embedding' || type === 'image' || type === 'text_optimization')) {
+    if (enabledFlag === false && (type === 'embedding' || type.startsWith('image_') || type === 'text_optimization')) {
       blockers.push('该功能当前是关闭状态，采纳建议不会自动打开它');
     }
 

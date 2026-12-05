@@ -62,7 +62,12 @@ export type APIUsageType =
   | 'variable_review'
   /** 生图锚点抽取：从角色档案反解稳定的视觉特征，供肖像出图复用 */
   | 'image_anchor'
-  | 'image';  // 剧情生图（NAI / GPT 图片，不走对话）
+  /** 肖像生图（NAI / GPT 图片，不走对话） */
+  | 'image_portrait'
+  /** 正文生图：每回合正文落库后后台出插图 */
+  | 'image_scene'
+  /** 隐私生图：私密部位特写，受成人向开关约束 */
+  | 'image_private';
 
 /**
  * 辅助功能的生成模式（仅酒馆端可选）
@@ -147,7 +152,9 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
     { type: 'location_lookup', apiId: 'default' },
     { type: 'variable_review', apiId: 'default' },
     { type: 'image_anchor', apiId: 'default' },
-    { type: 'image', apiId: 'default' }
+    { type: 'image_portrait', apiId: 'default' },
+    { type: 'image_scene', apiId: 'default' },
+    { type: 'image_private', apiId: 'default' }
   ];
 
   const DEFAULT_FUNCTION_MODES: FunctionModeConfig[] = [
@@ -170,7 +177,11 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
     { type: 'location_lookup', enabled: true },
     { type: 'variable_review', enabled: false },  // 回合后审查默认关闭：多一次调用，玩家自己开
     { type: 'image_anchor', enabled: false },  // 锚点抽取默认走规则版，交给模型要额外调用
-    { type: 'image', enabled: false }
+    // 三类生图都能各自选渠道。肖像/隐私是玩家主动点按钮，默认开；
+    // 正文是每回合自动出图，默认关，避免一上来就烧额度。
+    { type: 'image_portrait', enabled: true },
+    { type: 'image_scene', enabled: false },
+    { type: 'image_private', enabled: true }
   ];
 
   /**
@@ -277,7 +288,9 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
 
         const savedAssignments = Array.isArray(data.apiAssignments) ? data.apiAssignments : [];
         for (const a of savedAssignments) {
-          const type = a?.type as APIUsageType;
+          // 2.0.0 只有一个笼统的 'image' 指派；现在按肖像 / 正文 / 隐私拆开，
+          // 老的指派原样继承给肖像生图，其余两类落回「未指定」各自挑渠道。
+          const type = (a?.type === 'image' ? 'image_portrait' : a?.type) as APIUsageType;
           const apiId = typeof a?.apiId === 'string' ? a.apiId : 'default';
           if (!type || !knownTypes.has(type)) continue;
           mergedAssignments.set(type, { type, apiId });
@@ -469,7 +482,9 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
   const isFunctionEnabled = (type: APIUsageType): boolean => {
     const config = functionEnabled.value.find(c => c.type === type);
     // 可选功能默认关；没写进配置时不要当成开着
-    if (type === 'image' || type === 'embedding' || type === 'text_optimization'
+    // 只有正文生图是「每回合自动花钱」的可选功能，必须显式开启；
+    // 肖像/隐私是玩家点按钮才触发，缺省视为开，老存档不受影响。
+    if (type === 'image_scene' || type === 'embedding' || type === 'text_optimization'
       || type === 'variable_review' || type === 'image_anchor') {
       return config?.enabled === true;
     }
@@ -519,11 +534,14 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
         importedLegacyId = migrateLegacyDefaultEntry();
       }
       if (data.apiAssignments && Array.isArray(data.apiAssignments)) {
-        apiAssignments.value = data.apiAssignments.map((a: APIAssignment) =>
-          importedLegacyId && a?.type === 'main' && a?.apiId === 'default'
-            ? { ...a, apiId: importedLegacyId }
-            : a,
-        );
+        apiAssignments.value = data.apiAssignments
+          .map((a: APIAssignment) =>
+            importedLegacyId && a?.type === 'main' && a?.apiId === 'default'
+              ? { ...a, apiId: importedLegacyId }
+              : a,
+          )
+          // 老配置里的 'image' 归到肖像生图；已知类型之外的脏数据在 saveToStorage 时会被清掉。
+          .map((a: APIAssignment) => String(a?.type) === 'image' ? { ...a, type: 'image_portrait' as APIUsageType } : a);
       }
       if (data.functionModes && Array.isArray(data.functionModes)) {
         functionModes.value = data.functionModes;

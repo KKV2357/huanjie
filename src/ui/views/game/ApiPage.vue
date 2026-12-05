@@ -182,23 +182,25 @@
             </div>
           </div>
 
-          <h4 class="gm-label group">肖像生图 <small>给人物名录里的主角与 NPC 生成肖像</small></h4>
-          <div class="gm-form-row">
-            <div class="gm-form-info">
-              <span class="gm-form-name">生图渠道</span>
-              <span class="gm-form-desc">单独的图片渠道，不能沿用对话模型。生图只用于人物肖像：在「人物名录」里点角色右侧的肖像按钮即可出图，出图期间可以离开页面，完成后右下角会提示。画风与提示词到「生图管理 → 生图模板」里设置。</span>
+          <template v-for="f in imageFunctions" :key="f.type">
+            <h4 class="gm-label group">{{ f.title }} <small>{{ f.hint }}</small></h4>
+            <div class="gm-form-row">
+              <div class="gm-form-info">
+                <span class="gm-form-name">生图渠道</span>
+                <span class="gm-form-desc">{{ f.desc }}</span>
+              </div>
+              <div class="inline">
+                <label class="gm-switch" :title="`启用${f.title}`">
+                  <input type="checkbox" :checked="m.store.isFunctionEnabled(f.type)" :aria-label="`启用${f.title}`" @change="setImageEnabled(f.type, ($event.target as HTMLInputElement).checked)" />
+                  <span></span>
+                </label>
+                <select v-if="m.store.isFunctionEnabled(f.type)" class="gm-field" :value="m.assignmentOf(f.type)" @change="m.assign(f.type, ($event.target as HTMLSelectElement).value)">
+                  <option value="default">未选择生图渠道（自动挑选）</option>
+                  <option v-for="api in imageChoices" :key="api.id" :value="api.id" :disabled="!api.enabled">{{ m.displayName(api) }}{{ api.enabled ? '' : '（未启用）' }}</option>
+                </select>
+              </div>
             </div>
-            <div class="inline">
-              <label class="gm-switch" title="启用剧情生图">
-                <input type="checkbox" :checked="m.store.isFunctionEnabled('image')" aria-label="启用剧情生图" @change="setImageEnabled(($event.target as HTMLInputElement).checked)" />
-                <span></span>
-              </label>
-              <select v-if="m.store.isFunctionEnabled('image')" class="gm-field" :value="m.assignmentOf('image')" @change="m.assign('image', ($event.target as HTMLSelectElement).value)">
-                <option value="default">未选择生图渠道</option>
-                <option v-for="api in imageChoices" :key="api.id" :value="api.id" :disabled="!api.enabled">{{ m.displayName(api) }}{{ api.enabled ? '' : '（未启用）' }}</option>
-              </select>
-            </div>
-          </div>
+          </template>
         </div>
         <aside class="overview" aria-label="调用概览">
           <h4 class="gm-label">调用概览</h4>
@@ -392,19 +394,42 @@ import DecisionPanel from '@/ui/components/dashboard/DecisionPanel.vue';
 import ApiPoolBoard from '@/ui/components/dashboard/ApiPoolBoard.vue';
 import AutoNsfwPanel from '@/ui/components/dashboard/AutoNsfwPanel.vue';
 import { useApiRouting } from '@/app/composables/useApiRouting';
-import { enableImageChannel } from '@/platform/native/imageChannel';
+import { enableImageChannel, type ImageUsageType } from '@/platform/native/imageChannel';
 
 defineOptions({ name: 'ApiPage' });
 
 const m = useApiManager();
 
-const setImageEnabled = (on: boolean) => {
+/** 三类生图各有独立渠道，画风统一由「生图管理 → 生图模板」控制 */
+const imageFunctions: Array<{ type: ImageUsageType; title: string; hint: string; desc: string }> = [
+  {
+    type: 'image_portrait',
+    title: '肖像生图',
+    hint: '主角与 NPC 的人物肖像',
+    desc: '在「人物名录」里点角色右侧的肖像按钮出图。可以离开页面，完成后右下角提示。',
+  },
+  {
+    type: 'image_scene',
+    hint: '每回合正文的后台插图',
+    title: '正文生图',
+    desc: '正文落库后在后台出一张场景插图，完成后自动挂回那一回合；默认关闭，按回合计费。',
+  },
+  {
+    type: 'image_private',
+    title: '隐私生图',
+    hint: '私密部位特写',
+    desc: '仍受成人向开关约束，在人物名录的「私密」页触发；可以单独指定一条生图渠道。',
+  },
+];
+
+const setImageEnabled = (type: ImageUsageType, on: boolean) => {
+  const label = FUNCTION_NAMES[type];
   if (!on) {
-    m.store.setFunctionEnabled('image', false);
-    toast.success('肖像生图已关闭');
+    m.store.setFunctionEnabled(type, false);
+    toast.success(`${label}已关闭`);
     return;
   }
-  const result = enableImageChannel();
+  const result = enableImageChannel(type);
   if (result.ok) toast.success(result.message);
   else toast.warning(result.message);
 };

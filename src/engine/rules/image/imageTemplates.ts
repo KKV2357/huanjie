@@ -162,6 +162,18 @@ export function loadPortraitTemplates(): PortraitTemplateSet {
   }
 }
 
+/**
+ * 三类生图共用的画风提示词。
+ *
+ * 肖像主模板、正文插图、隐私特写都从这里取同一份子画风文字，
+ * 玩家在「生图管理 → 生图模板」里改一次，三处一起变，画风才不会打架。
+ */
+export function imageStylePrompt(styleKey: PortraitStyleKey): string {
+  const templates = loadPortraitTemplates()
+  const style = templates.styles[styleKey] || templates.styles[templates.active] || templates.styles.xianxia
+  return String(style?.prompt || '').trim()
+}
+
 export function savePortraitTemplates(set: PortraitTemplateSet): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(set))

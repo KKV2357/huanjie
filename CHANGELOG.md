@@ -48,6 +48,15 @@
 - **新增 `test:apibinary`**（15 项断言：base64 还原、状态与 content-type 透传、失败 body 可读、桥抛错、fetch 回落），测试总数 48 → 49。
 - **文档数据对齐**：eslint warning 以实测 2181 为准（2146 条 `no-explicit-any` + 35 条 `no-restricted-imports`）；APK 大小写成 `47,783,658 字节 = 45.6 MiB / 47.8 MB`，不再混用单位。
 
+### 正文生图：三类生图渠道独立 + 后台插图
+
+- **API 界面拆成三类**：原来只有一个笼统的「剧情生图」用途，实际只服务肖像。现在 `APIUsageType` 拆为 `image_portrait` / `image_scene` / `image_private`，三者在「API 管理 → 功能分配」各有开关与渠道下拉，也能在「统一分配」里单独指派；都只能选 NAI / GPT 生图渠道，对话模型不能顶替。老配置里指向 `image` 的指派自动迁移给肖像生图。
+- **画风一致性**：三类生图共用 `imageTemplates` 的子画风文字（`imageStylePrompt`）。肖像主模板、正文插图、隐私特写全部从这里取同一段画风提示词；玩家在「生图管理 → 生图模板」改一次，三处一起变。正文插图还复用角色图像锚点，人物五官/发型不会跟肖像漂移。
+- **正文插图后台运行**：正文落库后按叙事下标派发 `startSceneImageTask`，和肖像一样不阻塞回合，完成后把图片 id 挂回那一条叙事消息并右下角提示；同一回合去重，不会连点烧两张图。端点和画风模板不匹配时报错信息可直接看到。正文生图**默认关闭**（每回合都要花钱），在 API 管理里打开才生效。
+- **隐私生图**：私密部位生图改走 `image_private` 渠道，仍受成人向开关约束；提示词里的画风短句换成与肖像同一份子画风文字。
+- **正文展示**：`GameMessage` 新增 `imageId`；主面板当前回合与历史回合在正文下方按需显示插图，图片本体仍在 IndexedDB，存档只存 id，老存档无字段照常读取。
+- **回归**：新增 `test:sceneimage`（16 项：前缀剥离、画风同源、正文摘录、尺寸），`test:apiselect` 补三类用途，任务中心回归补 9 项三类生图断言；`test:all` 49 → 50。
+
 仍在账上的大工程项（本轮未动，需要先定方案再改）：`engine/` 36 处反向读 store、`platform/` 7 处与 `schema/` 1 处反向依赖 `app`、3 组真实循环依赖（最大一组横跨 14 个文件；原先统计的第 4 组是注释里的 `import('@/schema')` 示例造成的误报，剔除注释后消失）、4 个超大文件（最大 `AIBidirectionalSystem.ts` 5508 行）、`commandPipeline.commitState` 目前没有任何调用点（主流程只接了 `gateCommands` 前置闸门，其余 set/unset 仍各自直写）、`console.*` 共 1120 处（log 558 / error 200 / warn 341）。
 
 ### 结构
@@ -74,11 +83,11 @@
 
 ### 工程
 
-- 新增 `test:all` 总控（自动遍历 `package.json` 的 `test:*`），测试项 44 → 49（新增 `test:realm` 21 项、`test:apiselect` 20 项、`test:apistream` 11 项、`test:apibinary` 15 项断言）。
+- 新增 `test:all` 总控（自动遍历 `package.json` 的 `test:*`），测试项 44 → 50（新增 `test:realm` 21 项、`test:apiselect` 23 项、`test:apistream` 11 项、`test:apibinary` 15 项、`test:sceneimage` 16 项断言）。
 - 测试脚手架部分收口到 `scripts/lib/testCompile.mjs`（10 个脚本已迁移，其余仍为各自独立编译）。
 - 版本号 1.1.6 → 2.0.0；Android `versionCode 116 → 200` / `versionName 2.0.0`。
 - 界面版本号不再手写 `'5.0'`，改为读取 `package.json`（`APP_VERSION`），显示为 `V2.0.0`。
-- 闸门：`tsc --noEmit` 零错误、`eslint src scripts electron --quiet` 0 error / 2181 warning（2146 条 `no-explicit-any` + 35 条 `no-restricted-imports`）、49 项 `test:*` 全绿；`npm run build` 产出 `dist/HuanJie.js` 4.93 MiB。
+- 闸门：`tsc --noEmit` 零错误、`eslint src scripts electron --quiet` 0 error / 2181 warning（2146 条 `no-explicit-any` + 35 条 `no-restricted-imports`）、50 项 `test:*` 全绿；`npm run build` 产出 `dist/HuanJie.js` 4.93 MiB。
 - 打包：桌面单文件 `release/幻界 2.0.0.exe`（140 MB）与 Android `app-release.apk`（47,783,658 字节 = 45.6 MiB / 47.8 MB，`versionCode 200 / versionName 2.0.0`，release 自签名）。
   - 坑一：`electron-builder` 在 WorkBuddy 宿主下会被 `NODE_OPTIONS` 注入的 safe-delete 垫片拦截（批量删 locales 超过 50 个即中止），需 `NODE_OPTIONS= npx electron-builder ...` 运行。
   - 坑二：**打 APK 必须用 JDK 21**。`capacitor-android` 要求 `source release 21`，用 JDK 17 会在 `:capacitor-android:compileReleaseJavaWithJavac` 报「无效源发行版: 21」。工具链在 `D:\dev-tools\huanjie-android`（`jdk21` + `sdk`）。

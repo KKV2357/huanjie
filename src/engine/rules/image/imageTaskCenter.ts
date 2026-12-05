@@ -1,5 +1,5 @@
 /**
- * 后台生图任务中心（当前只有肖像）
+ * 后台生图任务中心（肖像 / 私密部位 / 正文插图）
  *
  * 为什么要有这一层：
  *   生图动辄几十秒到几分钟，原先整条流程绑在 PortraitPanel 的点击事件里。
@@ -13,12 +13,14 @@
  */
 
 import { computed, readonly, ref } from 'vue'
+import { useAPIManagementStore } from '@/app/stores/apiManagementStore'
 import { PORTRAIT_STYLE_OPTIONS, loadPortraitTemplates, type PortraitStyleKey } from '@/engine/rules/image/imageTemplates'
 import type { LibraryImage } from '@/engine/rules/image/imageLibrary'
 import {
   attachPortraitRecord,
   preparePortraitRequest,
   renderPortraitImage,
+  PLAYER_TARGET,
   type PortraitTarget,
 } from '@/engine/rules/image/portraitService'
 import {
@@ -26,16 +28,23 @@ import {
   preparePartPortraitRequest,
   renderPartImage,
 } from '@/engine/rules/image/intimatePortraitService'
+import {
+  attachSceneImage,
+  prepareSceneRequest,
+  renderSceneImage,
+} from '@/engine/rules/image/sceneImageService'
 import type { IntimatePartKey } from '@/schema/game'
 
 export type ImageTaskStatus = 'running' | 'done' | 'error'
 
 export interface ImageTask {
   id: string
-  kind: 'portrait' | 'part'
+  kind: 'portrait' | 'part' | 'scene'
   /** 部位任务才有：胸部 / 小穴 / 肉棒 / 菊花 */
   part?: IntimatePartKey
-  /** 同一角色的任务键：player / npc:名字 */
+  /** 正文插图才有：这一张挂在叙事历史的第几条 */
+  narrativeIndex?: number
+  /** 同一角色的任务键：player / npc:名字；正文按回合编号 */
   targetKey: string
   target: PortraitTarget
   displayName: string
@@ -87,6 +96,11 @@ export function portraitTargetKey(target: PortraitTarget): string {
 /** 部位任务键：同一角色的不同部位各自独立，避免互相顶掉 */
 export function partTargetKey(target: PortraitTarget, part: IntimatePartKey): string {
   return `${portraitTargetKey(target)}::${part}`
+}
+
+/** 正文插图按回合编号去重：同一回合连点/重试不会烧两张图 */
+export function sceneTargetKey(narrativeIndex: number): string {
+  return `scene:${narrativeIndex}`
 }
 
 function styleLabelOf(key: PortraitStyleKey): string {
@@ -154,6 +168,18 @@ export async function retryAttachPartTask(id: string): Promise<boolean> {
   if (!task.attachPending) return true
   if (Date.now() - (task.finishedAt || task.startedAt) > ATTACH_TTL) return false
   const attached = await attachPartImage(task.target, task.part, task.imageId)
+  if (attached) task.attachPending = false
+  return attached
+}
+
+/** 补绑正文插图：任务结束时那条正文已经不在（换了存档），下次有机会再挂 */
+export async function retryAttachSceneTask(id: string): Promise<boolean> {
+  const task = tasks.value.find((t) => t.id === id)
+  if (!task || task.kind !== 'scene' || task.status !== 'done' || !task.imageId) return false
+  if (!task.attachPending) return true
+  if (task.narrativeIndex === undefined) return false
+  if (Date.now() - (task.finishedAt || task.startedAt) > ATTACH_TTL) return false
+  const attached = await attachSceneImage(task.narrativeIndex, task.imageId)
   if (attached) task.attachPending = false
   return attached
 }
@@ -297,5 +323,74 @@ export function startPartPortraitTask(
   })()
 
   inFlight.set(live.id, promise)
+  return { task: live, promise }
+}
+
+/**
+ * 启动一次正文插图生成。
+ *
+ * 和肖像一样是 fire-and-forget：正文先落库、玩家继续操作，图好了右下角提示。
+ * 默认关闭（每回合都要花钱），所以这里先问功能开关；返回 null 表示本次跳过。
+ */
+export function startSceneImageTask(
+  narrativeIndex: number,
+  narrativeText: string,
+  options: { style?: PortraitStyleKey } = {},
+): { task: ImageTask; promise: Promise<LibraryImage> } | null {
+  if (!useAPIManagementStore().isFunctionEnabled('image_scene')) return null
+
+  const key = sceneTargetKey(narrativeIndex)
+  const active = tasks.value.find((t) => t.targetKey === key && t.status === 'running')
+  if (active) {
+    const pending = inFlight.get(active.id)
+    if (pending) return { task: active, promise: pending }
+  }
+
+  const styleKey = options.style || loadPortraitTemplates().active
+  serial += 1
+  tasks.value.push({
+    id: `img_${Date.now()}_${serial}`,
+    kind: 'scene',
+    narrativeIndex,
+    targetKey: key,
+    target: PLAYER_TARGET,
+    displayName: `第 ${narrativeIndex + 1} 回合插图`,
+    styleKey,
+    styleLabel: styleLabelOf(styleKey),
+    status: 'running',
+    startedAt: Date.now(),
+    acknowledged: false,
+  })
+
+  const live = tasks.value[tasks.value.length - 1]
+  trimHistory()
+
+  const promise = (async () => {
+    try {
+      const prepared = prepareSceneRequest({ narrative: narrativeText, narrativeIndex, styleKey: options.style })
+      live.styleKey = prepared.styleKey
+      live.styleLabel = styleLabelOf(prepared.styleKey)
+      if (prepared.characterName) live.displayName = `第 ${narrativeIndex + 1} 回合 · ${prepared.characterName}`
+
+      const record = await renderSceneImage(prepared)
+      live.imageId = record.id
+      live.dataUrl = record.dataUrl
+      live.attachPending = !(await attachSceneImage(narrativeIndex, record.id))
+      live.status = 'done'
+      live.finishedAt = Date.now()
+      return record
+    } catch (error) {
+      live.status = 'error'
+      live.error = error instanceof Error ? error.message : String(error)
+      live.finishedAt = Date.now()
+      throw error
+    } finally {
+      inFlight.delete(live.id)
+    }
+  })()
+
+  inFlight.set(live.id, promise)
+  // 后台任务没人 await，失败必须就地消化，否则浏览器报未捕获的 Promise rejection
+  void promise.catch(() => {})
   return { task: live, promise }
 }

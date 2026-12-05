@@ -179,7 +179,7 @@ export function preparePortraitRequest(
   target: PortraitTarget,
   options?: { style?: PortraitStyleKey; detail?: string; size?: string },
 ): PortraitPreparedRequest {
-  const api = pickImageApi()
+  const api = pickImageApi('image_portrait')
   if (!api) throw new Error('尚未启用生图渠道，请到「生图管理 → 生图 API」配置并启用一条渠道')
 
   const holder = resolveHolder(target)
