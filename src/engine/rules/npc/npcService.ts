@@ -56,6 +56,46 @@ const memoryToText = (m: unknown) => {
   return stamp ? `【${stamp}】${p.text}` : p.text;
 };
 
+/** 读当前人格底线：兼容老存档的单字符串，拆成条目数组 */
+function bottomLinesOf(npc: NpcProfile): string[] {
+  const raw = npc.人格底线;
+  const source = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[、,，;；\n]/) : [];
+  return source.map((s) => String(s ?? '').trim()).filter(Boolean);
+}
+
+/**
+ * 归一化 AI 评估出的人格底线。null / 空数组一律视为「本批无变化」，
+ * 避免模型偷懒返回 [] 就把角色所有底线清空。
+ */
+function normalizeBottomLines(raw: unknown): string[] | null {
+  const source = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? raw.split(/[、,，;；\n]/)
+      : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of source) {
+    const text = String(item ?? '')
+      .trim()
+      .replace(/^[「『"']+|[」』"']+$/g, '')
+      .trim();
+    if (!text || text.length > 24 || seen.has(text)) continue;
+    seen.add(text);
+    out.push(text);
+    if (out.length >= 8) break;
+  }
+  return out.length ? out : null;
+}
+
+/** 列表相同才不写盘：顺序无关，避免无意义的存档变更 */
+function sameBottomLines(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const sa = [...a].sort();
+  const sb = [...b].sort();
+  return sa.every((s, i) => s === sb[i]);
+}
+
 function findKey(name: string): string | null {
   const rel = useGameStateStore().relationships || {};
   if (rel[name]) return name;
@@ -144,7 +184,12 @@ export async function summarizeMemories(name: string, count: number): Promise<nu
   // 宿主的账本（含别人的私事与回执）不进去，只留他确知的事实。
   const npcView = subjectViewForPrompt(save, { type: 'npc', id: key || name });
 
-  const { system, user } = buildNpcMemorySummaryPrompts(name, memoriesText, JSON.stringify(npcView, null, 2));
+  const { system, user } = buildNpcMemorySummaryPrompts(
+    name,
+    memoriesText,
+    JSON.stringify(npcView, null, 2),
+    bottomLinesOf(npc!),
+  );
   let streaming = false;
   try {
     streaming = JSON.parse(localStorage.getItem('memory-settings') || '{}').useStreaming === true;
@@ -155,12 +200,19 @@ export async function summarizeMemories(name: string, count: number): Promise<nu
 
   let summary = '';
   let extractedBackground: string | null = null;
+  let extractedBottomLines: string[] | null = null;
   const cleaned = String(raw || '').replace(/<\/input>/g, '').trim();
   try {
-    const parsed = parseJsonFromText<{ text?: string; 世家背景?: string | null }>(cleaned);
+    const parsed = parseJsonFromText<{
+      text?: string;
+      世家背景?: string | null;
+      人格底线?: unknown;
+    }>(cleaned);
     summary = String(parsed?.text || '').trim();
     const bg = parsed?.世家背景;
     if (typeof bg === 'string' && bg.trim()) extractedBackground = bg.trim();
+    // 人格底线是合并后的完整列表；null / 空数组表示本批没有触发变更
+    extractedBottomLines = normalizeBottomLines(parsed?.人格底线);
   } catch {
     summary = cleaned;
   }
@@ -173,6 +225,10 @@ export async function summarizeMemories(name: string, count: number): Promise<nu
     if (extractedBackground) {
       const previous = typeof p.世家背景 === 'string' ? p.世家背景.trim() : '';
       if (!previous || !previous.includes(extractedBackground)) p.世家背景 = extractedBackground;
+    }
+    // 人格底线同样只在评估出实质变化时覆盖，避免无意义落盘
+    if (extractedBottomLines && !sameBottomLines(bottomLinesOf(p), extractedBottomLines)) {
+      p.人格底线 = extractedBottomLines;
     }
   });
   return n;

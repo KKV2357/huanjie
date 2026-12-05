@@ -510,7 +510,7 @@ NpcProfile（核心字段）
 ├─ 好感度: number
 ├─ 当前位置: object { 描述, x?, y? }
 ├─ 势力归属?: string
-├─ 人格底线: array|string
+├─ 人格底线: array|string               # 记忆总结时由 AI 顺带评估，仅实质变化时整体替换；空值保留原值
 ├─ 记忆: array (object|string)
 ├─ 当前外貌状态: string
 └─ 当前内心想法: string
