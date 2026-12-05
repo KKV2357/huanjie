@@ -20,6 +20,23 @@
 - **界面**：列表不再有「默认」徽标与那条点开空白的条目；功能分配下拉的「跟随默认 / 主流程」改为「跟随主流程（自动挑选）」，「会退回默认」改为「会退回主流程」。
 - **回归**：新增 `test:apiselect`（`engine/ai/apiSelection.ts`，20 项断言：类型严格、跳过停用、草稿不抢主流程、空池返回 null），测试总数 46 → 47。
 
+### API 连接：绕过上游的 CORS 限制
+
+玩家反馈「福利api 连接不上」，实测根因不是上游宕机：
+
+- `apifuli.com` 的 DNS / TLS / HTTP 200 都正常，`/v1/chat/completions` 无 Key 时返回规范的 401 JSON；但它对 `OPTIONS` 预检返回 **403**，且所有响应都不带 `Access-Control-Allow-*`。
+- 桌面版页面跑在 `app://huanjie`，渲染进程的 `axios.post` / `fetch` 跨域请求被浏览器 CORS 拦在门口；`axios` 侧拿到 `error.request` 有、`error.response` 无，被统一翻成「网络错误：无法连接到API服务器」，看起来像上游挂了。对照 `api.deepseek.com` 的预检返回 200 且带 `ACAO: app://huanjie`，所以 DS 能用而福利站不能。
+
+改动：
+
+- 桌面新增 `huanjie-api-stream-start` / `...-chunk` / `...-end` / `...-cancel` 一组 IPC：主进程用 `net.fetch` 发 SSE 请求，分片推回页面；`platform/http/stream.ts` 把分片拼成 `Response` 交给原有 SSE 解析器，上层不用改。玩家点「停止」会把 abort 传回主进程，避免上游继续生成、继续计费。
+- 非流式请求（OpenAI / Claude / Gemini）统一改走 `postJsonViaChannel` → `httpRequest`，桌面走主进程、移动走 CapacitorHttp、浏览器回落 fetch；请求头白名单补 `anthropic-version`。
+- 移动端没有流式通道，退化为一次性拿完整文本再包成 Response（没有逐字效果，但渠道能用）。
+- 错误文案拆开：`error.request` 无响应的情况改为「请求没有收到响应：可能是上游未开放跨域、网络不通或地址写错」，不再一律说「无法连接」。
+- 新增 `test:apistream`（11 项断言：无桥回落、分片拼接、乱序不丢、中断抛错、401 抛出、abort 取消），测试总数 47 → 48。
+
+端到端验证：真实 Electron 窗口里对 `apifuli.com` 点「测试连接」，回报从「无法连接到API服务器」变成 `API错误 401: {"code":"INVALID_API_KEY","message":"Invalid API key"}` —— 请求已到达上游。
+
 ### 结构
 
 - **12 个平层目录收成 6 层**，依赖只允许 `ui → app → platform → engine → shared / schema` 单向。原 `services/`（74 个文件）与 `utils/`（154 个文件）平铺的 228 个文件，按职责拆进 `engine/`（191）、`shared/`（41）、`platform/`（32）。
@@ -44,11 +61,11 @@
 
 ### 工程
 
-- 新增 `test:all` 总控（自动遍历 `package.json` 的 `test:*`），测试项 44 → 47（新增 `test:realm` 21 项、`test:apiselect` 20 项断言）。
+- 新增 `test:all` 总控（自动遍历 `package.json` 的 `test:*`），测试项 44 → 48（新增 `test:realm` 21 项、`test:apiselect` 20 项、`test:apistream` 11 项断言）。
 - 测试脚手架部分收口到 `scripts/lib/testCompile.mjs`（10 个脚本已迁移，其余仍为各自独立编译）。
 - 版本号 1.1.6 → 2.0.0；Android `versionCode 116 → 200` / `versionName 2.0.0`。
 - 界面版本号不再手写 `'5.0'`，改为读取 `package.json`（`APP_VERSION`），显示为 `V2.0.0`。
-- 闸门：`tsc --noEmit` 零错误、`eslint src` 0 error / 2180 warning（均为既有 `no-explicit-any`）、47 项 `test:*` 全绿。
+- 闸门：`tsc --noEmit` 零错误、`eslint src` 0 error / 2180 warning（均为既有 `no-explicit-any`）、48 项 `test:*` 全绿。
 - 打包：桌面单文件 `release/幻界 2.0.0.exe`（140 MB）与 Android `app-release.apk`（47.8 MB，`versionCode 200 / versionName 2.0.0`，release 自签名）。
   - 坑一：`electron-builder` 在 WorkBuddy 宿主下会被 `NODE_OPTIONS` 注入的 safe-delete 垫片拦截（批量删 locales 超过 50 个即中止），需 `NODE_OPTIONS= npx electron-builder ...` 运行。
   - 坑二：**打 APK 必须用 JDK 21**。`capacitor-android` 要求 `source release 21`，用 JDK 17 会在 `:capacitor-android:compileReleaseJavaWithJavac` 报「无效源发行版: 21」。工具链在 `D:\dev-tools\huanjie-android`（`jdk21` + `sdk`）。

@@ -22,6 +22,36 @@ contextBridge.exposeInMainWorld('huanJieBridge', {
   apiFetch: (payload) => ipcRenderer.invoke('huanjie-api-fetch', payload),
 
   /**
+   * 流式 API 代理（SSE）：对话生成走主进程 net.fetch，绕开 app:// 下的 CORS 预检。
+   * 调用顺序：先 onApiStream(id, handlers) 注册监听，再 apiStreamStart({requestId:id, ...})。
+   * @returns {Promise<{ ok: boolean, status: number, contentType?: string, error?: string }>}
+   */
+  apiStreamStart: (payload) => ipcRenderer.invoke('huanjie-api-stream-start', payload),
+
+  /** 取消一条在飞的流；会同时 abort 主进程的上游请求 */
+  apiStreamCancel: (requestId) => ipcRenderer.invoke('huanjie-api-stream-cancel', requestId),
+
+  /**
+   * 监听某条流的分片/结束事件。
+   * @param {number} requestId
+   * @param {{ onMeta?: (m: object) => void, onChunk?: (text: string) => void, onEnd?: (r: object) => void }} handlers
+   * @returns {() => void} 取消监听
+   */
+  onApiStream: (requestId, handlers) => {
+    const meta = (_evt, id, data) => { if (id === requestId) handlers.onMeta?.(data) }
+    const chunk = (_evt, id, text) => { if (id === requestId) handlers.onChunk?.(text) }
+    const end = (_evt, id, result) => { if (id === requestId) handlers.onEnd?.(result) }
+    ipcRenderer.on('huanjie-api-stream-meta', meta)
+    ipcRenderer.on('huanjie-api-stream-chunk', chunk)
+    ipcRenderer.on('huanjie-api-stream-end', end)
+    return () => {
+      ipcRenderer.removeListener('huanjie-api-stream-meta', meta)
+      ipcRenderer.removeListener('huanjie-api-stream-chunk', chunk)
+      ipcRenderer.removeListener('huanjie-api-stream-end', end)
+    }
+  },
+
+  /**
    * 保存导出文件（zip / txt / html）：主进程弹「另存为」并写盘。
    * @param {{ name: string, base64: string }} payload
    * @returns {Promise<{ ok: boolean, path?: string, canceled?: boolean, error?: string }>}

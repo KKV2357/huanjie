@@ -249,6 +249,20 @@ function registerDecisionProxy() {
 // Access-Control-Allow-Origin，app://huanjie 下的预检必被拦，拿到的其实是
 // 前端编造的预设模型。这里仿照决策模型代理，用主进程 net.fetch 转发一次，
 // 彻底绕开跨域。只放行 http/https 和少量必要请求头，避免被拿来读本地文件。
+
+const PROXY_HEADER_WHITELIST = [
+  'authorization', 'accept', 'content-type', 'x-api-key', 'x-goog-api-key',
+  'anthropic-version' // Claude 原生接口必需，缺了会 400
+]
+
+function filterProxyHeaders(source) {
+  const headers = {}
+  for (const key of Object.keys(source || {})) {
+    if (PROXY_HEADER_WHITELIST.includes(key.toLowerCase())) headers[key] = String(source[key])
+  }
+  return headers
+}
+
 function registerApiFetch() {
   ipcMain.handle('huanjie-api-fetch', async (_evt, payload) => {
     const url = String(payload?.url || '').trim()
@@ -265,16 +279,9 @@ function registerApiFetch() {
     if (method !== 'GET' && method !== 'POST') {
       return { ok: false, status: 0, text: '', error: '仅支持 GET / POST 请求' }
     }
-    // 只透传白名单内的请求头：Authorization 用于鉴权，Accept / Content-Type
-    // 用于协商格式；x-api-key / x-goog-api-key 兼容 Anthropic、Gemini 风格中转站。
-    const headers = {}
-    const source = payload?.headers || {}
-    for (const key of Object.keys(source)) {
-      if (['authorization', 'accept', 'content-type', 'x-api-key', 'x-goog-api-key'].includes(key.toLowerCase())) {
-        headers[key] = String(source[key])
-      }
-    }
-    const timeoutMs = Math.min(Math.max(Number(payload?.timeoutMs) || 15000, 1000), 60000)
+    // 只透传白名单内的请求头，理由见 PROXY_HEADER_WHITELIST。
+    const headers = filterProxyHeaders(payload?.headers)
+    const timeoutMs = Math.min(Math.max(Number(payload?.timeoutMs) || 15000, 1000), 120000)
     try {
       const res = await net.fetch(url, {
         method,
@@ -298,6 +305,104 @@ function registerApiFetch() {
         text: '',
         error: code ? `${detail} (${code})` : detail
       }
+    }
+  })
+}
+
+// ---------- 流式 API 代理 ----------
+// 对话生成走 SSE，渲染进程用 fetch/axios 直连时，福利站这类不下发
+// Access-Control-Allow-Origin 的中转会被 CORS 预检拦掉，前端收到的是
+// error.request 有、error.response 无，最后统一报「无法连接到API服务器」。
+// 这里用主进程 net.fetch 转发并把分片推回页面，彻底绕开跨域。
+//
+// 协议：
+//   invoke  huanjie-api-stream-start  → 等响应头，返回 {ok,status,contentType}
+//   send    huanjie-api-stream-meta   → 同上的元数据（页面先注册监听再发 start）
+//   send    huanjie-api-stream-chunk  → (requestId, text) SSE 文本分片
+//   send    huanjie-api-stream-end    → (requestId, {ok,error?})
+//   invoke  huanjie-api-stream-cancel → 按 requestId abort 上游请求
+const streamControllers = new Map()
+
+function registerApiStream() {
+  ipcMain.handle('huanjie-api-stream-start', async (evt, payload) => {
+    const requestId = Number(payload?.requestId)
+    if (!Number.isFinite(requestId)) return { ok: false, status: 0, error: '请求编号无效' }
+
+    const url = String(payload?.url || '').trim()
+    let parsed
+    try {
+      parsed = new URL(url)
+    } catch {
+      return { ok: false, status: 0, error: 'API 地址无效' }
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { ok: false, status: 0, error: '仅支持 http/https 地址' }
+    }
+
+    const controller = new AbortController()
+    streamControllers.set(requestId, controller)
+    const timeoutMs = Math.min(Math.max(Number(payload?.timeoutMs) || 120000, 1000), 600000)
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+
+    try {
+      const res = await net.fetch(url, {
+        method: 'POST',
+        headers: filterProxyHeaders(payload?.headers),
+        body: typeof payload?.body === 'string' ? payload.body : JSON.stringify(payload?.body ?? {}),
+        signal: controller.signal,
+      })
+      const meta = {
+        ok: res.ok,
+        status: res.status,
+        contentType: res.headers.get('content-type') || '',
+      }
+      if (!evt.sender.isDestroyed()) evt.sender.send('huanjie-api-stream-meta', requestId, meta)
+
+      // 分片异步推送，handler 立刻把响应头交回去，页面边收边解析
+      ;(async () => {
+        try {
+          const reader = res.body?.getReader()
+          if (!reader) throw new Error('上游没有返回可读流')
+          const decoder = new TextDecoder()
+          for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (value && !evt.sender.isDestroyed()) {
+              evt.sender.send('huanjie-api-stream-chunk', requestId, decoder.decode(value, { stream: true }))
+            }
+          }
+          if (!evt.sender.isDestroyed()) evt.sender.send('huanjie-api-stream-end', requestId, { ok: true })
+        } catch (err) {
+          if (!evt.sender.isDestroyed()) {
+            evt.sender.send('huanjie-api-stream-end', requestId, {
+              ok: false,
+              error: err && err.message ? err.message : String(err),
+            })
+          }
+        } finally {
+          clearTimeout(timer)
+          streamControllers.delete(requestId)
+        }
+      })()
+
+      return meta
+    } catch (err) {
+      clearTimeout(timer)
+      streamControllers.delete(requestId)
+      const cause = err && err.cause ? err.cause : null
+      const code = (cause && (cause.code || cause.errno)) || (err && err.code) || ''
+      const detail =
+        (cause && cause.message ? cause.message : '') ||
+        (err && err.message ? err.message : String(err))
+      return { ok: false, status: 0, error: code ? `${detail} (${code})` : detail }
+    }
+  })
+
+  ipcMain.handle('huanjie-api-stream-cancel', (_evt, requestId) => {
+    const controller = streamControllers.get(Number(requestId))
+    if (controller) {
+      controller.abort()
+      streamControllers.delete(Number(requestId))
     }
   })
 }
@@ -561,6 +666,7 @@ if (!gotLock) {
     registerAppProtocol()
     registerDecisionProxy()
     registerApiFetch()
+    registerApiStream()
     registerFileSaver()
     registerApiSeed()
     buildMenu()

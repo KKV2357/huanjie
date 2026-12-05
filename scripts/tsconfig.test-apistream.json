@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "module": "esnext",
+    "target": "es2022",
+    "moduleResolution": "node",
+    "skipLibCheck": true,
+    "strict": true,
+    "baseUrl": "..",
+    "paths": {
+      "@/*": ["src/*"]
+    },
+    "outDir": "../.tmp-apistream",
+    "rootDir": "../src"
+  },
+  "files": [
+    "../src/platform/http/stream.ts",
+    "../src/platform/http/channel.ts"
+  ]
+}

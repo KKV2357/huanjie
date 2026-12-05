@@ -25,6 +25,23 @@ export interface NativeBridge {
     body?: string;
     timeoutMs: number;
   }) => Promise<BridgeFetchResult>;
+  /** 流式转发（SSE）：先 onApiStream 注册，再 apiStreamStart */
+  apiStreamStart?: (payload: {
+    requestId: number;
+    url: string;
+    headers: Record<string, string>;
+    body: string;
+    timeoutMs: number;
+  }) => Promise<{ ok: boolean; status: number; contentType?: string; error?: string }>;
+  apiStreamCancel?: (requestId: number) => Promise<void>;
+  onApiStream?: (
+    requestId: number,
+    handlers: {
+      onMeta?: (meta: { ok: boolean; status: number; contentType?: string }) => void;
+      onChunk?: (text: string) => void;
+      onEnd?: (result: { ok: boolean; error?: string }) => void;
+    }
+  ) => () => void;
   getApiSeed?: () => Promise<string | null>;
 }
 
@@ -54,7 +71,7 @@ export function getNativeBridge(): NativeBridge | undefined {
   return (window as unknown as { huanJieBridge?: NativeBridge }).huanJieBridge;
 }
 
-function isCapacitorNative(): boolean {
+export function isCapacitorNative(): boolean {
   if (typeof window === 'undefined') return false;
   const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
   try {

@@ -12,6 +12,7 @@
  */
 import axios from 'axios';
 import { httpRequest, modelEndpointCandidates } from '@/platform/http/channel';
+import { httpFetchResponse } from '@/platform/http/stream';
 import type { APIUsageType, APIConfig as StoreAPIConfig } from '@/app/stores/apiManagementStore';
 // [主动取消] 粘滞取消闸门：区分「这一轮在跑」和「玩家叫停了」，纯函数便于回归测试
 import {
@@ -321,6 +322,12 @@ export interface GenerateOptions {
   thinkingLevel?: ThinkingLevel;
 }
 
+/** 代理层把 401 装成普通 Error，浏览器直连仍是 AxiosError，两种都要认 */
+function isGeminiAuth401(error: unknown): boolean {
+  if (axios.isAxiosError(error)) return error.response?.status === 401;
+  return error instanceof Error && /API错误 401\b/.test(error.message);
+}
+
 // ============ AI服务类 ============
 class AIService {
   /**
@@ -355,12 +362,13 @@ class AIService {
       bodyObj.stream = true;
     }
 
+    // 插件通道的请求由插件自己转发，这里必须保持原生 fetch，不能再套一层主进程代理
     const response = await this.fetchStreamResponse(ctx.endpoint, {
       method: 'POST',
       headers: ctx.headers,
       body: JSON.stringify(bodyObj),
       signal: this.getAbortSignal()
-    }, '插件通道');
+    }, '插件通道', false);
     if (!response.ok) {
       throw new Error(`API错误 ${response.status}: ${await response.text()}`);
     }
@@ -718,12 +726,61 @@ class AIService {
    * 前端就永远停在"生成中"，取消按钮也点不掉。这里给「等到响应头」这一步单独设上限，
    * 超时按空闲超时同样处理（StreamIdleTimeoutError → 上层可重试）。
    */
+  /**
+   * 非流式 JSON 请求统一走 platform/http 通道。
+   * 桌面版由主进程 net.fetch 转发，绕开 app:// 下的 CORS 预检；
+   * 浏览器版回落到 fetch。以前这里用 axios.post 直连，福利站那类中转
+   * 不下发 ACAO 时会被浏览器拦掉，还被误报成「无法连接到API服务器」。
+   */
+  private async postJsonViaChannel(
+    url: string,
+    headers: Record<string, string>,
+    body: unknown,
+    timeoutMs = 120000
+  ): Promise<any> {
+    const r = await httpRequest({
+      url,
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      timeoutMs,
+      signal: this.getAbortSignal(),
+    });
+    if (!r.ok) {
+      if (r.status === 0) throw new Error(r.error || '网络请求失败：请检查 API 地址、网络或代理设置');
+      throw new Error(`API错误 ${r.status}: ${r.text}`);
+    }
+    try {
+      return JSON.parse(r.text);
+    } catch {
+      throw new Error(`上游返回的不是 JSON：${r.text.slice(0, 200)}`);
+    }
+  }
+
   private async fetchStreamResponse(
     endpoint: string,
     init: RequestInit,
-    label: string
+    label: string,
+    useProxy = true
   ): Promise<Response> {
     const guard = loadStreamGuardSettings();
+
+    // 桌面 / 移动端优先走主进程代理：apifuli 这类中转站不下发 CORS 头、还拒绝
+    // OPTIONS 预检，渲染进程 fetch 会被浏览器拦在门口，报成「无法连接到API服务器」。
+    // 没有代理（浏览器版）返回 null，继续走下面的原生 fetch。
+    if (useProxy) {
+      const headers: Record<string, string> = {};
+      new Headers(init.headers).forEach((value, key) => { headers[key] = value; });
+      const proxied = await httpFetchResponse({
+        url: endpoint,
+        headers,
+        body: typeof init.body === 'string' ? init.body : undefined,
+        timeoutMs: guard.idleTimeoutMs,
+        signal: init.signal as AbortSignal | undefined,
+      });
+      if (proxied) return proxied;
+    }
+
     if (!guard.enabled) {
       return fetch(endpoint, init);
     }
@@ -1975,25 +2032,17 @@ class AIService {
           );
           if (relayedText !== null) return relayedText;
 
-          const response = await axios.post(
-            chatEndpoint,
-            requestBody,
-            {
-              headers: fallbackHeaders,
-              timeout: 60000, // 减少到60秒
-              signal: this.getAbortSignal()
-            }
-          );
+          const payload = await this.postJsonViaChannel(chatEndpoint, fallbackHeaders, requestBody, 60000);
 
           // 这里原来直接取 choices[0].message.content / .length：
           // 中转站返回空 choices 时会先抛 TypeError（Cannot read properties of undefined），
           // 把真实原因（审核 / 额度）盖掉；而且那行日志本身是乱码，排查时根本搜不到。
-          const choice = response.data?.choices?.[0];
+          const choice = payload?.choices?.[0];
           const content = choice?.message?.content;
           if (typeof content !== 'string' || !content) {
             const finish = choice?.finish_reason ? `，finish_reason=${choice.finish_reason}` : '';
             throw new Error(
-              `上游没有返回正文（HTTP ${response.status} 成功但 content 为空${finish}）：可能被内容审核拦截、额度耗尽，或模型只返回了工具调用`
+              `上游没有返回正文（HTTP 200 成功但 content 为空${finish}）：可能被内容审核拦截、额度耗尽，或模型只返回了工具调用`
             );
           }
           console.log(`[AI服务-OpenAI] 响应长度: ${content.length}（非流式降级）`);
@@ -2034,23 +2083,15 @@ class AIService {
         );
         if (relayedText !== null) return relayedText;
 
-        const response = await axios.post(
-          chatEndpoint,
-          requestBody,
-          {
-            headers: plainHeaders,
-            timeout: 120000,
-            signal: this.getAbortSignal()
-          }
-        );
+        const payload = await this.postJsonViaChannel(chatEndpoint, plainHeaders, requestBody, 120000);
 
         // 200 不等于有内容：中转站额度耗尽、上游内容审核拦截、模型只回 tool_calls
         // 都会给出 choices 为空或 content 为 null 的响应。直接取 [0].message.content
         // 会抛 TypeError，把真实原因（审核/额度）盖成一句无意义的 "Cannot read properties"。
-        const choice = response.data?.choices?.[0];
+        const choice = payload?.choices?.[0];
         const content = choice?.message?.content;
         if (typeof content !== 'string' || !content) {
-          const upstream = response.data?.error?.message || choice?.finish_reason || '';
+          const upstream = payload?.error?.message || choice?.finish_reason || '';
           throw new Error(
             `上游返回空内容${upstream ? `（${upstream}）` : ''}：可能被内容审核拦截、额度耗尽，或模型只返回了工具调用`
           );
@@ -2064,10 +2105,15 @@ class AIService {
         if (error.response) {
           throw new Error(`API错误 ${error.response.status}: ${JSON.stringify(error.response.data)}`);
         } else if (error.request) {
-          throw new Error('网络错误：无法连接到API服务器');
+          // 这种「请求发出但没收到任何响应」最常见的原因是 CORS 预检被上游拒绝，
+          // 不是服务器宕机。旧文案「无法连接到API服务器」把人往错方向带。
+          throw new Error('请求没有收到响应：可能是上游未开放跨域、网络不通或地址写错');
         }
       }
-      throw new Error(`OpenAI API调用失败: ${error instanceof Error ? error.message : '未知错误'}`);
+      const message = error instanceof Error ? error.message : String(error);
+      // 代理层已经给出明确原因时不要再加一层前缀，否则玩家看到两遍。
+      if (/^(API错误|网络请求|网络错误|请求没有收到响应|上游)/.test(message)) throw error;
+      throw new Error(`OpenAI API调用失败: ${message}`);
     }
   }
 
@@ -2173,17 +2219,14 @@ class AIService {
           );
           if (relayedText !== null) return this.applyJsonPrefill(relayedText, responseFormat);
 
-          const response = await axios.post(
+          const payload = await this.postJsonViaChannel(
             joinApiUrl(baseUrl, chatRequestPath('claude')),
+            claudePlainHeaders,
             claudeBody,
-            {
-              headers: claudePlainHeaders,
-              timeout: 60000, // 减少到60秒
-              signal: this.getAbortSignal()
-            }
+            60000
           );
 
-          let content = this.extractClaudeText(response.data);
+          let content = this.extractClaudeText(payload);
           // 如果使用了 prefill，需要在返回内容前加上 '{'
           if (responseFormat === 'json_object' && content && !content.startsWith('{')) {
             content = '{' + content;
@@ -2206,17 +2249,14 @@ class AIService {
         );
         if (relayedText !== null) return this.applyJsonPrefill(relayedText, responseFormat);
 
-        const response = await axios.post(
+        const payload = await this.postJsonViaChannel(
           joinApiUrl(baseUrl, chatRequestPath('claude')),
+          claudePlainHeaders,
           claudeBody,
-          {
-            headers: claudePlainHeaders,
-            timeout: 120000,
-            signal: this.getAbortSignal()
-          }
+          120000
         );
 
-        let content = this.extractClaudeText(response.data);
+        let content = this.extractClaudeText(payload);
         // 如果使用了 prefill，需要在返回内容前加上 '{'
         if (responseFormat === 'json_object' && content && !content.startsWith('{')) {
           content = '{' + content;
@@ -2349,11 +2389,9 @@ class AIService {
         return { data: { candidates: [{ content: { parts: [{ text: relayedText }] } }] } };
       }
 
-      return axios.post(requestUrl, requestBody, {
-        headers,
-        timeout: 120000,
-        signal: this.getAbortSignal()
-      });
+      // 保持和 axios 一样的 { data } 外壳，调用方不用改
+      const payload = await this.postJsonViaChannel(requestUrl, headers, requestBody, 120000);
+      return { data: payload };
     };
 
     try {
@@ -2373,7 +2411,7 @@ class AIService {
             return content;
           } catch (queryError) {
             // 如果查询参数方式失败且是401错误，尝试Bearer token方式
-            if (axios.isAxiosError(queryError) && queryError.response?.status === 401) {
+            if (isGeminiAuth401(queryError)) {
               console.warn('[AI服务-Gemini] 查询参数认证失败，尝试Bearer token方式');
               const response = await makeGeminiRequest(chatRequestPath('gemini', model), false);
               const content = this.extractGeminiText(response.data);
@@ -2392,7 +2430,7 @@ class AIService {
           return content;
         } catch (queryError) {
           // 如果查询参数方式失败且是401错误，尝试Bearer token方式
-          if (axios.isAxiosError(queryError) && queryError.response?.status === 401) {
+          if (isGeminiAuth401(queryError)) {
             console.warn('[AI服务-Gemini] 查询参数认证失败，尝试Bearer token方式');
             const response = await makeGeminiRequest(chatRequestPath('gemini', model), false);
             const content = this.extractGeminiText(response.data);
