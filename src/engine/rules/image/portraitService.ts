@@ -52,11 +52,16 @@ export function getPortraitId(holder: PortraitHolder | null | undefined): string
   return String(holder?.肖像 || '')
 }
 
-/** 写入肖像 id（传空字符串表示解绑）—— 仅改内存对象，落盘请用 persistPortrait */
+/**
+ * 写入肖像 id（传空字符串表示解绑）—— 仅改内存对象，落盘请用 persistPortrait
+ *
+ * 解绑时写空串而不是 delete：空串是「明确解绑」的哨兵值，
+ * 回合末的 mergeImageIdsFromStore 靠它区分「本回合解绑了」和「本回合还没挂上」。
+ * 用 delete 的话两种情况都是 undefined，旧肖像会被快照复活。
+ */
 export function setPortraitId(holder: PortraitHolder | null | undefined, id: string): void {
   if (!holder) return
-  if (id) holder.肖像 = id
-  else delete holder.肖像
+  holder.肖像 = id
 }
 
 /** 按归属取到真正的 store 对象（NPC 用名字或键名都能匹配） */
@@ -80,16 +85,15 @@ export async function persistPortrait(target: PortraitTarget, id: string): Promi
   if (target.kind === 'player') {
     if (!gs.character) return false
     const next = { ...(gs.character as PortraitHolder) }
-    if (id) next.肖像 = id
-    else delete next.肖像
+    // 空串 = 明确解绑的哨兵值，不能 delete，理由见 setPortraitId
+    next.肖像 = id
     gs.updateState('character', next)
   } else {
     const rel = (gs.relationships || {}) as Record<string, PortraitHolder>
     const key = rel[target.name] ? target.name : Object.keys(rel).find((k) => String(rel[k]?.名字 || '') === target.name)
     if (!key) throw new Error(`找不到人物「${target.name}」`)
     const next = cloneDeep(rel)
-    if (id) next[key].肖像 = id
-    else delete next[key].肖像
+    next[key].肖像 = id
     gs.updateState('relationships', next)
   }
   try {
@@ -304,7 +308,7 @@ export async function detachPortraitsByIds(ids: string[]): Promise<number> {
   const me = gs.character as unknown as PortraitHolder | null
   if (me && doomed.has(getPortraitId(me))) {
     const next = { ...me }
-    delete next.肖像
+    next.肖像 = '' // 哨兵值，见 setPortraitId
     gs.updateState('character', next)
     changed += 1
   }
@@ -313,7 +317,7 @@ export async function detachPortraitsByIds(ids: string[]): Promise<number> {
   const hits = Object.keys(rel).filter((key) => doomed.has(getPortraitId(rel[key])))
   if (hits.length) {
     const next = cloneDeep(rel)
-    for (const key of hits) delete next[key].肖像
+    for (const key of hits) next[key].肖像 = ''
     gs.updateState('relationships', next)
     changed += hits.length
   }

@@ -15,6 +15,12 @@ import { toast } from '@/shared/utils/toast';
 import type { TextReplaceRule } from '@/schema/textRules';
 import { DEFAULT_DIALOGUE_QUOTE_STYLE, normalizeDialogueQuoteStyle, type DialogueQuoteStyle } from '@/engine/parse/dialogueQuotes';
 import { setDialogueQuoteStyle } from '@/engine/prompt/dialogueQuotePref';
+import {
+  DEFAULT_DIALOGUE_DISPLAY,
+  normalizeDialogueDisplay,
+  setDialogueDisplay,
+  type DialogueDisplay,
+} from '@/engine/prompt/dialogueDisplayPref';
 import { DEFAULT_NARRATIVE_LENGTH, normalizeNarrativeLength, setNarrativeLength, type NarrativeLengthSetting } from '@/engine/prompt/narrativeLength';
 import {
   DEFAULT_FONT, DEFAULT_LEADING, DEFAULT_NARRATIVE_SIZE, DEFAULT_TONE, DEFAULT_UI_SCALE, DEFAULT_WIDTH, FONT_OPTIONS,
@@ -39,6 +45,11 @@ export interface GameSettings {
    * 选了哪种就全篇只用哪一种：提示词按它写，正文落库前也按它统一改写。
    */
   dialogueQuote: DialogueQuoteStyle;
+  /**
+   * 对白怎么显示：auto 跟随主题 / color 只用字色 / box 画框。
+   * 与主题解耦，玩家想怎么读就怎么读。
+   */
+  dialogueDisplay: DialogueDisplay;
   /** 正文字数：下限 / 上限两个数，0 表示不限 */
   narrativeLength: NarrativeLengthSetting;
   realmLayeredMap: boolean;
@@ -63,6 +74,7 @@ const defaults = (): GameSettings => ({
   narrativeLeading: DEFAULT_LEADING,
   narrativeWidth: DEFAULT_WIDTH,
   dialogueQuote: DEFAULT_DIALOGUE_QUOTE_STYLE,
+  dialogueDisplay: DEFAULT_DIALOGUE_DISPLAY,
   narrativeLength: { ...DEFAULT_NARRATIVE_LENGTH },
   realmLayeredMap: false,
   debugMode: false,
@@ -127,6 +139,7 @@ export function useGameSettings() {
       narrativeLeading: ['tight', 'normal', 'loose'].includes(s.narrativeLeading as string) ? s.narrativeLeading : d.narrativeLeading,
       narrativeWidth: ['narrow', 'normal', 'wide', 'full'].includes(s.narrativeWidth as string) ? s.narrativeWidth : d.narrativeWidth,
       dialogueQuote: normalizeDialogueQuoteStyle(s.dialogueQuote, d.dialogueQuote),
+      dialogueDisplay: normalizeDialogueDisplay(s.dialogueDisplay, d.dialogueDisplay),
       narrativeLength: normalizeNarrativeLength(s.narrativeLength),
       realmLayeredMap: s.realmLayeredMap === true,
       debugMode: s.debugMode === true,
@@ -141,6 +154,7 @@ export function useGameSettings() {
     syncRealmMap();
     // 推给纯函数层的快照：正文清洗与提示词拼装拿不到 Vue 上下文
     setDialogueQuoteStyle(settings.dialogueQuote);
+    setDialogueDisplay(settings.dialogueDisplay);
     setNarrativeLength(settings.narrativeLength);
     // 等本轮 watch 回调过去再开启自动保存
     queueMicrotask(() => (ready = true));
@@ -181,6 +195,7 @@ export function useGameSettings() {
     () => {
       if (!ready) return;
       setDialogueQuoteStyle(settings.dialogueQuote);
+      setDialogueDisplay(settings.dialogueDisplay);
       setNarrativeLength(settings.narrativeLength);
       applyFont(settings.fontFamily);
       applyNarrativeTone(settings.narrativeTone);

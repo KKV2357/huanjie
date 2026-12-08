@@ -54,18 +54,42 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** 剥掉地址尾部的已知接口后缀，拿到「根」。只剥一段，避免误伤用户自定义路径。 */
-export function stripImageTails(rawUrl: string, knownTails: string[]): string {
-  let root = String(rawUrl || '').trim().replace(/\/+$/, '');
+/** 地址尾部命中的已知接口后缀（带前导斜杠），没命中返回空串。 */
+export function matchImageTail(rawUrl: string, knownTails: string[]): string {
+  const url = String(rawUrl || '').trim().replace(/\/+$/, '');
   for (const tail of knownTails) {
     const t = tail.replace(/^\/+/, '');
-    const re = new RegExp(`/${escapeRe(t)}/?$`, 'i');
-    if (re.test(root)) {
-      root = root.replace(re, '').replace(/\/+$/, '');
-      break;
+    if (new RegExp(`/${escapeRe(t)}/?$`, 'i').test(url)) return `/${t}`;
+  }
+  return '';
+}
+
+/** 剥掉地址尾部的已知接口后缀，拿到「根」。只剥一段，避免误伤用户自定义路径。 */
+export function stripImageTails(rawUrl: string, knownTails: string[]): string {
+  const root = String(rawUrl || '').trim().replace(/\/+$/, '');
+  const tail = matchImageTail(root, knownTails);
+  if (!tail) return root;
+  return root.slice(0, root.length - tail.length).replace(/\/+$/, '');
+}
+
+/**
+ * 拼接「地址根 + 自定义后缀」，并去掉交界处的重复段。
+ *
+ * 事故现场：GPT 地址填 `https://proxy.com/v1`，用户照占位符把生图路径填成
+ * `/v1/images/generations`，直接拼接得到 `/v1/v1/images/generations` 必然 404。
+ * 对话链路的 `joinApiUrl` 早有同样的去重，生图这里补上。
+ */
+function joinImagePath(base: string, custom: string): string {
+  if (!base) return `/${custom}`;
+  const segs = custom.split('/').filter(Boolean);
+  const max = Math.min(4, segs.length);
+  for (let k = max; k >= 1; k -= 1) {
+    const overlap = `/${segs.slice(0, k).join('/')}`;
+    if (base.toLowerCase().endsWith(overlap.toLowerCase())) {
+      return `${base.slice(0, base.length - overlap.length)}/${custom}`;
     }
   }
-  return root;
+  return `${base}/${custom}`;
 }
 
 export interface ImageEndpoint {
@@ -91,9 +115,11 @@ export function imageEndpoint(
   const defaultTail = defaultPath.replace(/^\/+/, '');
 
   if (customPath === undefined) {
-    // 老配置：地址已带默认后缀就不再重复拼（幂等）
-    const hadDefault = new RegExp(`/${escapeRe(defaultTail)}/?$`, 'i').test(original);
-    if (hadDefault) return { base: stripImageTails(original, knownTails), suffix: `/${defaultTail}`, url: original };
+    // 老配置：地址已带任一已知接口尾巴就原样用（幂等）。
+    // 不能只比对 defaultPath —— GPT 地址填 `.../images/generations`（无 /v1）也是已知尾巴，
+    // 只匹配 `/v1/images/generations` 会把它剥掉再拼回带 /v1 的默认值，中转站没有 /v1 就 404。
+    const hit = matchImageTail(original, knownTails);
+    if (hit) return { base: stripImageTails(original, knownTails), suffix: hit, url: original };
     const base = stripImageTails(original, knownTails);
     return { base, suffix: `/${defaultTail}`, url: base ? `${base}/${defaultTail}` : `/${defaultTail}` };
   }
@@ -102,7 +128,10 @@ export function imageEndpoint(
   if (!custom) return { base: original, suffix: '', url: original }; // 用户清空：地址即完整接口
 
   const base = stripImageTails(original, knownTails);
-  return { base, suffix: `/${custom}`, url: base ? `${base}/${custom}` : `/${custom}` };
+  const url = joinImagePath(base, custom);
+  // 去重后 base 可能吃掉 custom 的前段（如 /v1 + v1/...），预览的 suffix 要按实际追加部分展示
+  const suffix = base && url.startsWith(base) ? url.slice(base.length) : `/${custom}`;
+  return { base, suffix, url };
 }
 
 export function naiGenerateUrl(baseUrl: string, customPath?: string): string {

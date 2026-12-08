@@ -281,7 +281,8 @@ async function applyPicked() {
     rescan();
   } catch (error) {
     console.error('[变量审查] 应用失败', error);
-    toast.error('应用失败，看控制台');
+    // 带出真实原因：只说「看控制台」等于让人抓瞎
+    toast.error(error instanceof Error ? `应用失败：${error.message}` : '应用失败，看控制台');
   } finally {
     busy.value = false;
   }

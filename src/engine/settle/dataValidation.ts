@@ -144,8 +144,19 @@ export function validateAndRepairNpcProfile(
       repairedNpc.记忆 = [];
     }
 
+    // 人格底线是 string[] | string 双形态（老存档存的是「背叛信任、伤害亲友」这种单串）。
+    // 以前只用 Array.isArray 判断，字符串一律被重置成 []，等于把老档的底线全抹掉。
+    // 这里统一拆成条目数组：字符串按顿号/逗号/分号/换行切，其它非法形态才置空。
     try {
-      if (!Array.isArray(repairedNpc.人格底线)) repairedNpc.人格底线 = [];
+      const rawBottom = repairedNpc.人格底线 as unknown;
+      const bottomSource = Array.isArray(rawBottom)
+        ? rawBottom
+        : typeof rawBottom === 'string'
+          ? rawBottom.split(/[、,，;；\n]/)
+          : [];
+      repairedNpc.人格底线 = bottomSource
+        .map((item) => String(item ?? '').trim())
+        .filter(Boolean);
     } catch {
       repairedNpc.人格底线 = [];
     }

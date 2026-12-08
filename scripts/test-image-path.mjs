@@ -76,6 +76,15 @@ eq('GPT 自定义后缀剥掉旧默认尾巴', gptImagesUrl('https://proxy.com/v
 }
 check('stripImageTails 只剥一段', stripImageTails('https://x.com/api/ai/generate-image', ['/ai/generate-image', '/models']) === 'https://x.com/api')
 
+// ── 5b. 回归：GPT 已知尾巴幂等（bug: 无 /v1 的中转路径被改写） ─────
+eq('GPT 无 /v1 的已知尾巴原样保留', gptImagesUrl('https://proxy.com/images/generations'), 'https://proxy.com/images/generations')
+eq('GPT 无 /v1 的模型尾巴原样保留', gptModelsUrl('https://proxy.com/models'), 'https://proxy.com/models')
+
+// ── 5c. 回归：自定义后缀与地址根 /v1 去重（bug: /v1/v1 双拼） ──────
+eq('自定义后缀与 /v1 根去重', gptImagesUrl('https://proxy.com/v1', '/v1/images/generations'), 'https://proxy.com/v1/images/generations')
+eq('自定义模型后缀与 /v1 根去重', gptModelsUrl('https://proxy.com/v1', '/v1/models'), 'https://proxy.com/v1/models')
+eq('自定义后缀与 /api 根去重', naiGenerateUrl('https://proxy.com/api', '/api/generate'), 'https://proxy.com/api/generate')
+
 // ── 6. UI 与保存链路（文本断言） ─────────────────────────────────
 const modal = read('src/ui/components/dashboard/ApiEditorModal.vue')
 const manager = read('src/app/composables/useApiManager.ts')
@@ -89,7 +98,8 @@ check('弹窗有模型路径输入框', /v-model="draft\.modelsPath"/.test(modal
 check('弹窗仅在生图非 ComfyUI 显示后缀框', /v-if="showImageFields && draft\.provider !== 'comfyui'"/.test(modal))
 check('弹窗把后缀传给预览', /generatePath: draft\.value\.generatePath, modelsPath: draft\.value\.modelsPath/.test(modal))
 check('切换服务商清掉后缀字段', /delete draft\.value\.generatePath[\s\S]{0,60}delete draft\.value\.modelsPath/.test(modal))
-check('save 写库保留后缀字段', /draft\.generatePath !== undefined \? \{ generatePath: draft\.generatePath \}/.test(manager))
+check('save 更新分支显式写后缀（防浅合并复活）', /store\.updateAPI\(id, \{[\s\S]{0,160}generatePath: draft\.generatePath[\s\S]{0,80}modelsPath: draft\.modelsPath/.test(manager))
+check('API 详情预览传后缀', /endpointOf[\s\S]{0,400}\{ generatePath: api\.generatePath, modelsPath: api\.modelsPath \}/.test(read('src/ui/views/game/ApiPage.vue')))
 check('APIConfig 声明 generatePath', /generatePath\?: string/.test(store))
 check('APIConfig 声明 modelsPath', /modelsPath\?: string/.test(store))
 check('预览支持后缀覆盖参数', /paths\?: ImagePathOverride/.test(endpoint))

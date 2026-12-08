@@ -203,6 +203,7 @@ interface GameState {
   timeBasedSaveEnabled: boolean; // 是否启用时间点存档
   timeBasedSaveInterval: number; // 时间点存档间隔（分钟）
   lastTimeBasedSave: number | null; // 上次时间点存档的时间戳
+  lastTimeBasedSaveScope: string | null; // 上次计时所属的存档作用域（存档ID），用于识别「真换档」
 
   // 对话后自动存档配置
   conversationAutoSaveEnabled: boolean; // 是否启用对话后自动存档
@@ -262,6 +263,7 @@ export const useGameStateStore = defineStore('gameState', {
     timeBasedSaveEnabled: false,
     timeBasedSaveInterval: 10, // 默认10分钟
     lastTimeBasedSave: null,
+    lastTimeBasedSaveScope: null,
 
     // 对话后自动存档配置（默认开启）
     conversationAutoSaveEnabled: true,
@@ -358,8 +360,13 @@ export const useGameStateStore = defineStore('gameState', {
       if (typeof autoSaveSettings?.conversationAutoSaveEnabled === 'boolean') {
         this.conversationAutoSaveEnabled = autoSaveSettings.conversationAutoSaveEnabled;
       }
-      // 换存档后不该沿用上一局的计时，否则刚进游戏就可能立刻触发一次存档
-      this.lastTimeBasedSave = null;
+      // 只有「真的换了一个存档」才该重置计时。
+      // loadFromSaveData 不只是读档入口：变量补丁、门派内容、初始化、回滚都会走它，
+      // 每回合至少跑一次。以前无条件置 null，间隔判断恒不成立，等于每回合都覆盖一次时间点存档。
+      if (snapshotScope !== this.lastTimeBasedSaveScope) {
+        this.lastTimeBasedSave = null;
+        this.lastTimeBasedSaveScope = snapshotScope;
+      }
       const normalizeQualitySuffix = (obj: any, field: string) => {
         if (!obj || typeof obj !== 'object') return;
 
@@ -949,7 +956,10 @@ export const useGameStateStore = defineStore('gameState', {
 
     /**
      * 在对话后保存（保存到当前激活存档 + "上次对话"存档）
-     * 这是主要的保存机制，每次AI对话后自动调用
+     *
+     * 注意：每回合的实际落盘走的是 `AIBidirectionalSystem` 结算后的 `saveCurrentGame()`，
+     * 时间点存档也挂在那里。这个方法保留作为「手动补存一次」的入口，目前没有调用点，
+     * 不要在它里面新增只有每回合才该跑的副作用。
      */
     async saveAfterConversation() {
       if (!this.isGameLoaded) {

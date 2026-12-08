@@ -265,7 +265,19 @@ export function useApiManager() {
       comfyFields.comfyScheduler = String(draft.comfyScheduler || '').trim() || undefined
       comfyFields.comfyCfg = numOrUndef(draft.comfyCfg)
     }
-    if (id) store.updateAPI(id, { ...draft, ...imageNumbers, ...comfyFields, url, apiKey, forceJsonOutput: forceJson });
+    // generatePath / modelsPath 必须显式写入：pickProvider 切换服务商时用 delete 删了草稿上的键，
+    // 而 updateAPI 是 {...current, ...updates} 浅合并 —— 不在 updates 里旧值就会从 current 复活，
+    // 新渠道会带着上一家的接口后缀请求到错误地址。写 undefined 才是「回退默认后缀」。
+    if (id) store.updateAPI(id, {
+      ...draft,
+      generatePath: draft.generatePath,
+      modelsPath: draft.modelsPath,
+      ...imageNumbers,
+      ...comfyFields,
+      url,
+      apiKey,
+      forceJsonOutput: forceJson,
+    });
     else {
       store.addAPI({
         name: draft.name.trim(),

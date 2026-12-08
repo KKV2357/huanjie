@@ -298,8 +298,14 @@ const pick = (id: string) => {
 };
 const statusText = (id: string) => ({ success: '连接正常', fail: '连接失败' })[m.testResults.value[id] as 'success' | 'fail'] || '未测试';
 const preset = (api: APIConfig) => findModelPreset(api.provider, api.model);
-const endpointOf = (api: { provider?: APIProvider; url?: string; model?: string }) =>
-  previewApiRequest((api.provider || 'openai') as APIProvider, api.url || '', api.model);
+// 生图渠道的接口后缀要一并传入，否则详情页按默认后缀显示，与真实请求不一致
+const endpointOf = (api: { provider?: APIProvider; url?: string; model?: string; generatePath?: string; modelsPath?: string }) =>
+  previewApiRequest(
+    (api.provider || 'openai') as APIProvider,
+    api.url || '',
+    api.model,
+    { generatePath: api.generatePath, modelsPath: api.modelsPath },
+  );
 
 const setJson = (api: APIConfig, on: boolean) => {
   m.store.updateAPI(api.id, { forceJsonOutput: on });

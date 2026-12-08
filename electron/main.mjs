@@ -17,6 +17,13 @@ import { app, BrowserWindow, protocol, Menu, shell, dialog, ipcMain, net, screen
 import path from 'node:path'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import {
+  checkProxyTarget,
+  clampTimeout,
+  filterProxyHeaders,
+  isTopFrameSender,
+  prepareApiProxyRequest
+} from './proxyGuard.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const isDev = !app.isPackaged
@@ -212,8 +219,25 @@ function registerApiSeed() {
 // 渲染进程跑在 app://huanjie 这个自定义 origin 下，直连 openrouter.ai 可能被 CORS 拦。
 // 这里在主进程转发一次，彻底绕开跨域限制。渲染侧优先走这条，失败再回落到 fetch。
 function registerDecisionProxy() {
-  ipcMain.handle('jev-decide', async (_evt, payload) => {
-    const endpoint = payload?.endpoint || 'https://api.teamorouter.com/v1/systemone'
+  ipcMain.handle('jev-decide', async (evt, payload) => {
+    const endpoint = String(payload?.endpoint || 'https://api.teamorouter.com/v1/systemone')
+    // 以前这里连协议都不校验，等于给插件开了一个任意地址的 POST 通道。
+    // 校验和通用代理同一套：任何来源禁链路本地/元数据，iframe 另禁环回与内网。
+    let parsed
+    try {
+      parsed = new URL(endpoint)
+    } catch {
+      return { ok: false, status: 0, text: '', error: '决策接口地址无效' }
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { ok: false, status: 0, text: '', error: '仅支持 http/https 地址' }
+    }
+    const targetError = checkProxyTarget(parsed, isTopFrameSender(evt))
+    if (targetError) return { ok: false, status: 0, text: '', error: targetError }
+
+    // 渲染侧只用 Promise.race 做超时，请求本身还在飞、还在计费；
+    // 这里补一个真正的 AbortSignal，到点让上游连接断掉。
+    const timeoutMs = clampTimeout(payload?.timeoutMs, 15000, 300000)
     try {
       // 用 net.fetch（Chromium 网络栈）而不是 Node 的 fetch：
       // Node 的 undici fetch 不读系统代理设置，开了代理软件就会直接 "fetch failed"。
@@ -223,7 +247,8 @@ function registerDecisionProxy() {
           Authorization: `Bearer ${payload?.apiKey || ''}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify(payload?.body || {})
+        body: JSON.stringify(payload?.body || {}),
+        signal: AbortSignal.timeout(timeoutMs)
       })
       const text = await res.text()
       return { ok: res.ok, status: res.status, text }
@@ -250,46 +275,8 @@ function registerDecisionProxy() {
 // 前端编造的预设模型。这里仿照决策模型代理，用主进程 net.fetch 转发一次，
 // 彻底绕开跨域。只放行 http/https 和少量必要请求头，避免被拿来读本地文件。
 
-const PROXY_HEADER_WHITELIST = [
-  'authorization', 'accept', 'content-type', 'x-api-key', 'x-goog-api-key',
-  'anthropic-version', // Claude 原生接口必需，缺了会 400
-  'idempotency-key' // NAI 生图靠它去重，缺了重复提交可能扣两次点数
-]
-
-function filterProxyHeaders(source) {
-  const headers = {}
-  for (const key of Object.keys(source || {})) {
-    if (PROXY_HEADER_WHITELIST.includes(key.toLowerCase())) headers[key] = String(source[key])
-  }
-  return headers
-}
-
-function prepareApiProxyRequest(payload) {
-  const url = String(payload?.url || '').trim()
-  let parsed
-  try {
-    parsed = new URL(url)
-  } catch {
-    return { error: 'API 地址无效' }
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return { error: '仅支持 http/https 地址' }
-  }
-  const method = String(payload?.method || 'GET').toUpperCase()
-  if (method !== 'GET' && method !== 'POST') {
-    return { error: '仅支持 GET / POST 请求' }
-  }
-  return {
-    url,
-    method,
-    // 只透传白名单内的请求头，理由见 PROXY_HEADER_WHITELIST。
-    headers: filterProxyHeaders(payload?.headers),
-    timeoutMs: Math.min(Math.max(Number(payload?.timeoutMs) || 15000, 1000), 120000),
-    body: method === 'POST' && payload?.body != null
-      ? (typeof payload.body === 'string' ? payload.body : JSON.stringify(payload.body))
-      : undefined
-  }
-}
+// 校验逻辑抽到 ./proxyGuard.mjs：纯函数、可单测，改动时能立刻发现回归。
+// 这里只保留主进程侧的装配。
 
 function describeProxyError(err) {
   const cause = err && err.cause ? err.cause : null
@@ -301,8 +288,8 @@ function describeProxyError(err) {
 }
 
 function registerApiFetch() {
-  ipcMain.handle('huanjie-api-fetch', async (_evt, payload) => {
-    const req = prepareApiProxyRequest(payload)
+  ipcMain.handle('huanjie-api-fetch', async (evt, payload) => {
+    const req = prepareApiProxyRequest(payload, isTopFrameSender(evt))
     if (req.error) return { ok: false, status: 0, text: '', error: req.error }
     try {
       const res = await net.fetch(req.url, {
@@ -320,8 +307,8 @@ function registerApiFetch() {
 
 /** 生图返回 ZIP / PNG：IPC 传 base64 比传 ArrayBuffer 稳。 */
 function registerApiFetchBinary() {
-  ipcMain.handle('huanjie-api-fetch-binary', async (_evt, payload) => {
-    const req = prepareApiProxyRequest(payload)
+  ipcMain.handle('huanjie-api-fetch-binary', async (evt, payload) => {
+    const req = prepareApiProxyRequest(payload, isTopFrameSender(evt))
     if (req.error) return { ok: false, status: 0, base64: '', error: req.error }
     try {
       const res = await net.fetch(req.url, {
@@ -372,11 +359,27 @@ function registerApiStream() {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return { ok: false, status: 0, error: '仅支持 http/https 地址' }
     }
+    const targetError = checkProxyTarget(parsed, isTopFrameSender(evt))
+    if (targetError) return { ok: false, status: 0, error: targetError }
 
     const controller = new AbortController()
     streamControllers.set(requestId, controller)
-    const timeoutMs = Math.min(Math.max(Number(payload?.timeoutMs) || 120000, 1000), 600000)
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    // 这是「空闲超时」不是「总时长」：思考模型 + 中转站实测单回合能跑 500 秒以上，
+    // 以前到点无条件 abort，正文正在稳定流出也会被掐断。现在每收到一个分片就重置。
+    const idleMs = clampTimeout(payload?.timeoutMs, 120000)
+    let timer = null
+    const armIdle = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => controller.abort(), idleMs)
+    }
+    armIdle()
+    // 页面重载后渲染侧 requestId 会从 1 重来，可能和主进程里尚未结束的旧流撞号。
+    // 删除前必须确认还是自己那条，否则会把新流的 controller 删掉，导致「停止」失效。
+    const releaseStream = () => {
+      if (timer) clearTimeout(timer)
+      timer = null
+      if (streamControllers.get(requestId) === controller) streamControllers.delete(requestId)
+    }
 
     try {
       const res = await net.fetch(url, {
@@ -401,6 +404,7 @@ function registerApiStream() {
           for (;;) {
             const { done, value } = await reader.read()
             if (done) break
+            armIdle() // 有数据就重置空闲计时，长文本不会被总时长掐断
             if (value && !evt.sender.isDestroyed()) {
               evt.sender.send('huanjie-api-stream-chunk', requestId, decoder.decode(value, { stream: true }))
             }
@@ -414,15 +418,13 @@ function registerApiStream() {
             })
           }
         } finally {
-          clearTimeout(timer)
-          streamControllers.delete(requestId)
+          releaseStream()
         }
       })()
 
       return meta
     } catch (err) {
-      clearTimeout(timer)
-      streamControllers.delete(requestId)
+      releaseStream()
       const cause = err && err.cause ? err.cause : null
       const code = (cause && (cause.code || cause.errno)) || (err && err.code) || ''
       const detail =
@@ -565,6 +567,45 @@ function readLogTail(full, maxBytes) {
   }
 }
 
+/** 导出时单次搬运的字节数：1MB 足够摊薄 syscall，又不会把内存顶起来 */
+const EXPORT_CHUNK_BYTES = 1024 * 1024
+
+/**
+ * 把一个日志文件按分片追加到已打开的目标 fd。
+ * 以前是 readFileSync 全量读成字符串再 join，10 份 × 几十 MB 的峰值能吃掉几百 MB，
+ * 低配机导出时会直接卡住甚至 OOM。这里按字节搬运，顺带避免 UTF-8 多字节被切断的问题。
+ */
+function appendLogFileChunked(outFd, srcPath) {
+  let inFd = -1
+  try {
+    inFd = fs.openSync(srcPath, 'r')
+    const buf = Buffer.allocUnsafe(EXPORT_CHUNK_BYTES)
+    let bytes = 0
+    for (;;) {
+      const read = fs.readSync(inFd, buf, 0, EXPORT_CHUNK_BYTES, null)
+      if (!read) break
+      fs.writeSync(outFd, buf, 0, read)
+      bytes += read
+    }
+    return bytes
+  } finally {
+    if (inFd >= 0) fs.closeSync(inFd)
+  }
+}
+
+/** 流式导出多份日志：先开目标文件，再逐个文件边读边写，内存占用恒定 */
+function exportLogFilesTo(files, filePath) {
+  const outFd = fs.openSync(filePath, 'w')
+  try {
+    for (const name of files) {
+      fs.writeSync(outFd, `\n===== ${name} =====\n`)
+      appendLogFileChunked(outFd, resolveLogFile(name))
+    }
+  } finally {
+    fs.closeSync(outFd)
+  }
+}
+
 function registerLogIpc() {
   ipcMain.handle('huanjie-log-list', async () => {
     try {
@@ -596,16 +637,14 @@ function registerLogIpc() {
       const requested = Array.isArray(payload?.files) ? payload.files.slice(0, 10) : []
       const files = requested.length ? requested : listAppLogFiles().slice(0, 3)
       if (!files.length) return { ok: false, error: '还没有日志文件' }
-      const content = files
-        .map((name) => `\n===== ${name} =====\n` + fs.readFileSync(resolveLogFile(name), 'utf8'))
-        .join('\n')
+      // 先问保存路径再动磁盘：取消时不做无谓的读取
       const { canceled, filePath } = await dialog.showSaveDialog({
         title: '导出运行日志',
         defaultPath: path.join(app.getPath('downloads'), `huanjie-log-${Date.now()}.txt`),
         filters: [{ name: '文本', extensions: ['txt'] }]
       })
       if (canceled || !filePath) return { ok: false, canceled: true }
-      fs.writeFileSync(filePath, content, 'utf8')
+      exportLogFilesTo(files, filePath)
       writeLog('info', `[日志] 已导出 ${files.length} 份运行日志到 ${filePath}`)
       return { ok: true, path: filePath, count: files.length }
     } catch (err) {
@@ -642,23 +681,19 @@ function buildMenu() {
           click: async () => {
             try {
               ensureLogStream()
-              const files = fs.existsSync(LOG_DIR)
-                ? fs.readdirSync(LOG_DIR).filter((f) => f.endsWith('.txt')).sort().slice(-3)
-                : []
+              // 取最新 3 份，按时间正序排列；统一走 listAppLogFiles 保证文件名合法
+              const files = listAppLogFiles().slice(0, 3).reverse()
               if (!files.length) {
                 dialog.showMessageBox({ type: 'info', message: '还没有日志文件', detail: '先玩一会儿再导出。' })
                 return
               }
-              const content = files
-                .map((f) => `\n===== ${f} =====\n` + fs.readFileSync(path.join(LOG_DIR, f), 'utf8'))
-                .join('\n')
               const { canceled, filePath } = await dialog.showSaveDialog({
                 title: '导出日志',
                 defaultPath: path.join(app.getPath('desktop'), `huanjie-log-${Date.now()}.txt`),
                 filters: [{ name: '文本', extensions: ['txt'] }]
               })
               if (canceled || !filePath) return
-              fs.writeFileSync(filePath, content, 'utf8')
+              exportLogFilesTo(files, filePath)
               dialog.showMessageBox({ type: 'info', message: '已导出', detail: filePath })
             } catch (err) {
               dialog.showErrorBox('导出失败', String(err && err.message ? err.message : err))

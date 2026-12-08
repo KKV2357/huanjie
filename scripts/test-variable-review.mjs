@@ -288,6 +288,28 @@ section('2. 指令校验闸')
   ok('指令闸规则')
 }
 
+// 界面传进来的是 Vue 的响应式代理，不是普通对象：
+// structuredClone 克隆 Proxy 会抛 DataCloneError，整组修复会莫名其妙全失败。
+{
+  const state = makeState({
+    角色: { 装备: {}, 背包: { 物品: { 玉佩: item('玉佩', '羊脂玉佩', { 已装备: true }) } } }
+  })
+  let threw = null
+  try {
+    const proxied = new Proxy(state, {})
+    const v = review.validateReviewCommands(
+      [{ action: 'set', key: '角色.背包.物品.玉佩.已装备', value: false }],
+      proxied
+    )
+    const applied = review.applyReviewCommands(proxied, v.commands)
+    assert(v.ok && applied.changed.length === 1, '代理对象上的标记修复能过闸并落地')
+  } catch (error) {
+    threw = error
+  }
+  assert(!threw, `响应式代理不该炸：${threw && threw.message}`)
+  ok('响应式代理（Proxy）不触发 DataCloneError')
+}
+
 // ───────────── 3. 应用 ─────────────
 section('3. 应用到副本')
 {

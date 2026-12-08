@@ -339,6 +339,8 @@ export async function decide(
             apiKey: string
             endpoint: string
             body: unknown
+            /** 主进程据此设置 AbortSignal，避免渲染侧超时后请求还在飞 */
+            timeoutMs?: number
           }) => Promise<{ ok: boolean; status: number; text: string; error?: string }>
         }
       | undefined
@@ -349,7 +351,7 @@ export async function decide(
 
     if (bridge?.decide) {
       const r = await Promise.race([
-        bridge.decide({ apiKey: cfg.apiKey, endpoint: url, body: requestBody }),
+        bridge.decide({ apiKey: cfg.apiKey, endpoint: url, body: requestBody, timeoutMs }),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`超时 ${timeoutMs}ms`)), timeoutMs))
       ])
 

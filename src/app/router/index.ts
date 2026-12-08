@@ -43,6 +43,7 @@ import NpcsPage from '@/ui/views/game/NpcsPage.vue';
 import InventoryPage from '@/ui/views/game/InventoryPage.vue';
 import TechniquesPage from '@/ui/views/game/TechniquesPage.vue';
 import SettingsPage from '@/ui/views/game/SettingsPage.vue';
+import AssistantPage from '@/ui/views/game/AssistantPage.vue';
 import SavePage from '@/ui/views/game/SavePage.vue';
 import WorldMapPage from '@/ui/views/game/WorldMapPage.vue';
 import EventsPage from '@/ui/views/game/EventsPage.vue';
@@ -148,6 +149,12 @@ const routes = [
         path: 'settings',
         name: 'Settings',
         component: SettingsPage,
+      },
+      {
+        // 数据助手：用自然语言改存档（角色 / 功法 / 记忆 / 属性…），改动确认后才落库
+        path: 'assistant',
+        name: 'Assistant',
+        component: AssistantPage,
       },
       {
         path: 'save',

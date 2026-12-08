@@ -6,7 +6,7 @@
         <div v-if="part.speaker" class="db-foot"><span class="db-speaker">{{ part.speaker }}</span></div>
       </div>
       <span v-else-if="part.type === 'paragraph-gap'" class="paragraph-gap" aria-hidden="true"></span>
-      <span v-else-if="part.type !== 'judgement-card'" :class="getPartClass(part.type)">{{ part.content }}</span>
+      <span v-else-if="part.type !== 'judgement-card'" :class="getPartClass(part)">{{ part.content }}</span>
       <div
         v-else-if="isJudgementData(part.content)"
         class="judgement-card"
@@ -182,6 +182,7 @@ import { computeJudgementResult } from '@/engine/settle/judgement'
 import { normalizeDialogueQuotes } from '@/engine/parse/dialogueQuotes'
 import { inferSpeaker } from '@/engine/parse/speakerInfer'
 import { getDialogueQuoteStyle } from '@/engine/prompt/dialogueQuotePref'
+import { dialogueDisplay } from '@/engine/prompt/dialogueDisplayPref'
 import { useTheme } from '@/app/composables/useTheme'
 import { FATE_ATTRIBUTES, FATE_ATTRIBUTE_DESCRIPTIONS } from '@/shared/constants/fateAttributes'
 
@@ -226,13 +227,23 @@ interface TextPart {
 }
 
 /**
- * 对白要不要画成框。
+ * 对白要不要画成框 —— 由设置里的「对话显示」决定，不再绑死主题。
  *
- * 简洁模式（light）保持原来的样子 —— 那里全靠纸面留白和金色字区分，加框反而把
- * 白纸切成一块一块。日常与黑夜有底色层次，框才压得住。
+ *   auto  跟随主题：简洁模式（白瓷纸面）纯颜色，日常 / 黑夜画框
+ *   color 只用字色，不画框也不加行内底色
+ *   box   独立成段的画成框，夹在叙述里的对白加行内浅底
  */
 const { resolvedTheme } = useTheme()
-const dialogueFrames = computed(() => resolvedTheme.value !== 'light')
+const dialogueFrames = computed(() => {
+  // 先看玩家的显式选择，只有 auto 才回退到主题。
+  // 以前一上来就 `light → false`，等于把「渲染框」这个选项在简洁主题下直接废掉，
+  // 和 dialogueDisplayPref 里「显示口径与主题解耦」的设计意图相反。
+  const mode = dialogueDisplay.value
+  if (mode === 'box') return true
+  if (mode === 'color') return false
+  // auto：简洁模式（白瓷纸面）保持升级前的观感，只上字色；日常 / 黑夜画框
+  return resolvedTheme.value !== 'light'
+})
 
 /** 对白是否独占一段：框是块级元素，嵌在句子中间会打断排版，那种就还走行内 */
 const isStandalone = (text: string, start: number, end: number): boolean => {
@@ -748,9 +759,13 @@ const parsedText = computed<TextPart[]>(() => {
       } else if (
         dialogueFrames.value &&
         (nextMarker.type === 'dialogue' || nextMarker.type === 'quote') &&
-        isStandalone(processedText, nextMarker.start, nextMarker.end)
+        // 独立成段的一律成框；夹在叙述里的，只要判定成「有人在说话」也拆出来单独成框。
+        // 不拆的话块级元素会插在句子中间 —— 那不是缺陷，是这一版明确要的效果：
+        // 一句话一个框，宁可把叙述切成前后两段，也不要半截小框混在行里。
+        (isStandalone(processedText, nextMarker.start, nextMarker.end) ||
+          looksLikeSpeech(processedText.slice(nextMarker.start, nextMarker.end)))
       ) {
-        // 独占一段的对白画成框，框底下挂说话人（认不出就不挂）
+        // 每句话一个独立的框，框底下挂说话人（认不出就不挂）
         parts.push({
           type: 'dialogue-box',
           content: processedText.slice(nextMarker.start, nextMarker.end),
@@ -803,7 +818,33 @@ const parsedText = computed<TextPart[]>(() => {
   return spaced.length > 0 ? spaced : [{ type: 'normal', content: text } as TextPart]
 })
 
-const getPartClass = (type: string) => {
+/**
+ * 一处引号里是不是「有人在说话」。
+ *
+ * 以前只有独占一段的对白才画框，「他说：'我走了。'」这类夹在叙述中间的说话
+ * 只换了字色，和正文几乎分不出来 —— 玩家抱怨「很多对话没识别到」就是这个。
+ * 这里对每一处引号做一次纯字符串判定（不调模型，一整页几千字也是零点几毫秒），
+ * 判成说话的给行内浅底；术语和强调（「金丹」「小周天」）不会被打上。
+ *
+ * 判据故意放宽松：宁可多标，不可漏标。多标只是重点，漏标是真的读不出来。
+ */
+const SPEECH_PUNCT = /[，。！？…—、；：,.!?]/
+const SPEECH_PARTICLE = /[啊呢吧吗么呀哦嘛啦唉嗯嘿哼唔哎哟嘞咯哇]/
+
+const looksLikeSpeech = (raw: string): boolean => {
+  const inner = raw.replace(/^[「『“‘"']+|[」』”’"']+$/g, '').trim()
+  if (!inner) return false
+  // 带句读的基本都是人话
+  if (SPEECH_PUNCT.test(inner)) return true
+  // 语气词是口语的标志（「走吧」「真的吗」）
+  if (SPEECH_PARTICLE.test(inner)) return true
+  // 长到一定字数，还当术语看就不合适了
+  if (inner.length >= 12) return true
+  return false
+}
+
+const getPartClass = (part: TextPart) => {
+  const type = part.type
   return {
     'text-environment': type === 'environment',
     'text-psychology': type === 'psychology',
@@ -908,6 +949,7 @@ const parseDetailSource = (detail: string) => {
   font-weight: 500;
 }
 
+/* 加粗 */
 .text-bold {
   font-weight: 700;
   color: var(--cc-text);
@@ -919,18 +961,25 @@ const parseDetailSource = (detail: string) => {
 
 /* ============================================================
    对白框
-   一段独立成行的对白：纸色浅底 + 左侧压一道金线，框底挂说话人。
+   每一句话一个独立的框：纸色浅底 + 左侧压一道金线，框底挂说话人。
+   夹在叙述中间的对白也走这里 —— 解析阶段就已把它拆成独立的 part，
+   所以不会出现块级元素插在句子中间导致的排版断裂。
    底色刻意比正文只高一层（--gm-block-2），整段读下来不抢叙述。
    ============================================================ */
 .dialogue-box {
-  /* 与段落间隔一致：半行高，别把对白框和正文拉开一整行 */
-  margin: calc(0.5em * var(--narrative-leading, 2)) 0;
-  padding: 0.7rem 0.95rem 0.55rem;
-  border: 1px solid var(--cc-border);
+  /* 框上下的空隙定成「一个行间距」：行内空白 = (行高 - 1em)，框上面那半行由行盒自己带着，
+     所以这里只补剩下的一半 —— 加起来正好等于两行正文之间的空隙，读起来不断档也不松。 */
+  margin: calc(0.5em * (var(--narrative-leading, 2) - 1)) 0;
+  /* 框高按实测压到原来的 80%：17px 字号下单行框 88px → 71px。
+     省的量分摊在内边距、说话人上边距、框内行高和说话人胶囊上，
+     单改内边距会让框里的字贴着边框，反而更挤。 */
+  padding: 0.5rem 0.95rem 0.4rem;
+  /* 边框跟着对白字色走：--cc-border 在浅色纸面上几乎看不见，框会像没画边 */
+  border: 1px solid color-mix(in srgb, var(--gm-text-dialogue) 18%, transparent);
   /* 左侧金线跟随对白字色，三套主题各自成立；直接写死金色在白瓷层里会糊成灰 */
-  border-left: 3px solid color-mix(in srgb, var(--gm-text-dialogue) 55%, transparent);
+  border-left: 3px solid color-mix(in srgb, var(--gm-text-dialogue) 68%, transparent);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--gm-text-dialogue) 9%, transparent);
+  background: color-mix(in srgb, var(--gm-text-dialogue) 13%, transparent);
   /* 外层不缩进，缩进交给框里的文字，否则整块会往右挪 */
   text-indent: 0;
   text-align: justify;
@@ -944,18 +993,19 @@ const parseDetailSource = (detail: string) => {
   text-indent: 0;
   color: var(--gm-text-dialogue);
   font-weight: 500;
-  line-height: inherit;
+  /* 框内不跟随正文的 2 倍行高：框自己已经是一块独立的说话，行距收一档才不显空旷 */
+  line-height: 1.7;
 }
 
 .db-foot {
   display: flex;
-  margin-top: 0.45rem;
+  margin-top: 0.3rem;
   text-indent: 0;
 }
 
 .db-speaker {
   display: inline-block;
-  padding: 0.08rem 0.5rem;
+  padding: 0.05rem 0.5rem;
   border: 1px solid var(--cc-border);
   border-radius: 4px;
   background: color-mix(in srgb, var(--gm-text-dialogue) 4%, transparent);
@@ -963,7 +1013,7 @@ const parseDetailSource = (detail: string) => {
   font-size: 0.75rem;
   font-weight: 400;
   letter-spacing: 0.08em;
-  line-height: 1.7;
+  line-height: 1.45;
 }
 
 /* ============================================================

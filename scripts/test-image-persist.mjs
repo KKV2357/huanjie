@@ -94,7 +94,10 @@ check('合并正文插图 id', /snapshotHistory\[i\]\.imageId = imageId/.test(sy
 // 主角档案在存档里的路径是「角色.身份」，不是「角色.肖像」——
 // 后者全项目没有任何读取方，写进去等于没合并，结算后肖像照样被旧快照抹掉。
 check('合并玩家肖像写到角色.身份', /identity\.肖像 = liveCharacter\.肖像/.test(sys))
-check('主角部位图仍写角色.身体', /snapshotCharacter\.身体\.部位生图 = cloneDeep\(liveBody\.部位生图\)/.test(sys))
+// 部位图同样以 store 为准：有内容就覆盖，空值/空对象视为「已清空」并删掉快照上的旧图，
+// 否则玩家删光部位图后，回合末会被旧快照复活成指向已删除图片的 id。
+check('主角部位图仍写角色.身体', /snapshotCharacter\.身体\.部位生图 = cloneDeep\(partMap\)/.test(sys))
+check('部位图为空时清掉快照', /delete snapshotCharacter\.身体\.部位生图/.test(sys))
 check('不再写没人读的「角色.肖像」', !/snapshotCharacter\.肖像\s*=/.test(sys))
 check('合并 NPC 肖像与部位图', /target\.肖像 = portrait/.test(sys) && /target\.部位生图 = cloneDeep\(partMap\)/.test(sys))
 

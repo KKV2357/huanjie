@@ -16,7 +16,7 @@ import { applyReviewCommands, validateReviewCommands, type ReviewCommand } from 
 export function buildReviewState(): Record<string, any> {
   const gs = useGameStateStore();
   const character = (gs.character || {}) as Record<string, any>;
-  return {
+  const raw = {
     角色: {
       ...character,
       装备: (gs.equipment || {}) as Record<string, any>,
@@ -24,6 +24,9 @@ export function buildReviewState(): Record<string, any> {
     },
     社交: { 关系: (gs.relationships || {}) as Record<string, any> },
   };
+  // store 里挂的是 Vue 的响应式代理，直接往下传会让 structuredClone 抛 DataCloneError
+  // （「应用修复」整组失败就是这么来的）。这里先落成纯 JSON，审查层拿到的才是普通对象。
+  return JSON.parse(JSON.stringify(raw));
 }
 
 export interface ApplyReviewOutcome {

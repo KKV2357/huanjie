@@ -86,6 +86,11 @@ export type APIUsageType =
   | 'variable_review'
   /** 生图锚点抽取：从角色档案反解稳定的视觉特征，供肖像出图复用 */
   | 'image_anchor'
+  /**
+   * 数据助手：玩家用自然语言改存档（角色、功法、记忆、属性等）。
+   * 只在玩家点发送时调用，不参与回合流程，所以没写进「每回合多一次调用」那批。
+   */
+  | 'assistant'
   /** 肖像生图（NAI / GPT 图片，不走对话） */
   | 'image_portrait'
   /** 正文生图：每回合正文落库后后台出插图 */
@@ -176,6 +181,7 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
     { type: 'location_lookup', apiId: 'default' },
     { type: 'variable_review', apiId: 'default' },
     { type: 'image_anchor', apiId: 'default' },
+    { type: 'assistant', apiId: 'default' },
     { type: 'image_portrait', apiId: 'default' },
     { type: 'image_scene', apiId: 'default' },
     { type: 'image_private', apiId: 'default' }
@@ -189,6 +195,7 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
     { type: 'location_lookup', mode: 'raw' },
     { type: 'variable_review', mode: 'raw' },
     { type: 'image_anchor', mode: 'raw' },
+    { type: 'assistant', mode: 'raw' },
   ];
 
   // 默认功能启用状态（可选功能默认关闭，核心功能默认开启）
@@ -205,7 +212,9 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
     // 正文是每回合自动出图，默认关，避免一上来就烧额度。
     { type: 'image_portrait', enabled: true },
     { type: 'image_scene', enabled: false },
-    { type: 'image_private', enabled: true }
+    { type: 'image_private', enabled: true },
+    // 数据助手：玩家主动发消息才调用，默认开着（不配 API 时页面会引导去配）
+    { type: 'assistant', enabled: true }
   ];
 
   /**

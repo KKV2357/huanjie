@@ -131,7 +131,9 @@ type PlainObject = Record<string, unknown>;
  * 图闪一下、刷新后消失。
  *
  * 规则：图片字段一律以 store 里的值为准（它只会比快照更新）；
- * store 里没有的保留快照原值，避免把模型本回合刚写的肖像/部位图冲掉。
+ * store 里「没有这个键」的保留快照原值，避免把模型本回合刚写的肖像/部位图冲掉；
+ * 但 store 里是空串的必须删掉快照上的值 —— 空串是「本回合明确解绑」的哨兵
+ * （见 portraitService.setPortraitId），否则解绑后会被旧快照复活并指向已删除的图。
  */
 function mergeImageIdsFromStore(saveData: any): void {
   if (!saveData || typeof saveData !== 'object') return;
@@ -162,12 +164,19 @@ function mergeImageIdsFromStore(saveData: any): void {
   const snapshotCharacter = saveData?.角色;
   if (liveCharacter && snapshotCharacter && typeof snapshotCharacter === 'object') {
     const identity = snapshotCharacter.身份;
-    if (liveCharacter.肖像 && identity && typeof identity === 'object') {
-      identity.肖像 = liveCharacter.肖像;
+    if (identity && typeof identity === 'object' && '肖像' in liveCharacter) {
+      if (liveCharacter.肖像) identity.肖像 = liveCharacter.肖像;
+      else delete identity.肖像; // 空串/undefined = 已解绑，快照不能留着旧 id
     }
     const liveBody = (gs.body || {}) as any;
-    if (liveBody.部位生图 && snapshotCharacter.身体 && typeof snapshotCharacter.身体 === 'object') {
-      snapshotCharacter.身体.部位生图 = cloneDeep(liveBody.部位生图);
+    if ('部位生图' in liveBody && snapshotCharacter.身体 && typeof snapshotCharacter.身体 === 'object') {
+      const partMap = liveBody.部位生图;
+      // 空对象 / 空值同样视为「清空」，否则删光部位图后旧图会复活
+      if (partMap && typeof partMap === 'object' && Object.keys(partMap).length) {
+        snapshotCharacter.身体.部位生图 = cloneDeep(partMap);
+      } else {
+        delete snapshotCharacter.身体.部位生图;
+      }
     }
   }
 
@@ -178,15 +187,23 @@ function mergeImageIdsFromStore(saveData: any): void {
     const snapshotValues = Object.values(snapshotRel) as any[];
     for (const [key, person] of Object.entries(liveRel)) {
       if (!person) continue;
+      const hasPortraitKey = '肖像' in person;
       const portrait = person.肖像;
       const partMap = person.部位生图;
-      if (!portrait && !partMap) continue;
+      if (!hasPortraitKey && !partMap) continue;
       const target =
         (snapshotRel as any)[key] ||
         snapshotValues.find((p) => p && String(p?.名字 || '') === String(person.名字 || ''));
       if (!target) continue;
-      if (portrait) target.肖像 = portrait;
-      if (partMap) target.部位生图 = cloneDeep(partMap);
+      // 有键就以 store 为准：有值覆盖，空串删掉（解绑不能被快照复活）
+      if (hasPortraitKey) {
+        if (portrait) target.肖像 = portrait;
+        else delete target.肖像;
+      }
+      if (partMap) {
+        if (typeof partMap === 'object' && Object.keys(partMap).length) target.部位生图 = cloneDeep(partMap);
+        else delete target.部位生图;
+      }
     }
   }
 }
@@ -5227,6 +5244,14 @@ ${step1Text}
           await useCharacterStore().saveCurrentGame();
         } catch (saveError) {
           console.warn('[流水线] 结算后写存档失败（数据已在内存里）:', saveError);
+        }
+        // 时间点存档的真正入口：以前只在 saveAfterConversation() 里调，
+        // 而那个方法全项目没有调用点，设置里的开关等于摆设。挂在每回合结算落盘之后，
+        // 由它自己按间隔判断要不要覆盖「时间点存档」槽位，失败不影响本回合结果。
+        try {
+          await useGameStateStore().checkAndCreateTimeBasedSave();
+        } catch (timedSaveError) {
+          console.warn('[流水线] 时间点存档检查失败:', timedSaveError);
         }
         // 诊断：把「给了几条指令 → 实际执行了几条 → 人物表多了几个人」一次写清楚。
         // 下次再遇到「人物没生成」，看这一行就知道是模型没给指令、还是给了没执行。

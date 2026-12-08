@@ -2686,7 +2686,9 @@ class AIService {
         : { thinkingBudget: thinkingLevel === 'off' ? 0 : thinkingLevel === 'low' ? 1024 : thinkingLevel === 'medium' ? 4096 : 8192, includeThoughts: thinkingLevel !== 'off' };
     }
 
-    const streamUrl = `${joinApiUrl(url, geminiStreamPath(model))}?key=${apiKey}&alt=sse`;
+    // key 必须转义：Google 的 key 里可能出现 + / =，裸拼进 query 会被当成路径或分隔符，
+    // 表现是偶发 400「API key not valid」，而同步路径一直是转义过的。
+    const streamUrl = `${joinApiUrl(url, geminiStreamPath(model))}?key=${encodeURIComponent(apiKey)}&alt=sse`;
 
     // 抽成变量是为了能在序列化前过一遍提示词防护层
     const streamPayload: Record<string, unknown> = {

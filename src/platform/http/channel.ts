@@ -236,15 +236,37 @@ function base64ToBuffer(base64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-function unknownToBuffer(data: unknown): ArrayBuffer {
+function textToBuffer(text: string): ArrayBuffer {
+  const bytes = new TextEncoder().encode(text);
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+/**
+ * Capacitor 的 `responseType: 'arraybuffer'` 在 JS 层**不会**给 ArrayBuffer，
+ * web 实现是 readBlobAsBase64、Android 实现是 readStreamAsBase64，拿到的都是 base64 字符串。
+ * 以前一律按文本编码，等于把 base64 再 base64 一次，移动端所有生图都解不出图片。
+ * 这里按内容类型判断：JSON / 文本原样编码，二进制先 base64 解码。
+ */
+function capacitorBuffer(data: unknown, contentType: string): ArrayBuffer {
   if (data instanceof ArrayBuffer) return data;
   if (ArrayBuffer.isView(data)) {
     return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
   }
-  // Capacitor 遇到 application/json 会忽略 responseType 直接给对象，这里原样编码回去。
-  const text = typeof data === 'string' ? data : JSON.stringify(data ?? '');
-  const bytes = new TextEncoder().encode(text);
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  if (typeof data !== 'string') {
+    // Capacitor 遇到 application/json 会忽略 responseType 直接给对象，原样编码回去
+    return textToBuffer(JSON.stringify(data ?? ''));
+  }
+  const ct = contentType.toLowerCase();
+  const looksBinary = !ct.includes('json') && !ct.includes('text');
+  const isBase64 = /^[A-Za-z0-9+/=\s]+$/.test(data);
+  if (looksBinary || isBase64) {
+    try {
+      return base64ToBuffer(data);
+    } catch {
+      /* 不是合法 base64，退回文本编码 */
+    }
+  }
+  return textToBuffer(data);
 }
 
 /**
@@ -306,11 +328,12 @@ export async function httpFetchBuffer(req: ChannelRequest): Promise<ChannelBuffe
       );
       const headersOut = res.headers || {};
       const contentType = Object.keys(headersOut).find((k) => k.toLowerCase() === 'content-type');
+      const contentTypeValue = contentType ? String(headersOut[contentType] || '') : '';
       return {
         ok: res.status >= 200 && res.status < 300,
         status: res.status,
-        buffer: unknownToBuffer(res.data),
-        contentType: contentType ? String(headersOut[contentType] || '') : '',
+        buffer: capacitorBuffer(res.data, contentTypeValue),
+        contentType: contentTypeValue,
         via: 'capacitor',
       };
     } catch (error) {

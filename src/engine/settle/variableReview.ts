@@ -551,7 +551,15 @@ export function validateReviewCommands(commands: ReviewCommand[], state: unknown
 
 function structuredCloneish<T>(value: T): T {
   const g = globalThis as { structuredClone?: <U>(v: U) => U };
-  if (typeof g.structuredClone === 'function') return g.structuredClone(value);
+  if (typeof g.structuredClone === 'function') {
+    try {
+      return g.structuredClone(value);
+    } catch {
+      // Vue 的响应式对象是 Proxy，structuredClone 碰不得（DataCloneError）。
+      // 审查链路允许传入 store 里的活对象，这里退回 JSON 深拷贝——
+      // 存档数据本来就是纯 JSON，走这条路不丢东西。
+    }
+  }
   return JSON.parse(JSON.stringify(value)) as T;
 }
 

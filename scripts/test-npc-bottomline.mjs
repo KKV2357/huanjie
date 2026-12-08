@@ -76,6 +76,16 @@ check('世家背景回写保持原样', /p\.世家背景 = extractedBackground/.
 // ── 5. 存档契约 ──────────────────────────────────────────────────
 check('NpcProfile 仍声明人格底线字段', /人格底线: string\[\] \| string/.test(schema))
 
+// ── 6. 存档校验不能把字符串清空（Bug 12） ────────────────────────
+// schema 正式允许 string[] | string，老存档里就是「背叛信任、伤害亲友」这种单串。
+// 以前 validateAndRepairNpcProfile 只判 Array.isArray，字符串一律被重置成 []，
+// 等于过一遍校验就把底线全抹掉，而且完全没有报错。
+const validation = read('src/engine/settle/dataValidation.ts')
+check('校验函数读取原始值', /const rawBottom = repairedNpc\.人格底线 as unknown/.test(validation))
+check('校验函数对字符串按分隔符拆分', /typeof rawBottom === 'string'[\s\S]{0,120}rawBottom\.split\(\/\[、,，;；\\n\]\//.test(validation))
+check('校验函数保留非空条目', /\.map\(\(item\) => String\(item \?\? ''\)\.trim\(\)\)[\s\S]{0,40}\.filter\(Boolean\)/.test(validation))
+check('不再用 Array.isArray 直接清空', !/if \(!Array\.isArray\(repairedNpc\.人格底线\)\) repairedNpc\.人格底线 = \[\]/.test(validation))
+
 const total = pass + fails.length
 console.log(`\n人格底线评估：${pass}/${total} 通过`)
 if (fails.length) {

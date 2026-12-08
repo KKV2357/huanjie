@@ -189,13 +189,28 @@
             </div>
           </section>
 
+          <section class="card">
+            <h4 class="c-name">对话显示</h4>
+            <p class="c-desc">人物说出口的话在正文里怎么标出来。只用颜色时只差一个字色；渲染框会给每一句话单独画一个框——夹在叙述中间的也会被拆出来，框底下挂说话人。简洁模式始终只用颜色</p>
+            <div class="gm-seg" role="radiogroup" aria-label="对话显示">
+              <button v-for="o in DISPLAYS" :key="o.value" type="button" role="radio" :aria-checked="set.dialogueDisplay === o.value" :class="{ active: set.dialogueDisplay === o.value }" @click="set.dialogueDisplay = o.value">{{ o.label }}</button>
+            </div>
+          </section>
+
         </div>
 
         <figure class="preview" aria-label="正文预览">
           <figcaption class="gm-label">正文预览</figcaption>
           <p class="p-env">【晨光初起，山间雾气自褐色岩缝间升起。】</p>
           <p>竹庐之内，{{ s.playerName.value || '千夜' }}盘膝而坐，双手结出引气印，四周游离的火行灵气向他手边聚拢。</p>
-          <p>秦岚站在门边，语速极快：<span class="p-dia">{{ quoteSample }}</span><span class="p-psy">此地已非善地。</span></p>
+          <!-- 渲染框模式下，夹在叙述里的对白也会被拆出来单独成框 —— 预览按同样的拆法演一遍，不演成行内小框 -->
+          <template v-if="boxOn">
+            <p>秦岚站在门边，语速极快。</p>
+            <div class="p-dia-box"><span class="p-dia">{{ quoteSample }}</span><span class="p-dia-speaker">秦岚</span></div>
+            <div class="p-dia-box"><span class="p-dia">{{ quoteSample }}</span><span class="p-dia-speaker">秦岚</span></div>
+            <p><span class="p-psy">此地已非善地。</span></p>
+          </template>
+          <p v-else>秦岚站在门边，语速极快：<span class="p-dia">{{ quoteSample }}</span><span class="p-psy">此地已非善地。</span></p>
           <p>檐下风铃轻响，远处传来几声鹤唳，山道尽头隐约可见火光。</p>
         </figure>
       </div>
@@ -402,7 +417,7 @@ import { useCloudAccount } from '@/app/composables/useCloudAccount';
 import { useCreativeShare } from '@/app/composables/useCreativeShare';
 import { toast } from '@/shared/utils/toast';
 import { confirmDialog } from '@/app/composables/useDialog';
-import type { ThemePreference } from '@/app/composables/useTheme';
+import { useTheme, type ThemePreference } from '@/app/composables/useTheme';
 import { useUIStore } from '@/app/stores/uiStore';
 import TavernCompatPanel from '@/ui/components/dashboard/TavernCompatPanel.vue';
 import DatabasePanel from '@/ui/components/dashboard/DatabasePanel.vue';
@@ -412,6 +427,7 @@ import ScriptLibraryPanel from '@/ui/components/dashboard/ScriptLibraryPanel.vue
 import { FONT_OPTIONS, NARRATIVE_SIZE_MIN, NARRATIVE_SIZE_MAX, beginUIScaleGesture, endUIScaleGesture, type NarrativeLeading,  type NarrativeWidth } from '@/engine/prompt/readingPrefs';
 import RangeSlider from '@/ui/components/common/RangeSlider.vue';
 import { wrapDialogue, type DialogueQuoteStyle } from '@/engine/parse/dialogueQuotes';
+import type { DialogueDisplay } from '@/engine/prompt/dialogueDisplayPref';
 import { NARRATIVE_LENGTH_LIMIT, normalizeNarrativeLength, setNarrativeLength } from '@/engine/prompt/narrativeLength';
 import PageTabs from '@/ui/components/game/PageTabs.vue';
 import SealBadge from '@/ui/components/game/SealBadge.vue';
@@ -440,6 +456,12 @@ const WIDTHS: { value: NarrativeWidth; label: string }[] = [
 const QUOTES: { value: DialogueQuoteStyle; label: string }[] = [
   { value: 'corner', label: '「」' },
   { value: 'double', label: '“”' },
+];
+// 对话显示：跟随主题（简洁模式纯色、其余画框）/ 只用颜色 / 渲染框
+const DISPLAYS: { value: DialogueDisplay; label: string }[] = [
+  { value: 'auto', label: '跟随主题' },
+  { value: 'color', label: '只用颜色' },
+  { value: 'box', label: '渲染框' },
 ];
 
 const router = useRouter();
@@ -561,6 +583,16 @@ const rename = async () => {
 
 /** 预览里那句对白跟着设置走，切换就能看出差别 */
 const quoteSample = computed(() => wrapDialogue('师弟，黑砂岭的人至多半个时辰便会搜上岭来。', set.dialogueQuote));
+
+/** 预览用：当前该不该画框（和正文渲染同一套判定，不然预览就成了照骗） */
+const { resolvedTheme } = useTheme();
+const boxOn = computed(() => {
+  // 先判显式选择，auto 才回退主题（与 FormattedText.dialogueFrames 保持一致）
+  const mode = set.dialogueDisplay;
+  if (mode === 'box') return true;
+  if (mode === 'color') return false;
+  return resolvedTheme.value !== 'light';
+});
 
 const rulesOpen = ref(false);
 
@@ -990,6 +1022,29 @@ usePageActions([
 .preview .p-dia {
   color: var(--gm-text-dialogue);
   font-weight: 500;
+}
+
+/* 渲染框模式：每一句话一个独立的框，夹在叙述里的也会被拆出来单独成框 */
+.preview .p-dia-box {
+  margin: 0.5em 0;
+  padding: 0.42rem 0.9rem 0.36rem;
+  border: 1px solid color-mix(in srgb, var(--gm-text-dialogue) 18%, transparent);
+  border-left: 3px solid color-mix(in srgb, var(--gm-text-dialogue) 68%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--gm-text-dialogue) 13%, transparent);
+}
+
+.preview .p-dia-speaker {
+  display: block;
+  width: fit-content;
+  margin-top: 0.28rem;
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--cc-border);
+  border-radius: 4px;
+  color: var(--cc-text-3);
+  font-size: 0.75rem;
+  font-weight: 400;
+  letter-spacing: 0.08em;
 }
 
 .preview .p-psy {

@@ -28,7 +28,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { Package, User, Users, BookOpen, Brain, Map, Save, Settings, Home, Bell, Database, Plug, Images, LogOut, FolderInput, Share2, ScrollText } from 'lucide-vue-next';
+import { Package, User, Users, BookOpen, Brain, Map, Save, Settings, Home, Bell, Database, Plug, Images, LogOut, FolderInput, Share2, ScrollText, Bot } from 'lucide-vue-next';
 import { useCharacterStore } from '@/app/stores/characterStore';
 import { toast } from '@/shared/utils/toast';
 import { useUIStore } from '@/app/stores/uiStore';
@@ -93,6 +93,8 @@ const navSections = computed<Array<{ title: string; short: string; items: NavIte
     // [第 40 轮] 改成页内页（/game/import），与 API 管理等一致，不再弹窗
     { key: 'import', label: '预设导入', desc: '世界书 / 预设 / 地图导入', icon: FolderInput, path: '/game/import', onClick: () => router.push('/game/import') },
     { key: 'api', label: 'API管理', desc: '多API配置', icon: Plug, path: '/game/api-management', onClick: handleAPIManagement },
+    // [数据助手] 自然语言改存档：改动先在对话框里列出来，勾选确认后才落库
+    { key: 'assistant', label: '数据助手', desc: '用一句话改存档', icon: Bot, path: '/game/assistant', onClick: () => router.push('/game/assistant') },
     // [创意共享] 首次进入弹同意门；确认一次后直接进入并后台静默上传（见 useCreativeShare）
     { key: 'share', label: '创意共享', desc: '共享自定义创作内容', icon: Share2, path: '/game/share', onClick: handleCreativeShare },
     { key: 'settings', label: '系统设置', desc: '偏好设置', icon: Settings, path: '/game/settings', onClick: handleSettings },
@@ -133,7 +135,7 @@ const navSections = computed<Array<{ title: string; short: string; items: NavIte
         { key: 'sect', label: '势力事务', desc: '宗门 / 门派 / 公司 / 避难所', icon: Home, path: '/game/sect', onClick: handleSect },
         { key: 'npcs', label: '人物名录', desc: '结识的人物与好感', icon: Users, path: '/game/npcs', onClick: openNpcList },
         { key: 'memory', label: '记忆档案', desc: '重要事件回顾', icon: Brain, path: '/game/memory', onClick: handleMemoryCenter },
-        { key: 'gallery', label: '生图管理', desc: '生图渠道、模板与图像库', icon: Images, path: '/game/gallery', onClick: () => router.push('/game/gallery'), disabled: !activeCharacter.value },
+        { key: 'gallery', label: '生图管理', desc: '生图渠道、模板与图像库', icon: Images, path: '/game/gallery', onClick: () => router.push('/game/gallery') },
       ],
     },
     { title: '系统功能', short: '系统', items: systemItems },

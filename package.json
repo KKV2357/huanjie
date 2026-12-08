@@ -68,6 +68,7 @@
     "test:defaultworlds": "node scripts/test-default-worlds.mjs",
     "test:defaultmaps": "node scripts/test-default-maps.mjs",
     "test:review": "node scripts/test-variable-review.mjs",
+    "test:assistant": "node scripts/test-assistant-ops.mjs",
     "probe:theme": "node scripts/probe-theme.mjs",
     "shot:theme": "node scripts/shot-theme.mjs",
     "dist:portable": "npm run build && electron-builder --win portable --x64",
@@ -81,7 +82,9 @@
     "test:imagepersist": "node scripts/test-image-persist.mjs",
     "test:comfy": "node scripts/test-comfy-workflow.mjs",
     "test:presetfix": "node scripts/test-preset-fixes.mjs",
-    "test:runtimelogs": "node scripts/test-runtime-logs.mjs"
+    "test:runtimelogs": "node scripts/test-runtime-logs.mjs",
+    "test:proxyguard": "node scripts/test-proxy-guard.mjs",
+    "test:regressions": "node scripts/test-regressions-1208.mjs"
   },
   "build": {
     "appId": "local.huanjie.portable",

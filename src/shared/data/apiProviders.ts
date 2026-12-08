@@ -135,6 +135,7 @@ export const FUNCTION_NAMES: Record<APIUsageType, string> = {
   image_portrait: '肖像生图',
   image_scene: '正文生图',
   image_private: '隐私生图',
+  assistant: '数据助手',
 };
 
 export const FUNCTION_DESCS: Record<APIUsageType, string> = {
@@ -152,6 +153,7 @@ export const FUNCTION_DESCS: Record<APIUsageType, string> = {
   image_portrait: '给人物名录里的主角与 NPC 生成肖像；三类生图共用同一套画风模板',
   image_scene: '每回合正文落库后在后台生成场景插图，可单独指定渠道；默认关闭，开启后按回合计费',
   image_private: '私密部位特写；仍受成人向开关约束，三类生图共用同一套画风模板',
+  assistant: '数据助手：用自然语言改存档的角色、功法、记忆、属性等；玩家点发送才调用，可单独指定便宜模型',
 };
 
 /** 辅助功能（叙事检索的 Embedding 单独一组） */
@@ -163,6 +165,7 @@ export const AUX_FUNCTIONS: APIUsageType[] = [
   'location_lookup',
   'variable_review',
   'image_anchor',
+  'assistant',
 ];
 
 /**

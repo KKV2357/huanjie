@@ -216,8 +216,10 @@ const panelRoutes = new Set([
 ]);
 
 // 不需要角色数据就能访问的面板（设置类）
+// Gallery 也在此列：生图渠道 / 模板配置属于「开档前的准备工作」，
+// 以前要求先有存档，导致新用户想先配好生图渠道时被挡在外面。
 const noDataRequiredRoutes = new Set([
-  'Settings', 'Prompts', 'APIManagement', 'PresetImport', 'Logs'
+  'Settings', 'Prompts', 'APIManagement', 'PresetImport', 'Logs', 'Gallery'
 ]);
 
 // 右侧相关面板（应该影响右侧收缩按钮）

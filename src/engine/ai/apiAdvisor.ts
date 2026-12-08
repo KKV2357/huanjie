@@ -281,6 +281,15 @@ export const FUNCTION_NEEDS: Record<APIUsageType, FunctionNeed> = {
     weight: { quality: 0.7, cost: 0.2, speed: 0.1 },
     why: '必须是向量接口，对话模型顶不上；没有它叙事检索会退化成关键词匹配。',
   },
+  assistant: {
+    type: 'assistant',
+    label: FUNCTION_NAMES.assistant,
+    kind: 'chat',
+    needsJson: true,
+    minContext: 32_000,
+    weight: { quality: 0.4, cost: 0.5, speed: 0.1 },
+    why: '只在玩家点发送时跑一次，要读存档摘要并吐结构化改动；JSON 服从度比文笔重要，便宜的稳模型就够。',
+  },
   image_portrait: {
     type: 'image_portrait',
     label: FUNCTION_NAMES.image_portrait,
