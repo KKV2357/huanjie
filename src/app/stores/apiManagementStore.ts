@@ -29,6 +29,14 @@ export interface APIConfig {
   imageSteps?: number;
   imageScale?: number;
   negativePrompt?: string;
+  /**
+   * [NAI] 画师串：玩家自己写的 `artist:xxx, artist:yyy` 标签。
+   *
+   * NAI 的画风主要由画师标签决定，不同画师串出来的完全是两种画面，
+   * 这件事没法用「内置模板」覆盖——所以给一个自由输入口。
+   * 生图时拼在提示词前部（画质词之后），并且计入 512 个 T5 token 的预算。
+   */
+  artistPrompt?: string;
   /** 生图质量档位（GPT 图片接口使用：low / medium / high / auto） */
   imageQuality?: string;
   /** 单次生图请求超时（秒），留空用接口默认超时 */

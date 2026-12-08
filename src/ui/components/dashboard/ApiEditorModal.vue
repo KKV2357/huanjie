@@ -97,10 +97,13 @@
           <div class="cc-field model-field">
             <span class="cc-field-label">
               模型
-              <small>{{ fetched.length ? `已从当前 API 获取 ${fetched.length} 个模型` : '点右侧按钮读取当前 API 的最新模型' }}</small>
+              <small>{{ modelListHint }}</small>
             </span>
             <div class="model-input">
-              <input v-model="draft.model" class="cc-input" :placeholder="modelPlaceholder" @focus="dropdown = true" @blur="hideDropdown" @input="dropdown = true" />
+              <input ref="modelInputRef" v-model="draft.model" class="cc-input" :placeholder="modelPlaceholder" @focus="dropdown = true" @blur="hideDropdown" @input="dropdown = true" />
+              <button type="button" class="cc-icon-btn caret" title="展开模型列表" aria-label="展开模型列表" @mousedown.prevent="openModelList">
+                <ChevronDown :size="15" />
+              </button>
               <button type="button" class="cc-icon-btn fetch" title="获取模型列表" aria-label="获取模型列表" :disabled="fetching" @click="loadModels">
                 <RefreshCw :size="15" :class="{ 'cc-spin': fetching }" />
               </button>
@@ -140,6 +143,27 @@
               <label class="cc-field"><span class="cc-field-label">步数</span><input v-model.number="draft.imageSteps" class="cc-input" type="number" min="1" max="28" /></label>
               <label class="cc-field"><span class="cc-field-label">提示词强度</span><input v-model.number="draft.imageScale" class="cc-input" type="number" min="0" max="10" step="0.5" /></label>
             </div>
+            <label class="cc-field">
+              <span class="cc-field-label">
+                画师串
+                <small>可选，例如 wd, ask, ciloranko；不用写 artist: 前缀，程序会补</small>
+              </span>
+              <textarea
+                v-model="draft.artistPrompt"
+                class="cc-input artist-area"
+                rows="3"
+                spellcheck="false"
+                placeholder="artist:wd, artist:ask, artist:ciloranko"
+              ></textarea>
+              <em class="tip artist-tip">
+                NAI 的画风主要由画师标签决定。这一串会拼在提示词前部（画质词之后），
+                并计入 NAI 的 512 个 T5 token 上限。当前画师串占用
+                <b :class="{ over: artistTokenState.over }">{{ artistTokenState.tokens }}</b>
+                token{{ artistTokenState.over ? '，过长会被截断，建议精简' : '' }}；
+                加上固定的画质 / 画风 / 构图词（约 {{ artistTokenState.baseline }}）与角色描述后，
+                合计不得超过 512。
+              </em>
+            </label>
             <label class="cc-field"><span class="cc-field-label">负面提示词</span><input v-model="draft.negativePrompt" class="cc-input" placeholder="low quality, blurry" /></label>
           </template>
 
@@ -195,7 +219,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { RefreshCw, Server, X } from 'lucide-vue-next';
+import { ChevronDown, RefreshCw, Server, X } from 'lucide-vue-next';
 import type { APIConfig } from '@/app/stores/apiManagementStore';
 import type { APIProvider } from '@/engine/ai/aiService';
 import {
@@ -204,6 +228,7 @@ import {
 } from '@/shared/data/apiProviders';
 import { providerName, providerPreset } from '@/app/composables/useApiManager';
 import { parseComfyWorkflow, resolvePromptNodes, sampleComfyWorkflow } from '@/engine/rules/image/comfyWorkflow';
+import { estimateNaiBaseline, estimateT5Tokens, NAI_T5_TOKEN_LIMIT, parseArtistTags } from '@/engine/rules/image/naiPrompt';
 import { previewApiRequest } from '@/engine/ai/apiEndpoint';
 import { toast } from '@/shared/utils/toast';
 
@@ -265,6 +290,20 @@ watch(() => props.open, (open) => {
 const title = computed(() => editingId.value
   ? (props.mode === 'image' ? '编辑生图渠道' : '编辑 API')
   : (props.mode === 'image' ? '新增生图渠道' : '新增 API'));
+
+/**
+ * 画师串的 token 占用提示。
+ * NAI 的 512 个 T5 token 是「画质 + 画师 + 渲染 + 画风 + 构图 + 角色 + 场景」的总和，
+ * 所以这里同时给出画师串自身占用和固定基线占用，让玩家知道还剩多少额度留给角色描述。
+ * 基线由 naiPrompt 现算，不在这里另抄一份标签字符串。
+ */
+const artistTokenState = computed(() => {
+  const tags = parseArtistTags(String(draft.value.artistPrompt || ''))
+  const tokens = estimateT5Tokens(tags.join(', '))
+  const baseline = estimateNaiBaseline()
+  return { tokens, baseline, over: tokens + baseline > NAI_T5_TOKEN_LIMIT }
+})
+
 const isChatProvider = (provider?: APIProvider) => !isEmbeddingProvider(provider) && !isImageProvider(provider);
 const channelKind = (provider?: APIProvider) => (isImageProvider(provider) ? '生图渠道' : isEmbeddingProvider(provider) ? '向量模型' : '对话模型');
 const showImageFields = computed(() => props.mode === 'image' || isImageProvider(draft.value.provider as APIProvider));
@@ -321,6 +360,8 @@ const pickProvider = (p: APIProvider) => {
       delete draft.value.negativePrompt;
     }
     if (p !== 'gpt-image') delete draft.value.imageQuality;
+    // 画师串只对 NAI 生效，别让 GPT / ComfyUI 渠道带着它（ComfyUI 的画风走工作流）
+    if (p !== 'nai') delete draft.value.artistPrompt;
     if (p !== 'comfyui') {
       delete draft.value.comfyWorkflow;
       delete draft.value.comfyPositiveNode;
@@ -362,11 +403,38 @@ const applyPreset = (p: ModelPreset) => {
   draft.value.maxTokens = p.maxTokens;
   if (p.temperature !== undefined) draft.value.temperature = p.temperature;
 };
+/** 下拉候选 = 接口真拉到的列表 + 该服务商的内置模型清单。
+ *  NAI / 部分中转站没有 /models，真列表永远是空的，只靠输入联想等于没有下拉，
+ *  所以内置清单要一起进候选；有真列表时排在前面，用户一眼看到的是线上实际可用的。 */
+const modelCandidates = computed(() => {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [...fetched.value, ...presets.value.map((p) => p.id)]) {
+    const id = String(raw || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+});
 const modelMatches = computed(() => {
-  const q = (draft.value.model || '').toLowerCase();
-  return (q ? fetched.value.filter((x) => x.toLowerCase().includes(q)) : fetched.value).slice(0, 80);
+  const q = (draft.value.model || '').toLowerCase().trim();
+  const list = q ? modelCandidates.value.filter((x) => x.toLowerCase().includes(q)) : modelCandidates.value;
+  return list.slice(0, 80);
 });
 const hideDropdown = () => setTimeout(() => (dropdown.value = false), 120);
+
+const modelInputRef = ref<HTMLInputElement | null>(null);
+/** 点箭头展开列表：顺手把焦点放回输入框，之后点别处才走 blur 关掉列表（否则会悬着不关） */
+const openModelList = () => {
+  dropdown.value = true;
+  modelInputRef.value?.focus();
+};
+const modelListHint = computed(() => {
+  if (fetched.value.length) return `已从当前 API 获取 ${fetched.value.length} 个模型`;
+  if (modelCandidates.value.length) return '点右侧箭头展开可选，也可直接输入';
+  return '点右侧按钮读取当前 API 的最新模型';
+});
 
 const loadModels = async () => {
   const s = session;
@@ -380,7 +448,14 @@ const loadModels = async () => {
   } catch (e) {
     if (s !== session) return;
     fetched.value = [];
-    toast.error(`获取模型列表失败：${(e as Error).message}`);
+    // NAI 类网关（含第三方公益站）多数不提供 OpenAI 式模型列表，接口直接 404。
+    // 把网关返回的「你不是 OpenAI 格式」原样弹出来只会让人以为填错了格式，
+    // 这里直接给可执行的结论：手填模型名。
+    if (draft.value.provider === 'nai') {
+      toast.error('NAI 网关一般没有模型列表接口，直接在模型栏手填，如 nai-diffusion-4-5-full');
+    } else {
+      toast.error(`获取模型列表失败：${(e as Error).message}`);
+    }
   } finally {
     if (s === session) fetching.value = false;
   }
@@ -439,8 +514,8 @@ const saveEditor = () => {
 .provider.active { border-color: rgba(var(--cc-gold-rgb), 0.7); background: rgba(var(--cc-gold-rgb), 0.14); color: var(--cc-text); }
 .model-field .cc-field-label small { margin-left: 0.4rem; font-size: 12px; letter-spacing: 0; color: var(--cc-text-3); }
 .model-input { position: relative; display: flex; gap: 0.4rem; }
-.model-input .fetch { width: 38px; height: auto; }
-.dropdown { position: absolute; top: calc(100% + 4px); left: 0; right: 44px; z-index: 5; max-height: 240px; margin: 0; padding: 4px; overflow-y: auto; border: 1px solid var(--cc-border-strong); border-radius: 6px; background: var(--cc-solid-bg); list-style: none; }
+.model-input .fetch, .model-input .caret { width: 38px; height: auto; flex: none; }
+.dropdown { position: absolute; top: calc(100% + 4px); left: 0; right: 88px; z-index: 5; max-height: 240px; margin: 0; padding: 4px; overflow-y: auto; border: 1px solid var(--cc-border-strong); border-radius: 6px; background: var(--cc-solid-bg); list-style: none; }
 .dropdown button { width: 100%; padding: 0.35rem 0.6rem; border: none; border-radius: 4px; background: none; color: var(--cc-text); font-size: 13px; text-align: left; cursor: pointer; }
 .dropdown button:hover, .dropdown button.active { background: rgba(var(--cc-gold-rgb), 0.14); }
 .presets { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
@@ -468,6 +543,10 @@ const saveEditor = () => {
 .comfy-actions { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.45rem; flex-wrap: wrap; }
 .comfy-check { font-size: 12px; color: var(--cc-text-2); word-break: break-all; }
 .comfy-note { margin: 0; font-size: 12px; line-height: 1.55; color: var(--cc-text-3); }
+.artist-area { width: 100%; min-height: 64px; padding: 0.5rem 0.65rem; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.6; resize: vertical; }
+.artist-tip { display: block; margin-top: 0.35rem; font-size: 11px; font-style: normal; line-height: 1.6; color: var(--cc-text-3); }
+.artist-tip b { font-weight: 600; color: var(--cc-text-2); }
+.artist-tip b.over { color: var(--cc-warning); }
 @media (max-width: 768px) {
   .providers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .two { grid-template-columns: minmax(0, 1fr); }

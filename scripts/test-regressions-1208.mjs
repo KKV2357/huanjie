@@ -91,6 +91,33 @@ check('merge 空值删掉快照上的肖像', /else delete identity\.肖像/.tes
 check('merge NPC 侧同样处理空串', /if \(hasPortraitKey\) \{[\s\S]{0,120}else delete target\.肖像/.test(merge));
 check('merge 空部位图视为清空', /else \{\s*delete snapshotCharacter\.身体\.部位生图/.test(merge));
 
+// ── 画师串：从输入框到提示词的整条接线 ──────────────────────────
+// 这条链有四段（类型 / 编辑框 / 保存 / 三个 prepare），断在任何一段都不会报错，
+// 只会表现为「填了画师串但出图没变化」，所以用文本断言锁住。
+console.log('\n[画师串] 输入框 → 提示词接线');
+const apiStore = read('src/app/stores/apiManagementStore.ts');
+const apiManager = read('src/app/composables/useApiManager.ts');
+const editorModal = read('src/ui/components/dashboard/ApiEditorModal.vue');
+const naiPrompt = read('src/engine/rules/image/naiPrompt.ts');
+
+check('APIConfig 声明 artistPrompt', /artistPrompt\?: string/.test(apiStore));
+check('编辑框有画师串 textarea', /v-model="draft\.artistPrompt"/.test(editorModal));
+check('编辑框显示 token 占用', /artistTokenState\.tokens/.test(editorModal));
+check('新增渠道写入 artistPrompt', /addAPI\(\{[\s\S]{0,1200}artistPrompt,/.test(apiManager));
+check('更新渠道写入 artistPrompt', /updateAPI\(id, \{[\s\S]{0,600}artistPrompt,/.test(apiManager));
+check('非 NAI 渠道清掉画师串', /p === 'nai' \? .*artistPrompt/.test(apiManager));
+check('切服务商时删除草稿画师串', /delete draft\.value\.artistPrompt/.test(editorModal));
+check('naiPrompt 导出 parseArtistTags', /export function parseArtistTags/.test(naiPrompt));
+check('三类 builder 都收 artist 入参', (naiPrompt.match(/artist\?: string/g) || []).length >= 3);
+check('三类 builder 都拼画师串段', (naiPrompt.match(/label: '画师串'/g) || []).length === 3);
+
+const portraitSvc = read('src/engine/rules/image/portraitService.ts');
+const sceneSvc = read('src/engine/rules/image/sceneImageService.ts');
+const partSvc = read('src/engine/rules/image/intimatePortraitService.ts');
+check('肖像传 api.artistPrompt', /artist: String\(api\.artistPrompt \|\| ''\)/.test(portraitSvc));
+check('正文插图传 api.artistPrompt', /artist: String\(api\.artistPrompt \|\| ''\)/.test(sceneSvc));
+check('隐私特写传 api.artistPrompt', /artist: String\(api\.artistPrompt \|\| ''\)/.test(partSvc));
+
 const total = pass + fails.length;
 console.log(`\n2026-12-08 回归锁：${pass}/${total} 通过`);
 if (fails.length) {

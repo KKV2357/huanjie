@@ -25,6 +25,7 @@ import { generateImage } from '@/engine/rules/image/imageGenerationService'
 import { pickImageApi } from '@/platform/native/imageChannel'
 import { addLibraryImage, getLibraryImage, newImageId, type LibraryImage } from '@/engine/rules/image/imageLibrary'
 import { imageStylePrompt, loadPortraitTemplates, type PortraitStyleKey } from '@/engine/rules/image/imageTemplates'
+import { buildNaiPartPrompt, NAI_DEFAULT_NEGATIVE } from '@/engine/rules/image/naiPrompt'
 import { buildCharacterAnchor } from '@/engine/rules/npc/imageAnchor'
 import { resolveAnchorForPrompt } from '@/engine/rules/npc/imageAnchorRecord'
 import { resolveHolder, type PortraitHolder, type PortraitTarget } from '@/engine/rules/image/portraitService'
@@ -417,9 +418,15 @@ export interface PartPreparedRequest {
   styleKey: PortraitStyleKey
   characterName: string
   description: string
+  /** NAI 渠道补的英文负面词；其它渠道为 undefined，沿用渠道配置 */
+  negative?: string
+  promptKind: 'nai' | 'gpt'
 }
 
-/** 校验渠道并拼好部位提示词；提示词只依赖传入的快照，不再回头读 store */
+/**
+ * 校验渠道并拼好部位提示词；提示词只依赖传入的快照，不再回头读 store。
+ * 与肖像 / 正文插图同一条规则：NAI 走英文标签 + 512 T5 预算，GPT-Image 走中文长句。
+ */
 export function preparePartPortraitRequest(
   target: PortraitTarget,
   part: IntimatePartKey,
@@ -436,18 +443,29 @@ export function preparePartPortraitRequest(
   const description = textOf(options?.detail)
   const gender = normalizeIntimateGender(holder?.性别)
   const characterName = textOf(holder?.名字)
+  const isNai = api.provider === 'nai'
 
-  const prompt = buildPartPrompt({
-    part,
-    gender,
-    characterName,
-    description,
-    styleKey,
-    // 和肖像 / 正文生图取同一份画风文字，避免三处画风漂移
-    styleText: imageStylePrompt(styleKey),
-    anchorText,
-    appearance,
-  })
+  const prompt = isNai
+    ? buildNaiPartPrompt({
+        part,
+        gender,
+        styleKey,
+        appearance,
+        anchorText,
+        description,
+        artist: String(api.artistPrompt || ''),
+      }).prompt
+    : buildPartPrompt({
+        part,
+        gender,
+        characterName,
+        description,
+        styleKey,
+        // 和肖像 / 正文生图取同一份画风文字，避免三处画风漂移
+        styleText: imageStylePrompt(styleKey),
+        anchorText,
+        appearance,
+      })
 
   return {
     target,
@@ -458,12 +476,16 @@ export function preparePartPortraitRequest(
     styleKey,
     characterName,
     description,
+    negative: isNai ? (String(api.negativePrompt || '').trim() || NAI_DEFAULT_NEGATIVE) : undefined,
+    promptKind: isNai ? 'nai' : 'gpt',
   }
 }
 
 /** 调接口 + 写入图像库，不绑定角色 */
 export async function renderPartImage(request: PartPreparedRequest): Promise<LibraryImage> {
-  const generated = await generateImage(request.api, request.prompt, request.size, newImageId())
+  const generated = await generateImage(request.api, request.prompt, request.size, newImageId(), {
+    negative: request.negative,
+  })
   const record: LibraryImage = {
     id: newImageId(),
     dataUrl: generated.dataUrl,

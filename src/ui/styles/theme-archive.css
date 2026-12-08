@@ -1,0 +1,299 @@
+/**
+ * 幻界 · 档案主题「素笺金签」
+ *
+ * 第四套界面模式：一整片暖米纸 + 极细的棕线 + 金棕实心按钮 + 小圆角。
+ * 取色与几何参考设计稿 docs/UI-档案主题参考.md（用户提供的角色档案截图），
+ * 追求的是「纸质档案袋」的感觉：几乎不用色块，靠边线与留白分区，
+ * 只有主要操作（保存 / 生成 / 完成）才用一块实心金棕压住。
+ *
+ * 为什么单独一份而不是改 xianxia：
+ *   青瓷那套是青绿主色，这套是金棕主色，两套的调色逻辑相反（一个冷纸、一个暖纸）。
+ *   混在一个文件里，改 A 会顺手弄坏 B；分开放，三套老主题一行都不用动。
+ *
+ * 三个必须两边一起改的地方（和 theme-xianxia.css 同一套纪律）：
+ *   data-theme 的 id ←→ shared/constants/uiModes.ts
+ *   地图配色 ←→ engine/rules/world/gameMapManager.ts 的 PALETTES.archive
+ *   开关顺序 ←→ useTheme.ts 的 THEME_CYCLE（由 UI_MODE_CYCLE 派生，自动跟随）
+ */
+
+/* ============================================================
+   一、令牌：暖米纸 + 金棕 + 细棕线
+   ============================================================ */
+:root[data-theme='archive'] {
+  /* ---- 新令牌 --ui-*（白瓷层的度量） ---- */
+  --ui-bg: #fbf9f4;
+  --ui-bg-subtle: #f7f3ea;
+  --ui-bg-muted: #f0eadc;
+  --ui-bg-hover: #e9e2d2;
+
+  --ui-line: #e4ddcd;
+  --ui-line-strong: #cbbfa6;
+  --ui-line-dark: #ab9c80;
+
+  --ui-fg: #2b2620;
+  --ui-fg-2: #574e42;
+  --ui-fg-3: #7c7263;
+  --ui-fg-4: #9b9182;
+
+  /* 强调色取金棕：这套主题里唯一的「实色」就是按钮，别处都用线 */
+  --ui-solid: #a37f2c;
+  --ui-solid-hover: #b38f38;
+  --ui-solid-active: #8d6d22;
+  --ui-on-solid: #fdfbf6;
+  --ui-accent-rgb: 163, 127, 44;
+  --ui-ring: rgba(163, 127, 44, 0.28);
+
+  --ui-success: #4b7a3f;
+  --ui-success-soft: rgba(75, 122, 63, 0.1);
+  --ui-danger: #a83a2e;
+  --ui-danger-soft: rgba(168, 58, 46, 0.1);
+  --ui-warning: #8d6d22;
+  --ui-warning-soft: rgba(141, 109, 34, 0.1);
+  --ui-info: #3d6480;
+  --ui-info-soft: rgba(61, 100, 128, 0.1);
+
+  --ui-shadow-sm: 0 1px 2px rgba(74, 60, 36, 0.05);
+  --ui-shadow: 0 1px 3px rgba(74, 60, 36, 0.06), 0 10px 26px -16px rgba(74, 60, 36, 0.16);
+  --ui-shadow-lg: 0 1px 2px rgba(74, 60, 36, 0.06), 0 26px 60px -34px rgba(74, 60, 36, 0.22);
+
+  /* ---- 老基座 --color-*（组件里还有大量引用） ---- */
+  --color-background: #fbf9f4;
+  --color-background-rgb: 251, 249, 244;
+  --color-background-transparent: rgba(251, 249, 244, 0.92);
+  --color-surface: #fdfcf8;
+  --color-surface-rgb: 253, 252, 248;
+  --color-surface-light: #f7f3ea;
+  --color-surface-hover: #efe8d9;
+  --color-surface-transparent: rgba(253, 252, 248, 0.92);
+  --color-border: #e4ddcd;
+  --color-border-rgb: 163, 127, 44;
+  --color-border-hover: #cbbfa6;
+  --color-text: #2b2620;
+  --color-text-secondary: #574e42;
+  --color-text-muted: #7c7263;
+  --color-white-soft: #fdfcf8;
+  --color-primary: #a37f2c;
+  --color-primary-rgb: 163, 127, 44;
+  --color-primary-hover: #b38f38;
+  --color-primary-active: #8d6d22;
+  --color-primary-light: rgba(163, 127, 44, 0.1);
+  --color-accent: #a37f2c;
+  --color-accent-rgb: 163, 127, 44;
+  --color-accent-hover: #b38f38;
+  --color-accent-light: rgba(163, 127, 44, 0.1);
+  --color-success: #4b7a3f;
+  --color-success-rgb: 75, 122, 63;
+  --color-success-hover: #588a4a;
+  --color-danger: #a83a2e;
+  --color-danger-rgb: 168, 58, 46;
+  --color-error: #a83a2e;
+  --color-error-rgb: 168, 58, 46;
+  --color-error-hover: #bf493c;
+  --color-danger-hover: #bf493c;
+  --color-warning: #8d6d22;
+  --color-warning-rgb: 141, 109, 34;
+  --color-warning-hover: #9d7b2a;
+  --color-info: #3d6480;
+  --color-info-rgb: 61, 100, 128;
+  --color-info-hover: #47718f;
+  --color-hover: rgba(163, 127, 44, 0.07);
+  --color-code-bg: #f3ede0;
+
+  --scrollbar-thumb-color: rgba(163, 127, 44, 0.24);
+  --scrollbar-thumb-hover-color: rgba(163, 127, 44, 0.4);
+
+  --vital-health: #a83a2e;
+  --vital-lingqi: #3d6480;
+  --vital-spirit: #8d6d22;
+  --vital-lifespan: #6a5391;
+
+  /* ---- 面板 --cc-* ---- */
+  --cc-calligraphy: 'Ma Shan Zheng', 'STXingkai', '华文行楷', 'KaiTi', 'STKaiti', '楷体', var(--font-family-serif);
+  --cc-shell-bg:
+    radial-gradient(ellipse 80% 40% at 50% -6%, rgba(255, 255, 255, 0.9) 0%, transparent 70%),
+    radial-gradient(ellipse 60% 40% at 96% 4%, rgba(163, 127, 44, 0.05) 0%, transparent 72%),
+    linear-gradient(172deg, #fdfbf7 0%, #f9f5ec 58%, #f4efe3 100%);
+  --cc-shell-border: rgba(163, 127, 44, 0.22);
+  --cc-shell-shadow: 0 28px 56px -28px rgba(74, 60, 36, 0.26), 0 0 0 1px rgba(255, 255, 255, 0.75) inset;
+
+  --cc-solid-bg: #fdfcf8;
+  --cc-surface: rgba(255, 255, 255, 0.66);
+  --cc-surface-2: rgba(255, 255, 255, 0.86);
+  --cc-surface-hover: #ffffff;
+  --cc-inset: rgba(240, 234, 220, 0.72);
+  --cc-border: rgba(126, 104, 62, 0.18);
+  --cc-border-strong: rgba(126, 104, 62, 0.34);
+  --cc-divider: rgba(126, 104, 62, 0.12);
+
+  --cc-text: #2b2620;
+  --cc-text-2: #574e42;
+  --cc-text-3: #7c7263;
+
+  --cc-accent: #a37f2c;
+  --cc-accent-rgb: 163, 127, 44;
+  --cc-gold: #a37f2c;
+  --cc-gold-rgb: 163, 127, 44;
+  --cc-seal: #a83a2e;
+  --cc-seal-text: #fdf3ef;
+  --cc-danger: #a83a2e;
+  --cc-danger-rgb: 168, 58, 46;
+  --cc-success: #4b7a3f;
+  --cc-success-rgb: 75, 122, 63;
+  --cc-warning: #8d6d22;
+  --cc-warning-rgb: 141, 109, 34;
+
+  --cc-primary-bg: linear-gradient(135deg, #b38f38 0%, #a37f2c 100%);
+  --cc-primary-border: rgba(163, 127, 44, 0.5);
+  --cc-primary-shadow: 0 10px 22px -12px rgba(163, 127, 44, 0.45);
+  --cc-selected-bg:
+    linear-gradient(90deg, rgba(163, 127, 44, 0.12) 0%, rgba(163, 127, 44, 0.03) 58%, transparent 100%),
+    linear-gradient(0deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.5));
+  --cc-glow: 0 4px 14px -6px rgba(163, 127, 44, 0.28);
+  --cc-watermark: rgba(126, 104, 62, 0.045);
+  --cc-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%237c7263' d='M6 8.5 2 4.5h8z'/%3E%3C/svg%3E");
+
+  /* 白瓷删掉的那批别名，这里补回来 */
+  --cc-panel: #fdfcf8;
+  --cc-input: #ffffff;
+  --cc-bg-soft: #f7f3ea;
+  --cc-text-dim: #7c7263;
+
+  /* ---- 局内 --gm-* ---- */
+  --gm-page-bg: #fbf9f4;
+  --gm-mountains: none;
+  --gm-paper-bg: #fdfcf8;
+  --gm-rail: #fbf8f1;
+  --gm-rail-line: #e4ddcd;
+  --gm-bar: #fdfcf8;
+  --gm-block: #f7f3ea;
+  --gm-block-2: #f0eadc;
+  --gm-block-hover: #e9e2d2;
+  --gm-line: #e4ddcd;
+  --gm-plate: #ffffff;
+
+  --gm-hp: #a83a2e;
+  --gm-mp: #3d6480;
+  --gm-sense: #8d6d22;
+  --gm-life: #4b7a3f;
+  --gm-cultivation: #6a5391;
+
+  /* 正文分色：与档案纸同一明度带，对话仍用赭色（这套纸最衬赭） */
+  --gm-text-env: #5f6f63;
+  --gm-text-dialogue: #9a4a1c;
+  --gm-text-psy: #6b6472;
+  --gm-text-quote: #7a6224;
+
+  /* 品阶八色：浅底上压彩度，别跳出纸面 */
+  --q-common: #8a8272;
+  --q-normal: #2b2620;
+  --q-fine: #4b7a3f;
+  --q-excellent: #3d6480;
+  --q-rare: #6a5391;
+  --q-epic: #8d6d22;
+  --q-legend: #a3541f;
+  --q-myth: #a83a2e;
+
+  /* ---- 融合层 --fx-* ---- */
+  --fx-paper-texture:
+    radial-gradient(ellipse 60% 40% at 6% 0%, rgba(163, 127, 44, 0.045) 0%, transparent 72%),
+    radial-gradient(ellipse 44% 32% at 96% 10%, rgba(126, 104, 62, 0.04) 0%, transparent 74%);
+  --fx-rule: rgba(163, 127, 44, 0.18);
+  --fx-brand: #a37f2c;
+  --fx-brand-rgb: 163, 127, 44;
+}
+
+/* ============================================================
+   二、装饰：只用线与留白，不用色块
+   ============================================================ */
+
+/* 标题保持书法体，档案袋的标签味道 */
+:root[data-theme='archive'] :is(
+    .cc-calli,
+    .gm-calli,
+    .fx-brand-title,
+    .tb-logo,
+    .gm-detail-name,
+    .gm-sec-head h3,
+    .cc-modal-title,
+    .sheet-title,
+    .boot-title,
+    .rvp-title,
+    .vrp-title
+  ) {
+  font-family: var(--cc-calligraphy);
+  letter-spacing: 0.05em;
+}
+
+/* 小节标题前一道短金线 */
+:root[data-theme='archive'] :is(.gm-sec-head h3, .c-name)::before {
+  content: '';
+  display: inline-block;
+  width: 3px;
+  height: 0.86em;
+  margin-right: 0.5rem;
+  vertical-align: -0.06em;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #b8933c 0%, rgba(163, 127, 44, 0.22) 100%);
+}
+
+/* 页签选中项：下沿一道细金线（参考图里就是这条线，不是色块） */
+:root[data-theme='archive'] .page-tabs button.active {
+  background-image: linear-gradient(90deg, transparent, rgba(163, 127, 44, 0.75), transparent);
+  background-repeat: no-repeat;
+  background-size: 100% 2px;
+  background-position: 0 100%;
+}
+
+/* 滚动条与选区 */
+:root[data-theme='archive'] * {
+  scrollbar-color: rgba(163, 127, 44, 0.24) transparent;
+}
+
+:root[data-theme='archive'] *::-webkit-scrollbar-thumb {
+  background: rgba(163, 127, 44, 0.24);
+  background-clip: content-box;
+}
+
+:root[data-theme='archive'] *::-webkit-scrollbar-thumb:hover {
+  background: rgba(163, 127, 44, 0.4);
+  background-clip: content-box;
+}
+
+:root[data-theme='archive'] ::selection {
+  background: rgba(163, 127, 44, 0.2);
+  color: #2b2620;
+}
+
+/* 纸面上的正文：暖米纸 + 顶部一层极淡的天光 */
+:root[data-theme='archive'] :is(.story, .story-scroll) {
+  background:
+    radial-gradient(ellipse 72% 46% at 50% 0%, rgba(255, 255, 255, 0.92) 0%, transparent 74%),
+    var(--ui-bg) !important;
+}
+
+/* ============================================================
+   三、开始界面：一张压平的素笺，四周一圈极淡的金棕线
+   ============================================================ */
+:root[data-theme='archive'] .home-pane {
+  background:
+    radial-gradient(ellipse 130% 44% at 50% -14%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0) 66%),
+    radial-gradient(ellipse 62% 40% at 102% 106%, rgba(163, 127, 44, 0.09) 0%, transparent 72%),
+    linear-gradient(178deg, rgba(253, 251, 246, 0.96) 0%, rgba(249, 245, 235, 0.95) 60%, rgba(244, 238, 226, 0.96) 100%);
+  border-color: rgba(163, 127, 44, 0.22);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.4) inset,
+    0 34px 76px -46px rgba(74, 60, 36, 0.5);
+}
+
+/* 实心按钮：这套主题里唯一敢用满色的地方，只给主要操作 */
+:root[data-theme='archive'] .cc-btn.primary,
+:root[data-theme='archive'] .gm-btn.primary {
+  border-color: rgba(163, 127, 44, 0.55);
+  background: linear-gradient(135deg, #b8933c 0%, #a37f2c 100%);
+  color: #fdfbf6;
+}
+
+:root[data-theme='archive'] .cc-btn.primary:hover,
+:root[data-theme='archive'] .gm-btn.primary:hover {
+  background: linear-gradient(135deg, #c39c42 0%, #b38f38 100%);
+}

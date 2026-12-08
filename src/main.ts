@@ -44,6 +44,8 @@ import '@/ui/styles/mobile.css'
 import '@/ui/styles/white-ui.css'
 // [青瓷] 第三个主题（古典仙侠）：必须在白瓷之后，才能把书法标题与金线补回来
 import '@/ui/styles/theme-xianxia.css'
+// [素笺] 第四个主题（档案）：暖米纸 + 金棕，同样排在白瓷之后
+import '@/ui/styles/theme-archive.css'
 import '@/platform/native/consolePatch'
 import { migrateData } from '@/platform/storage/indexedDBManager'
 import { useI18n } from '@/ui/i18n'

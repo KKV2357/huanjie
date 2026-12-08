@@ -268,12 +268,15 @@ export function useApiManager() {
     // generatePath / modelsPath 必须显式写入：pickProvider 切换服务商时用 delete 删了草稿上的键，
     // 而 updateAPI 是 {...current, ...updates} 浅合并 —— 不在 updates 里旧值就会从 current 复活，
     // 新渠道会带着上一家的接口后缀请求到错误地址。写 undefined 才是「回退默认后缀」。
+    // 画师串同理，而且只对 NAI 有意义：换成别家要写 undefined，否则切回 NAI 时旧画师串会突然生效。
+    const artistPrompt = p === 'nai' ? (String(draft.artistPrompt || '').trim() || undefined) : undefined;
     if (id) store.updateAPI(id, {
       ...draft,
       generatePath: draft.generatePath,
       modelsPath: draft.modelsPath,
       ...imageNumbers,
       ...comfyFields,
+      artistPrompt,
       url,
       apiKey,
       forceJsonOutput: forceJson,
@@ -294,6 +297,7 @@ export function useApiManager() {
         ...comfyFields,
         negativePrompt: draft.negativePrompt,
         imageQuality: draft.imageQuality,
+        artistPrompt,
         // 生图接口后缀：用户填了就用；没填（undefined）不写键，走默认后缀
         ...(draft.generatePath !== undefined ? { generatePath: draft.generatePath } : {}),
         ...(draft.modelsPath !== undefined ? { modelsPath: draft.modelsPath } : {}),

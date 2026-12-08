@@ -189,14 +189,21 @@ async function postNai(url: string, body: unknown, headers: Record<string, strin
   });
 }
 
-export async function generateNaiImage(api: APIConfig, prompt: string, size: string, idempotencyKey: string): Promise<GeneratedImage> {
+export async function generateNaiImage(
+  api: APIConfig,
+  prompt: string,
+  size: string,
+  idempotencyKey: string,
+  /** 覆盖渠道里的负面提示词：调用方在玩家没填时补英文默认词，NAI 的 uc 只认英文 */
+  negativeOverride?: string,
+): Promise<GeneratedImage> {
   const body = buildNaiBody({
     prompt,
     model: api.model,
     size,
     steps: api.imageSteps,
     scale: api.imageScale,
-    negative: api.negativePrompt,
+    negative: String(negativeOverride || '').trim() || api.negativePrompt,
   });
   const url = naiGenerateUrl(api.url, api.generatePath);
   const headers = { ...bearer(api.apiKey), 'Idempotency-Key': idempotencyKey };
@@ -338,8 +345,14 @@ export async function generateComfyImage(api: APIConfig, prompt: string, size: s
 }
 
 /** 统一入口：按渠道类型调用对应的生图接口。提示词由调用方（肖像服务）拼好，这里不再改写。 */
-export async function generateImage(api: APIConfig, prompt: string, size: string, idempotencyKey: string): Promise<GeneratedImage> {
-  if (api.provider === 'nai') return generateNaiImage(api, prompt, size, idempotencyKey);
+export async function generateImage(
+  api: APIConfig,
+  prompt: string,
+  size: string,
+  idempotencyKey: string,
+  options?: { negative?: string },
+): Promise<GeneratedImage> {
+  if (api.provider === 'nai') return generateNaiImage(api, prompt, size, idempotencyKey, options?.negative);
   if (api.provider === 'gpt-image') return generateGptImage(api, prompt, size);
   if (api.provider === 'comfyui') return generateComfyImage(api, prompt, size);
   throw new Error('当前渠道不是生图类型');

@@ -54,6 +54,11 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** 这个地址/路径是不是「模型列表」接口 —— 生图地址被误填成它是最常见的 404 来源。 */
+export function isModelsPath(value: string): boolean {
+  return /\/(?:v1\/)?models\/?$/i.test(String(value || '').trim());
+}
+
 /** 地址尾部命中的已知接口后缀（带前导斜杠），没命中返回空串。 */
 export function matchImageTail(rawUrl: string, knownTails: string[]): string {
   const url = String(rawUrl || '').trim().replace(/\/+$/, '');
@@ -106,6 +111,28 @@ export interface ImageEndpoint {
  * `customPath === undefined` 走默认（兼容老配置）；空串代表「地址即完整接口」。
  */
 export function imageEndpoint(
+  rawUrl: string,
+  customPath: string | undefined,
+  defaultPath: string,
+  knownTails: string[],
+): ImageEndpoint {
+  const result = resolveImageEndpoint(rawUrl, customPath, defaultPath, knownTails);
+  // 防呆：算出来的地址落在「模型列表」接口上，说明地址栏里写的是模型地址，不是生图接口。
+  //
+  // 事故现场：NAI 网关的地址被填成 https://gate.xxx.top/models（那是查模型的地址），
+  // 老配置分支把已命中的 `/models` 当成「地址本身就是完整接口」原样留着，
+  // 于是生图 POST 打到 /models，网关直接 404，界面上还自信地显示「POST .../models」。
+  // 模型列表地址永远不可能是生图接口，这里统一纠正成「根 + 默认生图路径」。
+  // 查模型的那次调用 defaultPath 本身就是 /models，不在此列。
+  if (!isModelsPath(defaultPath) && isModelsPath(result.url)) {
+    const base = stripImageTails(result.url, knownTails);
+    const tail = defaultPath.replace(/^\/+/, '');
+    return { base, suffix: `/${tail}`, url: base ? `${base}/${tail}` : `/${tail}` };
+  }
+  return result;
+}
+
+function resolveImageEndpoint(
   rawUrl: string,
   customPath: string | undefined,
   defaultPath: string,

@@ -23,6 +23,7 @@ import {
   type PortraitVariables,
 } from '@/engine/rules/image/imageTemplates'
 import { addLibraryImage, getLibraryImage, newImageId, type LibraryImage } from '@/engine/rules/image/imageLibrary'
+import { buildNaiPortraitPrompt, NAI_DEFAULT_NEGATIVE } from '@/engine/rules/image/naiPrompt'
 
 /** 带肖像字段的角色对象（主角 / NPC 通用） */
 export interface PortraitHolder {
@@ -182,9 +183,19 @@ export interface PortraitPreparedRequest {
   size: string
   styleKey: PortraitStyleKey
   characterName: string
+  /** 实际使用的负面提示词（NAI 渠道在玩家没填时会补英文默认词） */
+  negative?: string
+  /** 提示词用了哪套模板：nai = 英文标签 + 512 T5 预算，gpt = 中文长句 */
+  promptKind: 'nai' | 'gpt'
 }
 
-/** 校验渠道与角色资料并拼好提示词；错误文案可以直接展示给用户 */
+/**
+ * 校验渠道与角色资料并拼好提示词；错误文案可以直接展示给用户。
+ *
+ * 提示词按渠道自动二选一，玩家不需要设置：
+ *   · NAI 只认英文标签，且有 512 个 T5 token 的硬上限（基础 + 角色合计），走 naiPrompt；
+ *   · GPT-Image 走中文长句语义理解，走 imageTemplates 那套模板。
+ */
 export function preparePortraitRequest(
   target: PortraitTarget,
   options?: { style?: PortraitStyleKey; detail?: string; size?: string },
@@ -199,9 +210,38 @@ export function preparePortraitRequest(
   if (!vars.appearance && !vars.portrait_prompt) {
     throw new Error('这个角色还没有外貌描述，先填写「生图描述」再生成')
   }
-  const prompt = composePortraitPrompt(vars, styleKey, templates)
+
+  const isNai = api.provider === 'nai'
+  let prompt: string
+  if (isNai) {
+    const resolved = resolveAnchorForPrompt(holder)
+    prompt = buildNaiPortraitPrompt({
+      styleKey,
+      gender: String(holder?.性别 || ''),
+      race: String(holder?.种族 || ''),
+      appearance: String(vars.appearance || ''),
+      anchorText: resolved.hasData ? resolved.text : '',
+      currentLook: String(holder?.当前外貌状态 || ''),
+      location: String(holder?.当前位置?.描述 || ''),
+      extra: String(options?.detail || ''),
+      artist: String(api.artistPrompt || ''),
+    }).prompt
+  } else {
+    prompt = composePortraitPrompt(vars, styleKey, templates)
+  }
+
   const size = options?.size || portraitSize(api)
-  return { target, api, prompt, size, styleKey, characterName: String(holder?.名字 || '') }
+  return {
+    target,
+    api,
+    prompt,
+    size,
+    styleKey,
+    characterName: String(holder?.名字 || ''),
+    // NAI 的 uc 也要英文；玩家填了自己的就尊重玩家
+    negative: isNai ? (String(api.negativePrompt || '').trim() || NAI_DEFAULT_NEGATIVE) : undefined,
+    promptKind: isNai ? 'nai' : 'gpt',
+  }
 }
 
 /**
@@ -209,7 +249,9 @@ export function preparePortraitRequest(
  * 生图动辄几十秒，先把图落库，回绑失败也只是「没挂上」，不会白烧一次额度。
  */
 export async function renderPortraitImage(request: PortraitPreparedRequest): Promise<LibraryImage> {
-  const generated = await generateImage(request.api, request.prompt, request.size, newImageId())
+  const generated = await generateImage(request.api, request.prompt, request.size, newImageId(), {
+    negative: request.negative,
+  })
   const record: LibraryImage = {
     id: newImageId(),
     dataUrl: generated.dataUrl,

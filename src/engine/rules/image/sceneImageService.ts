@@ -17,6 +17,7 @@ import { PLAYER_TARGET, resolveHolder } from '@/engine/rules/image/portraitServi
 import { resolveAnchorForPrompt } from '@/engine/rules/npc/imageAnchorRecord'
 import { pickImageApi } from '@/platform/native/imageChannel'
 import { buildScenePrompt, sceneSize } from '@/engine/rules/image/sceneImagePrompt'
+import { buildNaiScenePrompt, NAI_DEFAULT_NEGATIVE } from '@/engine/rules/image/naiPrompt'
 
 export interface ScenePreparedRequest {
   api: APIConfig
@@ -25,9 +26,17 @@ export interface ScenePreparedRequest {
   styleKey: PortraitStyleKey
   characterName: string
   narrativeIndex: number
+  /** NAI 渠道补的英文负面词；其它渠道为 undefined，沿用渠道配置 */
+  negative?: string
+  promptKind: 'nai' | 'gpt'
 }
 
-/** 拼好提示词与渠道；错误文案可以直接展示给用户 */
+/**
+ * 拼好提示词与渠道；错误文案可以直接展示给用户。
+ *
+ * 与肖像同一条规则：NAI 用英文标签 + 512 T5 预算（naiPrompt），
+ * GPT-Image 用中文长句模板（sceneImagePrompt）。
+ */
 export function prepareSceneRequest(options: {
   narrative: string
   narrativeIndex: number
@@ -41,29 +50,46 @@ export function prepareSceneRequest(options: {
   const holder = resolveHolder(PLAYER_TARGET)
   const resolved = resolveAnchorForPrompt(holder)
   const anchorText = resolved.hasData ? resolved.text : ''
+  const location = String(holder?.当前位置?.描述 || '').trim()
+  const characterName = String(holder?.名字 || '').trim()
+  const isNai = api.provider === 'nai'
 
-  const prompt = buildScenePrompt({
-    narrative: options.narrative,
-    anchorText,
-    styleKey,
-    styleText: imageStylePrompt(styleKey),
-    location: String(holder?.当前位置?.描述 || '').trim(),
-    characterName: String(holder?.名字 || '').trim(),
-  })
+  const prompt = isNai
+    ? buildNaiScenePrompt({
+        styleKey,
+        narrative: options.narrative,
+        anchorText,
+        location,
+        gender: String(holder?.性别 || ''),
+        characterName,
+        artist: String(api.artistPrompt || ''),
+      }).prompt
+    : buildScenePrompt({
+        narrative: options.narrative,
+        anchorText,
+        styleKey,
+        styleText: imageStylePrompt(styleKey),
+        location,
+        characterName,
+      })
 
   return {
     api,
     prompt,
     size: sceneSize(api),
     styleKey,
-    characterName: String(holder?.名字 || ''),
+    characterName,
     narrativeIndex: options.narrativeIndex,
+    negative: isNai ? (String(api.negativePrompt || '').trim() || NAI_DEFAULT_NEGATIVE) : undefined,
+    promptKind: isNai ? 'nai' : 'gpt',
   }
 }
 
 /** 调接口并写图像库；不在这里改存档，免得生成失败还留下半截标记 */
 export async function renderSceneImage(request: ScenePreparedRequest): Promise<LibraryImage> {
-  const generated = await generateImage(request.api, request.prompt, request.size, newImageId())
+  const generated = await generateImage(request.api, request.prompt, request.size, newImageId(), {
+    negative: request.negative,
+  })
   const record: LibraryImage = {
     id: newImageId(),
     dataUrl: generated.dataUrl,

@@ -69,6 +69,7 @@
     "test:defaultmaps": "node scripts/test-default-maps.mjs",
     "test:review": "node scripts/test-variable-review.mjs",
     "test:assistant": "node scripts/test-assistant-ops.mjs",
+    "test:imageendpoint": "node scripts/test-image-endpoint.mjs",
     "probe:theme": "node scripts/probe-theme.mjs",
     "shot:theme": "node scripts/shot-theme.mjs",
     "dist:portable": "npm run build && electron-builder --win portable --x64",
@@ -84,6 +85,7 @@
     "test:presetfix": "node scripts/test-preset-fixes.mjs",
     "test:runtimelogs": "node scripts/test-runtime-logs.mjs",
     "test:proxyguard": "node scripts/test-proxy-guard.mjs",
+    "test:naiprompt": "node scripts/test-nai-prompt.mjs",
     "test:regressions": "node scripts/test-regressions-1208.mjs"
   },
   "build": {
