@@ -308,19 +308,16 @@ const dirtyUpdatesOf = (preset: StPresetData | null) => {
  * 用户点「取消」就停在原地，看起来就是**切不动预设**；点「确定」则白改一场。
  * 实测这两种反应都不对 —— 编辑缓冲里放的就是用户刚打的字，直接存下来既不会丢，
  * 也不会再拿一个阻塞弹窗挡住切换。
+ *
+ * 写回失败**必须抛**：以前 catch 里只弹 toast 就返回 0，调用方接着清缓冲，
+ * 用户刚打的字在报错之后还是没了。现在由调用方决定是否放弃本次操作。
  */
-const flushDirtyEdits = async (preset: StPresetData | null, why: string) => {
+const flushDirtyEdits = async (preset: StPresetData | null, why: string): Promise<void> => {
   const updates = dirtyUpdatesOf(preset)
-  if (!preset || !updates.length) return 0
-  try {
-    await setEntryContents(preset.id, updates)
-    for (const u of updates) editBuffers[u.identifier] = u.content
-    toast.success(`已${why}「${preset.name}」的 ${updates.length} 条修改`)
-    return updates.length
-  } catch (error) {
-    toast.error(`未保存的修改写回失败：${error instanceof Error ? error.message : '未知错误'}`)
-    return 0
-  }
+  if (!preset || !updates.length) return
+  await setEntryContents(preset.id, updates)
+  for (const u of updates) editBuffers[u.identifier] = u.content
+  toast.success(`已${why}「${preset.name}」的 ${updates.length} 条修改`)
 }
 
 /**
@@ -345,7 +342,8 @@ const onActiveChange = async () => {
     toast.success(`已切换到「${activePreset.value?.name ?? '（无）'}」`)
   } catch (error) {
     toast.error(error instanceof Error ? error.message : '切换预设失败')
-    // 回到库里真实的激活项：否则下拉会停在一个没生效的值上，越看越像坏了
+    // 回到库里真实的激活项：否则下拉会停在一个没生效的值上，越看越像坏了。
+    // 编辑缓冲不清：写回失败时用户刚打的字还在，可以点「保存修改」重试。
     await refreshPresets()
   }
 }
@@ -430,13 +428,27 @@ const dirtyCount = computed(() => {
 
 /** 切页签 / 关面板前把未保存的编辑存下来（不再用阻塞确认框，见 flushDirtyEdits 的说明） */
 const switchTab = async (key: TabKey) => {
-  if (key !== 'prompt') await flushDirtyEdits(activePreset.value, '保存了')
+  if (key !== 'prompt') {
+    try {
+      await flushDirtyEdits(activePreset.value, '保存了')
+      // entries 内容变了，不刷新的话「未保存」标记和保存按钮会一直挂着
+      await refreshPresets()
+    } catch (error) {
+      toast.error(`未保存的修改写回失败：${error instanceof Error ? error.message : '未知错误'}`)
+      return // 保留缓冲与当前页签，别让用户以为改动已经没了
+    }
+  }
   tab.value = key
 }
 
 const requestClose = async () => {
   if (props.embedded) return
-  await flushDirtyEdits(activePreset.value, '保存了')
+  try {
+    await flushDirtyEdits(activePreset.value, '保存了')
+  } catch (error) {
+    toast.error(`未保存的修改写回失败：${error instanceof Error ? error.message : '未知错误'}`)
+    return // 缓冲还在，关了窗就真找不回来了
+  }
   emit('close')
 }
 
@@ -536,7 +548,9 @@ const onPromptFile = async (evt: Event) => {
           (isPlot ? plotRoot?.name : null) ||
           baseName
       )
-      const { preset: saved, reused } = await savePreset(presetName, parsed.entries, isPlot ? undefined : rawData)
+      // raw 一并传进去做「源文件指纹」：剧情预设里的 EJS 随机表达式每次解析出的
+      // entries 都不同，只靠条目判重会漏，反复导同一份文件还是不断新增。
+      const { preset: saved, reused } = await savePreset(presetName, parsed.entries, rawData)
       // [导入即开启] 内嵌正则的入库已由 savePreset 内部完成（syncEmbeddedRegex），这里只负责提示，
       // 不再二次 importRegexScripts，否则同一份脚本会被写两遍（虽按 id 去重，但日志会重复报数）
       const syncNote = describeRegexSync(saved.regexSync)

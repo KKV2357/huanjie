@@ -153,11 +153,18 @@ function mergeImageIdsFromStore(saveData: any): void {
     }
   }
 
-  // 2) 玩家肖像 / 部位图（存档路径：角色.肖像、角色.身体.部位生图）
+  // 2) 玩家肖像 / 部位图（存档路径：角色.身份.肖像、角色.身体.部位生图）
+  // 主角档案存在「角色.身份」而不是「角色.肖像」：gameStateStore.toSaveData() 里
+  // `角色: { 身份: this.character, 身体: body, ... }`，loadFromSaveData() 也是从
+  // `v3.角色.身份` 读回来。以前这里写 snapshotCharacter.肖像（= 角色.肖像），
+  // 这个字段没有任何人读，等于没合并 —— 回合末尾 loadFromSaveData 照样把刚挂上的肖像抹掉。
   const liveCharacter = gs.character as any;
   const snapshotCharacter = saveData?.角色;
   if (liveCharacter && snapshotCharacter && typeof snapshotCharacter === 'object') {
-    if (liveCharacter.肖像) snapshotCharacter.肖像 = liveCharacter.肖像;
+    const identity = snapshotCharacter.身份;
+    if (liveCharacter.肖像 && identity && typeof identity === 'object') {
+      identity.肖像 = liveCharacter.肖像;
+    }
     const liveBody = (gs.body || {}) as any;
     if (liveBody.部位生图 && snapshotCharacter.身体 && typeof snapshotCharacter.身体 === 'object') {
       snapshotCharacter.身体.部位生图 = cloneDeep(liveBody.部位生图);

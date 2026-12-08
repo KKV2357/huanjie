@@ -187,7 +187,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import { Download, Images, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-vue-next'
 import PageTabs from '@/ui/components/game/PageTabs.vue'
 import EmptyState from '@/ui/components/game/EmptyState.vue'
@@ -461,6 +461,11 @@ onMounted(() => {
 })
 onActivated(() => {
   if (tab.value === 'library') void refreshLibrary()
+})
+// 页面可能是从别的标签页 activate 进来的：那时 tab 还停在 api，onActivated 不刷；
+// 之后玩家点「图像库」标签，同样要读一次，否则看到的是进入页面时的旧列表。
+watch(tab, (value) => {
+  if (value === 'library') void refreshLibrary()
 })
 </script>
 

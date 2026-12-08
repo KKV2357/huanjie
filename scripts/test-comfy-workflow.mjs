@@ -211,6 +211,28 @@ const manual = comfy.applyComfyOverrides({
 })
 check('手动指定节点 id 生效', manual.positiveNodeId === '6' && manual.negativeNodeId === '7')
 
+// 手填 / 换工作流后失效的节点 id 必须回落自动识别，不能静默丢提示词
+const stale = comfy.resolvePromptNodes(apiGraph, { positive: '999', negative: '7' })
+check('失效的正向节点 id 被识别为 stale', stale.stalePositive === true && stale.staleNegative === false)
+check('失效 id 回落到连线自动识别', stale.positiveNodeId === '6' && stale.negativeNodeId === '7',
+  JSON.stringify(stale))
+const recovered = comfy.applyComfyOverrides({
+  graph: apiGraph,
+  prompt: 'recovered prompt',
+  positiveNode: '999',
+})
+check('失效 id 不再让提示词静默丢失',
+  recovered.positiveNodeId === '6' && recovered.graph['6'].inputs.text === 'recovered prompt')
+
+// 连线指向不存在的节点时要报错，不能悄悄跳过
+const brokenGraph = JSON.parse(apiSample)
+brokenGraph['3'].inputs.positive = ['99', 0]
+expectThrow(
+  '连线指向不存在的节点时明确报错',
+  () => comfy.applyComfyOverrides({ graph: brokenGraph, prompt: 'p' }),
+  '不存在',
+)
+
 // 找不到采样节点要报错而不是发出一份坏工作流
 expectThrow(
   '找不到采样节点时报错',
@@ -298,8 +320,8 @@ check('ComfyUI 不强制要密钥', /const needKey = api\.provider !== 'comfyui'
 check('APIConfig 已加 ComfyUI 字段',
   /comfyWorkflow\?: string/.test(store) && /comfyPositiveNode\?: string/.test(store)
   && /comfyCfg\?: number/.test(store))
-check('保存时带上 ComfyUI 字段', /comfyWorkflow: String\(draft\.comfyWorkflow \|\| ''\)\.trim\(\) \|\| undefined/.test(manager))
-check('完全清空工作流时字段真的被清掉', /String\(draft\.comfyWorkflow \|\| ''\)\.trim\(\) \|\| undefined/.test(manager))
+check('保存时带上 ComfyUI 字段', /comfyFields\.comfyWorkflow = String\(draft\.comfyWorkflow \|\| ''\)\.trim\(\) \|\| undefined/.test(manager))
+check('完全清空工作流时字段真的被清掉', /comfyFields\.comfyWorkflow = String\(draft\.comfyWorkflow \|\| ''\)\.trim\(\) \|\| undefined/.test(manager))
 check('生图渠道不再写对话模型兜底', /isImageProvider\(p\) \? '' : 'gpt-6-astra'/.test(manager))
 check('编辑弹窗有示例工作流入口', /fillSampleWorkflow/.test(editor) && /checkWorkflow/.test(editor))
 

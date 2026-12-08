@@ -55,6 +55,12 @@ export interface StPresetData {
    * 仅用于导入后的提示文案，不参与运行时逻辑。
    */
   regexSync?: EmbeddedRegexSync
+  /**
+   * 导入源文件的内容指纹（FNV-1a + 长度）。
+   * 剧情预设里的 EJS 随机表达式每次解析结果不同，光靠 entries 判重会漏；
+   * 指纹取自解析前的原始 JSON，同一份文件必定同指纹。
+   */
+  sourceFingerprint?: string
 }
 
 interface PresetLibrary {
@@ -158,27 +164,44 @@ function uniquePresetName(lib: PresetLibrary, name: string): string {
   return `${base}（${Date.now().toString(36)}）`
 }
 
+/** 把任意 JSON 稳定地序列化成文本（键序由 JSON.parse 保持，够用） */
+function rawTextOf(value: unknown): string {
+  if (value === undefined || value === null) return ''
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return ''
+  }
+}
+
+/** FNV-1a 非加密哈希：几 MB 的原文一次线性扫描，毫秒级，足够判重 */
+function fingerprintOf(text: string): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return `${hash.toString(16).padStart(8, '0')}:${text.length}`
+}
+
 /**
  * 判断「这次导入的是不是库里已经有的那一份」。
  *
- * 用「条目指纹 + 原文长度」比对，不整份字符串比较：一份预设动辄几百 KB，
- * 每次导入都做全量 diff 意义不大，指纹已经足够区分（同一份文件必然同指纹）。
+ * 优先比**解析前原始文件**的指纹：剧情预设里的 EJS 随机表达式每次解析出的
+ * entries 都不一样，用 entries 判重等于没判。老数据没存指纹时退回条目全文哈希，
+ * 不只看首尾 48 字 —— 长文本中间改一个字、总长度不变的情况以前会被误判成重复。
  */
 function samePresetContent(preset: StPresetData, entries: StPresetEntry[], raw?: unknown): boolean {
-  const current = preset.entries.length === entries.length
-  if (!current) return false
-  const sig = (list: StPresetEntry[]) =>
-    list.map((e) => `${e.identifier}\u0001${e.content.length}\u0001${e.content.slice(0, 48)}\u0001${e.content.slice(-48)}`).join('\u0002')
-  if (sig(preset.entries) !== sig(entries)) return false
-  const rawLen = (value: unknown) => {
-    if (value === undefined || value === null) return 0
-    try {
-      return JSON.stringify(value).length
-    } catch {
-      return 0
-    }
+  if (preset.entries.length !== entries.length) return false
+  const incomingRaw = rawTextOf(raw)
+  if (preset.sourceFingerprint && incomingRaw) {
+    return preset.sourceFingerprint === fingerprintOf(incomingRaw)
   }
-  return rawLen(preset.raw) === rawLen(raw)
+  const sig = (list: StPresetEntry[]) => fingerprintOf(
+    list.map((e) => `${e.identifier}\u0001${e.content}\u0001${e.enabled ? 1 : 0}\u0001${e.importable ? 1 : 0}`).join('\u0002')
+  )
+  if (sig(preset.entries) !== sig(entries)) return false
+  return rawTextOf(preset.raw).length === incomingRaw.length
 }
 
 /** 激活预设的启用条目合并写入 presetExtra（游戏拼装管线直接消费） */
@@ -238,41 +261,61 @@ export async function savePreset(
   raw?: unknown
 ): Promise<SavePresetResult> {
   const lib = loadLibrary()
+  const isSt = isStChatPreset(raw)
+  // 指纹取自**解析前**的源文件：剧情预设的 EJS 随机值会让 entries 每次都不同。
+  // 一份预设动辄几百 KB，只序列化一次，别为了算哈希把大对象 stringify 两遍。
+  const fingerprintSource = rawTextOf(raw)
+  const sourceFingerprint = fingerprintSource ? fingerprintOf(fingerprintSource) : undefined
 
   // 1) 同一份内容已经在库里：切过去即可，不新增
   const duplicate = lib.presets.find((p) => samePresetContent(p, entries, raw))
   if (duplicate) {
     lib.activeId = duplicate.id
     saveLibrary(lib)
+    // 重导已存在的预设还要能把正则补回来：用户可能在设置页删过脚本，
+    // 或者脚本被另一份同 id 的预设抢占过归属。以前 duplicate 分支完全不碰正则池。
+    let regexSync = duplicate.regexSync
+    if (isSt) {
+      const synced = syncEmbeddedRegex(raw, 'preset', { presetId: duplicate.id })
+      if (synced?.found) regexSync = synced
+    }
     resyncRegexScope(lib)
     await syncActiveToPromptExtra()
-    return { preset: duplicate, reused: true }
+    const preset = regexSync && regexSync !== duplicate.regexSync
+      ? { ...duplicate, regexSync }
+      : duplicate
+    return { preset, reused: true }
   }
 
-  const isSt = isStChatPreset(raw)
   const presetId = genId()
-  // [预设绑定正则] 预设自带的 regex 在导入时就写进正则池，并打上 presetId 归属。
-  // 开关按**作者写在预设里的** disabled 还原（不是无脑全开），
-  // 二选一的条目（「输入包裹」/「旧用户输入」）才不会同时生效。
-  const regexSync = isSt ? syncEmbeddedRegex(raw, 'preset', { presetId }) : undefined
   const preset: StPresetData = {
     id: presetId,
     name: uniquePresetName(lib, name),
     entries,
     enabled: true,
     importedAt: new Date().toISOString(),
+    ...(sourceFingerprint ? { sourceFingerprint } : {}),
     ...(isSt
       ? {
           raw,
           sampling: extractSampling(raw as Record<string, unknown>),
           regexScripts: extractPresetRegex(raw),
-          ...(regexSync && regexSync.found ? { regexSync } : {})
         }
       : {})
   }
   lib.presets.push(preset)
   lib.activeId = preset.id
+  // 先落库再同步正则：syncEmbeddedRegex 会立刻写正则池，如果随后写库撞配额失败，
+  // 池里就会留下归属到一个「库里不存在的预设」的孤儿脚本，永远跑不到还反复 churn。
   saveLibrary(lib)
+
+  // [预设绑定正则] 预设自带的 regex 在导入时就写进正则池，并打上 presetId 归属。
+  // 开关按**作者写在预设里的** disabled 还原（不是无脑全开），
+  // 二选一的条目（「输入包裹」/「旧用户输入」）才不会同时生效。
+  // 只放进内存供本次提示用，不必再写一次库（写库刚做完）。
+  const regexSync = isSt ? syncEmbeddedRegex(raw, 'preset', { presetId }) : undefined
+  if (regexSync?.found) preset.regexSync = regexSync
+
   // 新预设一导入就是激活态：把别的预设留下的正则关掉，只留这一套。
   // 走 resyncRegexScope 而不是直接 applyPresetRegexScope，才能同时刷新运行时缓存；
   // 否则自动 NSFW 通道切换时会误判「作用域没变」而跳过这次修正。

@@ -261,9 +261,13 @@ const checkWorkflow = () => {
       positive: draft.value.comfyPositiveNode,
       negative: draft.value.comfyNegativeNode,
     })
-    if (!draft.value.comfyPositiveNode && found.positiveNodeId) draft.value.comfyPositiveNode = found.positiveNodeId
-    if (!draft.value.comfyNegativeNode && found.negativeNodeId) draft.value.comfyNegativeNode = found.negativeNodeId
-    comfyCheck.value = `解析通过：${Object.keys(graph).length} 个节点，采样节点 ${found.samplerId || '未找到'}，正向提示词节点 ${found.positiveNodeId || '未找到'}`
+    // 换过工作流后手填的节点 id 可能已经指向别的节点：清掉让它自动识别，
+    // 不然保存后出图时提示词根本注入不进去（写不进节点会被静默跳过）。
+    if (found.stalePositive) draft.value.comfyPositiveNode = ''
+    if (found.staleNegative) draft.value.comfyNegativeNode = ''
+    const staleNote = found.stalePositive || found.staleNegative
+      ? '；原先填的节点 id 已失效，已清空并改为自动识别' : ''
+    comfyCheck.value = `解析通过：${Object.keys(graph).length} 个节点，采样节点 ${found.samplerId || '未找到'}，正向提示词节点 ${found.positiveNodeId || '未找到'}${staleNote}`
     toast.success('工作流解析通过')
   } catch (e) {
     comfyCheck.value = (e as Error).message

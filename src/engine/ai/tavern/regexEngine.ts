@@ -525,11 +525,37 @@ export function syncEmbeddedRegex(
 
     const prev = byId.get(script.id)
     if (prev) {
+      // 酒馆允许不同预设里的脚本用同一个 id（项目自带夹具里就有这种情况）。
+      // 以前这里直接把 __presetId 改写成新预设，等于把脚本从原预设手里抢走：
+      // 切回原预设时作用域过滤判定「不是我的」，那条正则就不跑了。
+      // 老数据没归属（__presetId 为空）时仍按原逻辑认领；已有别的归属则落一份副本。
+      const ownedByOther = !!presetId && !!prev.__presetId && prev.__presetId !== presetId
+      if (ownedByOther) {
+        const cloneId = `${script.id}@${presetId}`
+        if (!byId.has(cloneId)) {
+          const clone: StRegexScript = {
+            ...script,
+            id: cloneId,
+            disabled: authorDisabled,
+            __presetId: presetId,
+            __defaultDisabled: authorDisabled,
+          }
+          merged.push(clone)
+          byId.set(cloneId, clone)
+          added++
+          dirty = true
+          if (clone.disabled) keptOff.push(clone.scriptName)
+          else enabled.push(clone.scriptName)
+        } else {
+          existed++
+        }
+        continue
+      }
       existed++
       // 只补归属信息，不动用户改过的内容与开关
       const patch: StRegexScript = { ...prev }
       let touched = false
-      if (presetId && prev.__presetId !== presetId) {
+      if (presetId && !prev.__presetId) {
         patch.__presetId = presetId
         touched = true
       }

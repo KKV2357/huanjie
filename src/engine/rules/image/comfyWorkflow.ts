@@ -176,11 +176,20 @@ export function parseComfyWorkflow(text: string): ComfyWorkflow {
   return normalizeApiGraph(parsed as Record<string, unknown>);
 }
 
+/** 手填的节点 id 必须真的存在于当前工作流，且看起来是能装文本的节点 */
+function isValidTextNode(graph: ComfyWorkflow, id: string): boolean {
+  const node = graph[id];
+  if (!node || !node.inputs) return false;
+  const inputs = node.inputs as Record<string, unknown>;
+  return ['text', 'text_g', 'text_l'].some((key) => typeof inputs[key] === 'string')
+    || String(node.class_type || '').includes('CLIPTextEncode');
+}
+
 /** 顺着采样节点的 positive / negative 连线找到提示词节点 */
 export function resolvePromptNodes(
   graph: ComfyWorkflow,
   override?: { positive?: string; negative?: string },
-): { samplerId: string; positiveNodeId: string; negativeNodeId: string } {
+): { samplerId: string; positiveNodeId: string; negativeNodeId: string; stalePositive: boolean; staleNegative: boolean } {
   let samplerId = '';
   for (const [id, node] of Object.entries(graph)) {
     const inputs = (node.inputs || {}) as Record<string, unknown>;
@@ -192,9 +201,18 @@ export function resolvePromptNodes(
   const inputs = samplerId ? ((graph[samplerId].inputs || {}) as Record<string, unknown>) : {};
   const fromLink = (value: unknown): string =>
     Array.isArray(value) && value.length ? String(value[0]) : '';
-  const positiveNodeId = String(override?.positive || '').trim() || fromLink(inputs.positive);
-  const negativeNodeId = String(override?.negative || '').trim() || fromLink(inputs.negative);
-  return { samplerId, positiveNodeId, negativeNodeId };
+  // 手动 id 比如「6」在换过工作流后可能已经是另一个节点了。以前直接拿它写 text，
+  // 写不进去就静默跳过 —— 出图完全不用本次提示词，还没任何报错。
+  // 现在失效的手动 id 一律作废，回落到连线自动识别，并把「失效」告诉调用方。
+  const manualPositive = String(override?.positive || '').trim();
+  const manualNegative = String(override?.negative || '').trim();
+  const stalePositive = !!manualPositive && !isValidTextNode(graph, manualPositive);
+  const staleNegative = !!manualNegative && !isValidTextNode(graph, manualNegative);
+  const linkedPositive = fromLink(inputs.positive);
+  const linkedNegative = fromLink(inputs.negative);
+  const positiveNodeId = stalePositive ? linkedPositive : (manualPositive || linkedPositive);
+  const negativeNodeId = staleNegative ? linkedNegative : (manualNegative || linkedNegative);
+  return { samplerId, positiveNodeId, negativeNodeId, stalePositive, staleNegative };
 }
 
 /** 找到承载力（宽高）的潜空间节点 */
@@ -268,7 +286,11 @@ export function applyComfyOverrides(input: ComfyOverrideInput): ComfyOverrideRes
   const writeText = (nodeId: string, text: string | undefined) => {
     if (!nodeId || text === undefined) return;
     const node = graph[nodeId];
-    if (!node || !node.inputs) return;
+    // 宁可报错也不要静默跳过：以前这里直接 return，结果是出了一张和工作室毫无关系的图，
+    // 用户完全不知道提示词根本没发过去。
+    if (!node || !node.inputs) {
+      throw new Error(`提示词节点 ${nodeId} 在当前工作流里不存在（换过工作流？）；请清空渠道里的节点 id 让它自动识别`);
+    }
     // CLIPTextEncode 的文本字段固定叫 text；个别自定义节点用 text_g / text_l
     if (typeof node.inputs.text === 'string') node.inputs.text = text;
     else if (typeof node.inputs.text_g === 'string') node.inputs.text_g = text;

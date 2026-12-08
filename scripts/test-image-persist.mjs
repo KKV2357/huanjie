@@ -91,7 +91,11 @@ check('换档后任务留在待补绑，不丢图', /attachPending[\s\S]{0,200}a
 console.log('\n[三] 结算回写不能抹掉刚挂上的图')
 check('新增合并函数', /function mergeImageIdsFromStore\(saveData: any\): void \{/.test(sys))
 check('合并正文插图 id', /snapshotHistory\[i\]\.imageId = imageId/.test(sys))
-check('合并玩家肖像与部位图', /snapshotCharacter\.肖像 = liveCharacter\.肖像/.test(sys) && /snapshotCharacter\.身体\.部位生图/.test(sys))
+// 主角档案在存档里的路径是「角色.身份」，不是「角色.肖像」——
+// 后者全项目没有任何读取方，写进去等于没合并，结算后肖像照样被旧快照抹掉。
+check('合并玩家肖像写到角色.身份', /identity\.肖像 = liveCharacter\.肖像/.test(sys))
+check('主角部位图仍写角色.身体', /snapshotCharacter\.身体\.部位生图 = cloneDeep\(liveBody\.部位生图\)/.test(sys))
+check('不再写没人读的「角色.肖像」', !/snapshotCharacter\.肖像\s*=/.test(sys))
 check('合并 NPC 肖像与部位图', /target\.肖像 = portrait/.test(sys) && /target\.部位生图 = cloneDeep\(partMap\)/.test(sys))
 
 const loadPositions = []

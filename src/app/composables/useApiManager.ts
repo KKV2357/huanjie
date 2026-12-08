@@ -251,16 +251,19 @@ export function useApiManager() {
     };
     // ComfyUI 专属字段：工作流原文 + 节点覆盖项。空字符串要清成 undefined，
     // 否则「留空自动找」会被一个空字符串顶掉，反而变成找不到节点。
-    const comfyFields = p === 'comfyui'
-      ? {
-          comfyWorkflow: String(draft.comfyWorkflow || '').trim() || undefined,
-          comfyPositiveNode: String(draft.comfyPositiveNode || '').trim() || undefined,
-          comfyNegativeNode: String(draft.comfyNegativeNode || '').trim() || undefined,
-          comfySampler: String(draft.comfySampler || '').trim() || undefined,
-          comfyScheduler: String(draft.comfyScheduler || '').trim() || undefined,
-          comfyCfg: numOrUndef(draft.comfyCfg),
-        }
-      : {};
+    // 非 ComfyUI 渠道要显式写 undefined —— updateAPI 是 {...current, ...updates}，
+    // 只在 draft 里删掉键的话旧值会从 current 里原样复活。
+    const comfyKeys = ['comfyWorkflow', 'comfyPositiveNode', 'comfyNegativeNode', 'comfySampler', 'comfyScheduler', 'comfyCfg'] as const
+    const comfyFields: Pick<Partial<APIConfig>, typeof comfyKeys[number]> = {}
+    for (const key of comfyKeys) comfyFields[key] = undefined
+    if (p === 'comfyui') {
+      comfyFields.comfyWorkflow = String(draft.comfyWorkflow || '').trim() || undefined
+      comfyFields.comfyPositiveNode = String(draft.comfyPositiveNode || '').trim() || undefined
+      comfyFields.comfyNegativeNode = String(draft.comfyNegativeNode || '').trim() || undefined
+      comfyFields.comfySampler = String(draft.comfySampler || '').trim() || undefined
+      comfyFields.comfyScheduler = String(draft.comfyScheduler || '').trim() || undefined
+      comfyFields.comfyCfg = numOrUndef(draft.comfyCfg)
+    }
     if (id) store.updateAPI(id, { ...draft, ...imageNumbers, ...comfyFields, url, apiKey, forceJsonOutput: forceJson });
     else {
       store.addAPI({
