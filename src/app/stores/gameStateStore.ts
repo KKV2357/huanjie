@@ -129,7 +129,7 @@ function cloneMessageForSave(msg: GameMessage): GameMessage {
 
 // 定义各个模块的接口
 interface GameState {
-  // --- V3 元数据/系统字段（随存档保存）---
+// --- V3 元数据/系统字段（随存档保存）---
   saveMeta: any | null;
   onlineState: any | null;
   userSettings: any | null;

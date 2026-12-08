@@ -2,6 +2,13 @@
   <div class="map-page">
     <div ref="containerEl" class="canvas-wrap"></div>
 
+    <!-- 首帧落位前铺一层：WebGL 建上下文 + 画地形那几百毫秒里，画布是一片纯底色，
+         没有任何提示，看起来就像卡死。这里给个明确的「正在载入」 -->
+    <div v-if="!mapReady" class="map-loading">
+      <Loader2 :size="18" class="cc-spin" />
+      <span>载入地图…</span>
+    </div>
+
     <!-- 左上：浮动工具条 -->
     <div class="float toolbar">
       <div class="world">
@@ -327,6 +334,8 @@ const isFaction = (l: any) =>
 // ─── 画布 ───
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const containerEl = ref<HTMLDivElement | null>(null);
+/** 首帧是否已经落位：没落位就压着「载入地图」，别让玩家对着空画布猜 */
+const mapReady = ref(false);
 let manager: GameMapManager | null = null;
 let rendering = false;
 let pageAlive = true;
@@ -474,20 +483,31 @@ const mountCanvas = () => {
 const setup = async () => {
   if (!pageAlive || !containerEl.value || rendering) return;
   rendering = true;
+  mapReady.value = false;
+  const t0 = performance.now();
   try {
     await new Promise((r) => requestAnimationFrame(r));
-    if (!pageAlive || !containerEl.value) return;
+    if (!pageAlive || !containerEl.value) { mapReady.value = true; return; }
     manager?.destroy();
     manager = null;
     const canvas = mountCanvas();
-    if (!canvas) return;
+    if (!canvas) { mapReady.value = true; return; }
     manager = new GameMapManager(canvas, { ...map.mapRenderConfig.value, theme: themeName() });
+    const tInit = performance.now() - t0;
     manager.on('locationClick', onLocationClick);
     manager.on('continentClick', onContinentClick);
     renderData(true);
+    const tDraw = performance.now() - t0;
+    // 用 warn 而不是 log：只有 warning/error 会进 data/logs，用户反馈「卡」时能直接看这段
+    console.warn(
+      `[地图] 首帧耗时 ${tDraw.toFixed(0)}ms（WebGL 初始化 ${tInit.toFixed(0)}ms，数据绘制 ${(tDraw - tInit).toFixed(0)}ms）`
+    );
+    // 等 Pixi 真正把第一帧刷到屏幕上再撤加载层，否则撤早了会先闪一下空底
+    requestAnimationFrame(() => requestAnimationFrame(() => { mapReady.value = true; }));
   } catch (e) {
     manager?.destroy();
     manager = null;
+    mapReady.value = true;
     if (!pageAlive) return;
     const msg = (e as Error).message || '';
     toast.error(/shader|WebGL/.test(msg) ? '地图初始化失败：显卡不支持或 WebGL 被禁用' : `地图初始化失败：${msg}`);
@@ -1091,6 +1111,22 @@ const saveNewPoi = async () => {
 .canvas-wrap {
   position: absolute;
   inset: 0;
+}
+
+/* 载入遮罩：压住画布，等首帧落位再撤。z-index 高于画布、低于浮动工具条 */
+.map-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background: var(--gm-paper-bg);
+  color: var(--cc-text-3);
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  pointer-events: none;
 }
 
 .canvas-wrap canvas {

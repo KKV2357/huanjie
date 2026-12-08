@@ -1,7 +1,11 @@
 <template>
   <div class="formatted-text">
     <template v-for="(part, index) in parsedText" :key="index">
-      <span v-if="part.type !== 'judgement-card'" :class="getPartClass(part.type)">{{ part.content }}</span>
+      <div v-if="part.type === 'dialogue-box'" class="dialogue-box">
+        <p class="db-text">{{ part.content }}</p>
+        <div v-if="part.speaker" class="db-foot"><span class="db-speaker">{{ part.speaker }}</span></div>
+      </div>
+      <span v-else-if="part.type !== 'judgement-card'" :class="getPartClass(part.type)">{{ part.content }}</span>
       <div
         v-else-if="isJudgementData(part.content)"
         class="judgement-card"
@@ -175,7 +179,9 @@ import { extractStreamingNarrative, stripDisplayWrappers } from '@/engine/parse/
 import { containsHtmlSurfacePanel, stripHtmlSurfacePanels } from '@/shared/utils/htmlPanelStrip'
 import { computeJudgementResult } from '@/engine/settle/judgement'
 import { normalizeDialogueQuotes } from '@/engine/parse/dialogueQuotes'
+import { inferSpeaker } from '@/engine/parse/speakerInfer'
 import { getDialogueQuoteStyle } from '@/engine/prompt/dialogueQuotePref'
+import { useTheme } from '@/app/composables/useTheme'
 import { FATE_ATTRIBUTES, FATE_ATTRIBUTE_DESCRIPTIONS } from '@/shared/constants/fateAttributes'
 
 // 直接读唯一数据源，避免这类说明再次与属性系统各说各话
@@ -212,8 +218,29 @@ interface JudgementData {
 }
 
 interface TextPart {
-  type: 'environment' | 'psychology' | 'dialogue' | 'judgement-card' | 'normal' | 'quote' | 'bold' | 'italic'
+  type: 'environment' | 'psychology' | 'dialogue' | 'dialogue-box' | 'judgement-card' | 'normal' | 'quote' | 'bold' | 'italic'
   content: string | JudgementData
+  /** 仅 dialogue-box：框底部的说话人，认不出时留空（不渲染标签） */
+  speaker?: string
+}
+
+/**
+ * 对白要不要画成框。
+ *
+ * 简洁模式（light）保持原来的样子 —— 那里全靠纸面留白和金色字区分，加框反而把
+ * 白纸切成一块一块。日常与黑夜有底色层次，框才压得住。
+ */
+const { resolvedTheme } = useTheme()
+const dialogueFrames = computed(() => resolvedTheme.value !== 'light')
+
+/** 对白是否独占一段：框是块级元素，嵌在句子中间会打断排版，那种就还走行内 */
+const isStandalone = (text: string, start: number, end: number): boolean => {
+  const prevChar = start > 0 ? text[start - 1] : ''
+  // 前边界：段首、换行，或紧跟在「某某：」之后（这也是标准写法）
+  const beforeOk = start === 0 || prevChar === '\n' || prevChar === '：' || prevChar === ':'
+  // 后边界只能是换行或文末：后面还接着叙述的，说明是嵌在句子里的对白
+  const afterOk = end >= text.length || text[end] === '\n'
+  return beforeOk && afterOk
 }
 
 const isJudgementData = (content: string | JudgementData): content is JudgementData => {
@@ -512,7 +539,7 @@ const stripStreamingJudgement = (text: string): string => {
     .trimEnd()
 }
 
-const parsedText = computed(() => {
+const parsedText = computed<TextPart[]>(() => {
   const parts: TextPart[] = []
   // 渲染层兜底：旧存档可能已经把 <content> 之类的包裹标签存进去了，
   // 这里再剥一次，保证正文开头/结尾不露出标签（只剥外壳，不套自定义替换规则）。
@@ -543,10 +570,12 @@ const parsedText = computed(() => {
 
   const processedText = normalizeDialogueQuotes(
     repairCommonAIFormat(normalizedText)
-      // 段间距压到与行距一致：正文容器是 white-space: pre-wrap，
-      // 原来的空行（\n\n）会额外多出整整一行，看起来是行距的两倍。
-      // 压成单个换行后，段落之间就只有一行行距的间隔。
-      .replace(/\n{2,}/g, '\n'),
+      // 每个换行都当段落分隔：正文顶格排版，段落之间必须空一行才看得出分段。
+      // 模型有时用 \n、有时用 \n\n，这里统一成恰好一个空行。
+      .replace(/\n+/g, '\n\n')
+      .replace(/^\n+|\n+$/g, '')
+      // 模型写中文爱在段首敲两个全角空格当缩进，不去掉的话顶格就等于没改
+      .replace(/^[\t \u3000]+/gm, ''),
     // [对话引号] 旧存档里两种引号可能混着写；渲染前按设置里选的那一种收口。
     // 新写的正文在落库时已经统一过一次，这里是老存档与二次渲染的兜底。
     getDialogueQuoteStyle(),
@@ -715,6 +744,17 @@ const parsedText = computed(() => {
           const wrapEnd = nextMarker.wrapEnd ?? '〕'
           parts.push({ type: 'normal', content: `${wrapStart}${markedContent}${wrapEnd}` })
         }
+      } else if (
+        dialogueFrames.value &&
+        (nextMarker.type === 'dialogue' || nextMarker.type === 'quote') &&
+        isStandalone(processedText, nextMarker.start, nextMarker.end)
+      ) {
+        // 独占一段的对白画成框，框底下挂说话人（认不出就不挂）
+        parts.push({
+          type: 'dialogue-box',
+          content: processedText.slice(nextMarker.start, nextMarker.end),
+          speaker: inferSpeaker(processedText.slice(0, nextMarker.start)),
+        })
       } else {
         parts.push({
           type: nextMarker.type,
@@ -726,7 +766,21 @@ const parsedText = computed(() => {
     currentIndex = nextMarker.end
   }
 
-  return parts.length > 0 ? parts : [{ type: 'normal', content: text }]
+  // 框是块级元素，自己带上下外边距；正文容器是 pre-wrap，框两侧那颗换行符
+  // 会额外顶出一整行空白，把框和叙述拉得很开。这里把它们收掉。
+  for (let i = 0; i < parts.length; i += 1) {
+    if (parts[i].type !== 'dialogue-box') continue
+    const prev = parts[i - 1]
+    if (prev && prev.type !== 'dialogue-box' && typeof prev.content === 'string') {
+      prev.content = prev.content.replace(/\n+$/, '')
+    }
+    const next = parts[i + 1]
+    if (next && next.type !== 'dialogue-box' && typeof next.content === 'string') {
+      next.content = next.content.replace(/^\n+/, '')
+    }
+  }
+
+  return parts.length > 0 ? parts : [{ type: 'normal', content: text } as TextPart]
 })
 
 const getPartClass = (type: string) => {
@@ -795,7 +849,8 @@ const parseDetailSource = (detail: string) => {
   white-space: pre-wrap;
   word-wrap: break-word;
   text-align: justify;
-  text-indent: 2em;
+  /* 顶格排版：段与段之间只靠行距分隔，不缩首字 */
+  text-indent: 0;
   line-height: inherit;
 }
 
@@ -833,6 +888,55 @@ const parseDetailSource = (detail: string) => {
 
 .text-italic {
   color: var(--cc-text-2);
+}
+
+/* ============================================================
+   对白框
+   一段独立成行的对白：纸色浅底 + 左侧压一道金线，框底挂说话人。
+   底色刻意比正文只高一层（--gm-block-2），整段读下来不抢叙述。
+   ============================================================ */
+.dialogue-box {
+  /* 框两侧的换行已被裁掉，外边距要顶出一个空行的高度，才和段落间距一致 */
+  margin: calc(1em * var(--narrative-leading, 2)) 0;
+  padding: 0.7rem 0.95rem 0.55rem;
+  border: 1px solid var(--cc-border);
+  /* 左侧金线跟随对白字色，三套主题各自成立；直接写死金色在白瓷层里会糊成灰 */
+  border-left: 3px solid color-mix(in srgb, var(--gm-text-dialogue) 55%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--gm-text-dialogue) 9%, transparent);
+  /* 外层不缩进，缩进交给框里的文字，否则整块会往右挪 */
+  text-indent: 0;
+  text-align: justify;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.db-text {
+  margin: 0;
+  /* 跟正文一样顶格，否则框内的字会比框外多缩两格，看着像缩进错位 */
+  text-indent: 0;
+  color: var(--gm-text-dialogue);
+  font-weight: 500;
+  line-height: inherit;
+}
+
+.db-foot {
+  display: flex;
+  margin-top: 0.45rem;
+  text-indent: 0;
+}
+
+.db-speaker {
+  display: inline-block;
+  padding: 0.08rem 0.5rem;
+  border: 1px solid var(--cc-border);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--gm-text-dialogue) 4%, transparent);
+  color: var(--cc-text-3);
+  font-size: 0.75rem;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  line-height: 1.7;
 }
 
 /* ============================================================

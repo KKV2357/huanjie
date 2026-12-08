@@ -59,6 +59,7 @@ import GalleryPage from '@/ui/views/game/GalleryPage.vue';
 import GallerySettingsView from '@/ui/views/GallerySettingsView.vue';
 import LogsPage from '@/ui/views/game/LogsPage.vue';
 import LogSettingsView from '@/ui/views/LogSettingsView.vue';
+import SharePage from '@/ui/views/game/SharePage.vue';
 
 const routes = [
   {
@@ -225,6 +226,12 @@ const routes = [
         path: 'import',
         name: 'PresetImport',
         component: ImportPage,
+      },
+      {
+        // 创意共享：同意后后台静默上传自定义内容（见 useCreativeShare）
+        path: 'share',
+        name: 'CreativeShare',
+        component: SharePage,
       },
     ],
   },

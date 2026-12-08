@@ -1882,7 +1882,8 @@ onMounted(async () => {
   font-size: var(--narrative-size, 17px);
   line-height: var(--narrative-leading, 2);
   letter-spacing: 0.04em;
-  text-indent: 2em;
+  /* 与正文一致：顶格，不缩首字 */
+  text-indent: 0;
   color: var(--cc-text);
 }
 

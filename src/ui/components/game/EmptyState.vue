@@ -35,4 +35,9 @@ withDefaults(defineProps<{ glyph?: string; title: string; desc?: string; compact
   gap: 0.5rem;
   margin-top: 0.4rem;
 }
+
+/* 传空 glyph 就是不要那个大字：伪元素没法 v-if，只能在这里按住 */
+.empty-state[data-glyph='']::before {
+  display: none;
+}
 </style>

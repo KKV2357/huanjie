@@ -28,7 +28,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { Package, User, Users, BookOpen, Brain, Map, Save, Settings, Home, Bell, Database, Plug, Images, LogOut, FolderInput, ScrollText } from 'lucide-vue-next';
+import { Package, User, Users, BookOpen, Brain, Map, Save, Settings, Home, Bell, Database, Plug, Images, LogOut, FolderInput, Share2, ScrollText } from 'lucide-vue-next';
 import { useCharacterStore } from '@/app/stores/characterStore';
 import { toast } from '@/shared/utils/toast';
 import { useUIStore } from '@/app/stores/uiStore';
@@ -93,6 +93,8 @@ const navSections = computed<Array<{ title: string; short: string; items: NavIte
     // [第 40 轮] 改成页内页（/game/import），与 API 管理等一致，不再弹窗
     { key: 'import', label: '预设导入', desc: '世界书 / 预设 / 地图导入', icon: FolderInput, path: '/game/import', onClick: () => router.push('/game/import') },
     { key: 'api', label: 'API管理', desc: '多API配置', icon: Plug, path: '/game/api-management', onClick: handleAPIManagement },
+    // [创意共享] 首次进入弹同意门；确认一次后直接进入并后台静默上传（见 useCreativeShare）
+    { key: 'share', label: '创意共享', desc: '共享自定义创作内容', icon: Share2, path: '/game/share', onClick: handleCreativeShare },
     { key: 'settings', label: '系统设置', desc: '偏好设置', icon: Settings, path: '/game/settings', onClick: handleSettings },
     // 运行日志：查看并导出近期记录，排查问题时用（不需要角色数据）
     { key: 'logs', label: '运行日志', desc: '查看并导出近期运行记录', icon: ScrollText, path: '/game/logs', onClick: () => router.push('/game/logs') },
@@ -186,6 +188,10 @@ const handleSettings = () => {
 
 const handleAPIManagement = () => {
   router.push('/game/api-management');
+};
+
+const handleCreativeShare = () => {
+  router.push('/game/share');
 };
 
 const handleGameVariables = () => {

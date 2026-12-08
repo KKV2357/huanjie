@@ -291,7 +291,9 @@ export class GameMapManager {
         width: canvasWidth,
         height: canvasHeight,
         backgroundColor: config.backgroundColor ?? this.palette.bg,
-        antialias: true,
+        // 抗锯齿是这块画布上最贵的一项：满屏 MSAA 叠加 resolution 倍率，集显首帧能吃掉几百毫秒。
+        // 地图全是矢量多边形与描边，高分屏（dpr≥1.5）本来就看不出锯齿，只在 1x 屏上开。
+        antialias: (window.devicePixelRatio || 1) <= 1,
         resolution: Math.min(window.devicePixelRatio || 1, 2), // 限制最大分辨率避免shader问题
         autoDensity: true,
         eventMode: 'none', // 禁用 PixiJS 内置事件系统

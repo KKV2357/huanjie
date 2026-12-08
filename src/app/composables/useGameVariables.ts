@@ -62,6 +62,12 @@ export function useGameVariables() {
       return { __error: (e as Error).message || '存档读不出来' };
     }
     const slot = cs.activeSaveSlot;
+    // 「系统.联机」是早期预留字段（本作是单机），列在面板里只会让人以为有联网功能，
+    // 摘掉不显示；存档里原样保留，不改数据本身。
+    const systemView: Record<string, unknown> = {
+      ...(v3.系统 && typeof v3.系统 === 'object' ? v3.系统 : {}),
+    };
+    delete systemView.联机;
     const view: Record<string, any> = {
       元数据: {
         ...(v3.元数据 && typeof v3.元数据 === 'object' ? v3.元数据 : {}),
@@ -73,7 +79,7 @@ export function useGameVariables() {
       角色: v3.角色,
       社交: v3.社交,
       世界: v3.世界,
-      系统: v3.系统,
+      系统: systemView,
     };
     return view;
   });

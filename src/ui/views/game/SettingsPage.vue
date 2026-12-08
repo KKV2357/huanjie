@@ -47,6 +47,90 @@
         </section>
       </div>
 
+      <!-- 账号 -->
+      <div v-else-if="tab === 'account'" class="cards">
+        <!-- 未登录：注册 / 登录 -->
+        <section v-if="!acct.isLoggedIn.value" class="card">
+          <h4 class="c-name">登录 / 注册</h4>
+          <p class="c-desc">账号可用中文（至少 2 个汉字）或英文字母与数字（至少 6 位），最长 18 位；密码 6–18 位，只能用英文字母和数字。没有账号时点「注册」会直接创建并登录。</p>
+          <form class="inline acct-form" @submit.prevent="onLogin">
+            <input
+              v-model="acctInput"
+              class="gm-field grow"
+              maxlength="18"
+              autocomplete="username"
+              placeholder="账号"
+              aria-label="账号"
+            />
+            <input
+              v-model="pwdInput"
+              class="gm-field grow"
+              type="password"
+              maxlength="18"
+              autocomplete="current-password"
+              placeholder="密码"
+              aria-label="密码"
+            />
+            <button type="submit" class="cc-btn small primary" :disabled="acctBusy">
+              <LogIn :size="14" /><span>{{ acctBusy ? '处理中…' : '登录' }}</span>
+            </button>
+            <button type="button" class="cc-btn small" :disabled="acctBusy" @click="onRegister">
+              <UserPlus :size="14" /><span>注册</span>
+            </button>
+          </form>
+          <p v-if="acctError" class="acct-error">{{ acctError }}</p>
+          <p class="c-desc">账号用于区分「是不是同一个人上传的内容」与云端存档；密码只以加盐散列形式保存，服务器不存明文。</p>
+        </section>
+
+        <!-- 已登录 -->
+        <template v-else>
+          <section class="card">
+            <div class="c-row">
+              <div>
+                <h4 class="c-name">当前账号</h4>
+                <p class="c-desc">已登录：<b class="acct-name">{{ acct.account.value }}</b></p>
+                <p class="c-desc">怀疑账号在别的设备上没退干净、或者令牌可能泄露时，点「退出所有设备」，所有设备都会掉线，再用密码重新登录。</p>
+              </div>
+              <div class="acct-btns">
+                <button type="button" class="cc-btn small" :disabled="acctBusy" @click="onLogoutAll">
+                  <LogOut :size="14" /><span>退出所有设备</span>
+                </button>
+                <button type="button" class="cc-btn small danger" @click="onLogout">退出登录</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="c-row">
+              <div>
+                <h4 class="c-name">云端存档同步</h4>
+                <p class="c-desc">开启后，可在「存档」页把角色存档上传到云端；换设备时登录同一账号即可拉回</p>
+              </div>
+              <label class="gm-switch">
+                <input type="checkbox" :checked="acct.cloudSync.value" aria-label="云端存档同步" @change="onToggleCloudSync" />
+                <span></span>
+              </label>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="c-row">
+              <div>
+                <h4 class="c-name">参加创意共享</h4>
+                <p class="c-desc">
+                  同意后，你创建或修改的自定义世界、出身、词条、伙伴会<strong>自动</strong>上传到开发者服务器，用于改善游戏内容；
+                  上传内容<strong>不包括</strong> API 密钥、账号配置与存档进度。随时可在此关闭，关闭后不再上传新内容
+                </p>
+              </div>
+              <label class="gm-switch">
+                <input type="checkbox" :checked="share.consent.value === 'agreed'" aria-label="参加创意共享" @change="onToggleShare" />
+                <span></span>
+              </label>
+            </div>
+          </section>
+        </template>
+      </div>
+
       <!-- 阅读 -->
       <div v-else-if="tab === 'reading'" class="reading">
         <div class="cards">
@@ -310,10 +394,14 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { useRouter } from 'vue-router';
-import { Check, Download, FileText,  Moon, Mountain, Replace, RotateCcw, Save, Sun, Trash2, Upload } from 'lucide-vue-next';
+import { useRoute, useRouter } from 'vue-router';
+import { Check, Download, FileText,  Moon, Mountain, Replace, RotateCcw, Save, Sun, Trash2, Upload, LogIn, LogOut, UserPlus } from 'lucide-vue-next';
 import { useGameSettings } from '@/app/composables/useGameSettings';
 import { usePageActions } from '@/app/composables/usePageActions';
+import { useCloudAccount } from '@/app/composables/useCloudAccount';
+import { useCreativeShare } from '@/app/composables/useCreativeShare';
+import { toast } from '@/shared/utils/toast';
+import { confirmDialog } from '@/app/composables/useDialog';
 import type { ThemePreference } from '@/app/composables/useTheme';
 import { useUIStore } from '@/app/stores/uiStore';
 import TavernCompatPanel from '@/ui/components/dashboard/TavernCompatPanel.vue';
@@ -355,13 +443,23 @@ const QUOTES: { value: DialogueQuoteStyle; label: string }[] = [
 ];
 
 const router = useRouter();
+const route = useRoute();
 const ui = useUIStore();
 const s = useGameSettings();
 const set = s.settings;
 
-const tab = ref<'display' | 'reading' | 'tavern' | 'database' | 'chains' | 'review' | 'scripts' | 'game' | 'advanced'>('display');
+const TAB_KEYS = ['display', 'account', 'reading', 'tavern', 'database', 'chains', 'review', 'scripts', 'game', 'advanced'] as const;
+type TabKey = (typeof TAB_KEYS)[number];
+/** 支持外部跳转带 ?tab=account（存档页云同步、创意共享登录引导） */
+const initialTab = (): TabKey => {
+  const q = route.query.tab;
+  return typeof q === 'string' && (TAB_KEYS as readonly string[]).includes(q) ? (q as TabKey) : 'display';
+};
+
+const tab = ref<TabKey>(initialTab());
 const tabs = computed(() => [
   { key: 'display', label: '显示' },
+  { key: 'account', label: '账号' },
   { key: 'reading', label: '阅读' },
   { key: 'tavern', label: '酒馆兼容' },
   { key: 'database', label: '剧情数据库' },
@@ -371,6 +469,90 @@ const tabs = computed(() => [
   { key: 'game', label: '游戏' },
   { key: 'advanced', label: '高级', count: s.enabledRuleCount.value || null },
 ]);
+
+// ---------------- 账号面板 ----------------
+const acct = useCloudAccount();
+const share = useCreativeShare();
+const acctInput = ref('');
+const pwdInput = ref('');
+const acctBusy = ref(false);
+const acctError = ref('');
+
+async function onLogin() {
+  if (acctBusy.value) return;
+  acctBusy.value = true;
+  acctError.value = '';
+  try {
+    const r = await acct.login(acctInput.value, pwdInput.value);
+    if (!r.ok) {
+      acctError.value = r.error || '登录失败';
+      return;
+    }
+    pwdInput.value = '';
+    toast.success(`已登录：${r.account}`);
+  } finally {
+    acctBusy.value = false;
+  }
+}
+
+async function onRegister() {
+  if (acctBusy.value) return;
+  acctBusy.value = true;
+  acctError.value = '';
+  try {
+    const r = await acct.register(acctInput.value, pwdInput.value);
+    if (!r.ok) {
+      acctError.value = r.error || '注册失败';
+      return;
+    }
+    pwdInput.value = '';
+    toast.success(`账号已创建并登录：${r.account}`);
+  } finally {
+    acctBusy.value = false;
+  }
+}
+
+async function onLogout() {
+  const ok = await confirmDialog({
+    title: '退出登录',
+    message: '退出后云端同步与创意共享会上传停止，本机存档不受影响。确定退出？',
+    confirmText: '退出',
+    danger: true,
+  });
+  if (!ok) return;
+  await acct.logout();
+  toast.info('已退出登录');
+}
+
+async function onLogoutAll() {
+  const ok = await confirmDialog({
+    title: '退出所有设备',
+    message: '这个账号在所有设备上的登录都会失效，每台设备（包括当前这台）都要用密码重新登录。继续？',
+    confirmText: '全部退出',
+    danger: true,
+  });
+  if (!ok) return;
+  await acct.logoutAll();
+  toast.success('已退出所有设备');
+}
+
+function onToggleCloudSync(e: Event) {
+  const on = (e.target as HTMLInputElement).checked;
+  acct.setCloudSync(on);
+  toast.success(on ? '已开启云端同步，可到「存档」页上传' : '已关闭云端同步');
+}
+
+function onToggleShare(e: Event) {
+  const input = e.target as HTMLInputElement;
+  if (input.checked) {
+    share.agree();
+    toast.success('已加入创意共享');
+  } else {
+    share.leave();
+    input.checked = false;
+    toast.info('已退出创意共享，不再上传新内容');
+  }
+}
 
 const newName = ref('');
 const rename = async () => {
@@ -535,6 +717,33 @@ usePageActions([
 
 .length-field .unit {
   color: var(--cc-text-3);
+}
+
+/* ---------- 账号面板 ---------- */
+.acct-form {
+  margin-top: 0.55rem;
+}
+
+.acct-form .gm-field {
+  min-width: 140px;
+}
+
+.acct-error {
+  margin: 0.5rem 0 0;
+  font-size: 12.5px;
+  color: color-mix(in srgb, var(--cc-danger) 85%, var(--cc-text));
+}
+
+.acct-name {
+  color: var(--cc-gold);
+  letter-spacing: 0.08em;
+}
+
+.acct-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  flex: none;
 }
 
 .length-note {
@@ -769,7 +978,8 @@ usePageActions([
   font-size: var(--narrative-size, 17px);
   line-height: var(--narrative-leading, 2);
   letter-spacing: 0.04em;
-  text-indent: 2em;
+  /* 与正文一致：顶格，不缩首字 */
+  text-indent: 0;
   color: var(--cc-text);
 }
 

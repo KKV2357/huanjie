@@ -204,7 +204,7 @@
               </template>
             </footer>
           </div>
-          <EmptyState v-else glyph="囊" title="选择一件物品" desc="点选左侧格子查看详情，右键直接装备" compact />
+          <EmptyState v-else glyph="" title="选择一件物品" desc="点选左侧格子查看详情，右键直接装备" compact />
         </template>
       </ListDetail>
     </div>

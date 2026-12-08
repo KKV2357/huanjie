@@ -106,6 +106,56 @@
         </section>
 
         <section class="side-sec">
+          <h4 class="gm-label">云端存档同步</h4>
+          <div class="gm-form-row">
+            <div class="gm-form-info">
+              <span class="gm-form-name">开启云端同步</span>
+              <span class="gm-form-desc">
+                {{ acct.isLoggedIn.value ? `已登录：${acct.account.value}` : '未登录，勾选后将前往设置登录' }}
+              </span>
+            </div>
+            <label class="gm-switch">
+              <input type="checkbox" :checked="acct.cloudSync.value && acct.isLoggedIn.value" aria-label="开启云端同步" @change="onToggleCloud" />
+              <span></span>
+            </label>
+          </div>
+          <template v-if="acct.isLoggedIn.value && acct.cloudSync.value">
+            <div class="ops">
+              <button type="button" class="cc-btn small primary" :disabled="busy" @click="onPushCloud">
+                <CloudUpload :size="14" /><span>上传到云端</span>
+              </button>
+              <button type="button" class="cc-btn small" :disabled="busy" @click="refreshCloud">
+                <RefreshCw :size="14" /><span>刷新</span>
+              </button>
+            </div>
+            <p class="side-note">
+              云端存档 {{ cloudItems.length }}/{{ CLOUD_SLOTS }} · 已用 {{ fmtSize(cloudUsed) }} / {{ CLOUD_TOTAL_MB }} MB
+              （三份合计不超过 {{ CLOUD_TOTAL_MB }} MB）。份数满了、或剩的空间装不下这份，都要先删掉一份才能再传。
+            </p>
+            <p class="side-note">
+              注意：两台设备同时上传时，后传的会覆盖前一次的结果，建议一台传完再换另一台。
+            </p>
+            <ul v-if="cloudItems.length" class="cloud-list">
+              <li v-for="it in cloudItems" :key="it.id" class="cloud-row">
+                <div class="cloud-side">
+                  <span class="cloud-title">{{ it.label || '未命名存档' }}</span>
+                  <span class="cloud-sub">
+                    {{ fmtTime(it.updatedAt) }} · {{ it.saveCount }} 个存档 · {{ fmtSize(it.size) }}
+                  </span>
+                </div>
+                <div class="cloud-acts">
+                  <button type="button" class="cc-btn tiny" :disabled="busy" @click="onRestoreItem(it)">恢复</button>
+                  <button type="button" class="cc-btn tiny danger" :disabled="busy" @click="onDeleteItem(it)">删除</button>
+                </div>
+              </li>
+            </ul>
+            <p v-else class="side-note">云端还没有存档，点「上传到云端」存第一份。</p>
+            <p class="side-note">{{ cloudMeta }}</p>
+          </template>
+          <p v-else class="side-note">开启后可把当前角色的存档传到云端，换设备登录同一账号即可拉回；只上传存档正文，不含 API 密钥与账号配置。</p>
+        </section>
+
+        <section class="side-sec">
           <h4 class="gm-label">存档操作</h4>
           <div class="ops">
             <button type="button" class="cc-btn small" :disabled="busy" @click="run(exportCharacter)"><UserRound :size="14" /><span>导出角色</span></button>
@@ -150,14 +200,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import {
-  Download, FileCode, FileText, History, PackageOpen, Pencil, Play, Plus, RefreshCw, Save, Trash2, TriangleAlert, Upload, UserRound, Wrench,
+  CloudDownload, CloudUpload, Download, FileCode, FileText, History, PackageOpen, Pencil, Play, Plus, RefreshCw, Save, Trash2, TriangleAlert, Upload, UserRound, Wrench,
 } from 'lucide-vue-next';
 import type { SaveSlot } from '@/schema/game';
 import { useCharacterStore } from '@/app/stores/characterStore';
 import { useGameStateStore } from '@/app/stores/gameStateStore';
 import { useSaveManager } from '@/app/composables/useSaveManager';
+import { useCloudAccount, CLOUD_SLOTS, type CloudItemMeta } from '@/app/composables/useCloudAccount';
 import { usePageActions } from '@/app/composables/usePageActions';
 import { askText, confirmDialog } from '@/app/composables/useDialog';
 import { formatRealmWithStage } from '@/engine/rules/technique/realmUtils';
@@ -172,6 +224,8 @@ defineOptions({ name: 'SavePage' });
 const cs = useCharacterStore();
 const gs = useGameStateStore();
 const sm = useSaveManager();
+const acct = useCloudAccount();
+const router = useRouter();
 
 const charName = computed(() => String((gs.character as any)?.名字 || sm.profile.value?.角色?.名字 || '无名'));
 const realmText = computed(() => formatRealmWithStage((gs.attributes as any)?.境界));
@@ -232,6 +286,162 @@ const run = async (fn: () => Promise<unknown>) => {
     busy.value = false;
   }
 };
+
+// ─── 云端同步 ───
+const cloudMeta = ref('');
+const cloudItems = ref<CloudItemMeta[]>([]);
+
+/** 单账号三份总量上限，与服务端 MAX_CLOUD_TOTAL 保持一致 */
+const CLOUD_TOTAL_MB = 18;
+const cloudUsed = computed(() => cloudItems.value.reduce((sum, it) => sum + (it.size || 0), 0));
+
+const fmtTime = (ms: number) => new Date(ms).toLocaleString('zh-CN', { hour12: false });
+const fmtSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/** 拉云端列表（只取元信息） */
+async function refreshCloud() {
+  if (!acct.isLoggedIn.value) return;
+  const r = await acct.listCloud();
+  if (!r.ok) {
+    if (r.error && r.error !== '尚未登录') cloudMeta.value = r.error;
+    return;
+  }
+  cloudItems.value = r.items ?? [];
+  if (!cloudItems.value.length) cloudMeta.value = '';
+}
+
+/** 未登录就跳设置页登录；已登录才真正切换开关 */
+function onToggleCloud(e: Event) {
+  const input = e.target as HTMLInputElement;
+  if (!acct.isLoggedIn.value) {
+    input.checked = false;
+    toast.info('云端同步需要先登录账号，正在前往设置');
+    void router.push({ path: '/game/settings', query: { tab: 'account' } });
+    return;
+  }
+  acct.setCloudSync(input.checked);
+  toast.success(input.checked ? '已开启云端同步' : '已关闭云端同步');
+  if (input.checked) run(refreshCloud);
+}
+
+const currentCharId = () => (cs.rootState.当前激活存档?.角色ID as string | undefined) ?? '';
+
+/** 收集当前角色的全部存档（内存里没正文的从 IndexedDB 取） */
+async function collectSavesForCloud(): Promise<SaveSlot[]> {
+  const profile = sm.profile.value;
+  const charId = currentCharId();
+  if (!profile || !charId) return [];
+  const { loadSaveDataStrict } = await import('@/platform/storage/indexedDBManager');
+  const out: SaveSlot[] = [];
+  for (const [key, slot] of Object.entries(profile.存档列表 ?? {})) {
+    let data = (slot as SaveSlot | undefined)?.存档数据;
+    if (!data) data = (await loadSaveDataStrict(charId, key).catch(() => null)) as SaveSlot['存档数据'];
+    out.push({ ...(slot as SaveSlot), 存档名: key, 存档数据: data ?? null });
+  }
+  return out;
+}
+
+const onPushCloud = () => run(async () => {
+  const charId = currentCharId();
+  if (!charId) throw new Error('当前没有激活的角色');
+  // 先同步一次列表，避免拿着过期数量去撞服务端上限
+  await refreshCloud();
+  if (cloudItems.value.length >= CLOUD_SLOTS) {
+    toast.warning(`云端已有 ${CLOUD_SLOTS} 份存档（上限），请先删除一份再上传`, { duration: 4500 });
+    return;
+  }
+  const saves = await collectSavesForCloud();
+  if (!saves.length) throw new Error('没有可上传的存档');
+
+  const payload = {
+    characterId: charId,
+    characterName: sm.profile.value?.角色?.名字,
+    saves,
+    exportedAt: new Date().toISOString(),
+  };
+  const label = sm.profile.value?.角色?.名字 || '';
+
+  // 本地先按字节算一遍：份数没满但总量不够时，直接告诉玩家要删别的云存档，不必白传一次
+  const estimate = new TextEncoder().encode(JSON.stringify({ payload, label })).length;
+  if (cloudUsed.value + estimate > CLOUD_TOTAL_MB * 1024 * 1024) {
+    toast.warning(
+      `这份存档约 ${fmtSize(estimate)}，云端已占 ${fmtSize(cloudUsed.value)}，合计会超过 ${CLOUD_TOTAL_MB} MB。请先删除其他云存档再上传。`,
+      { duration: 6000 },
+    );
+    return;
+  }
+
+  const r = await acct.pushCloud(payload, label);
+  if (!r.ok) {
+    if (r.code === 'CLOUD_LIMIT') {
+      toast.warning(r.error || `云端存档已达 ${CLOUD_SLOTS} 份上限，请先删除一份`);
+      await refreshCloud();
+      return;
+    }
+    if (r.code === 'CLOUD_TOTAL') {
+      // 份数没满，但三份加起来会顶穿 18 MB：明确告诉玩家要删别的云存档
+      toast.warning(
+        r.error ||
+          `这份存档会让云端总量超过 ${CLOUD_TOTAL_MB} MB，请先删除其他云存档再上传`,
+        { duration: 6000 },
+      );
+      return;
+    }
+    throw new Error(r.error || '上传失败');
+  }
+  cloudMeta.value = `上次上传：${fmtTime(r.updatedAt ?? Date.now())} · ${fmtSize(r.size ?? 0)} · ${saves.length} 个存档`;
+  await refreshCloud();
+  toast.success(`已上传 ${saves.length} 个存档到云端（${r.count ?? cloudItems.value.length}/${CLOUD_SLOTS}）`);
+});
+
+const onRestoreItem = async (it: CloudItemMeta) => {
+  let r: Awaited<ReturnType<typeof acct.getCloudItem>>;
+  try {
+    r = await acct.getCloudItem(it.id);
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : '拉取失败');
+    return;
+  }
+  if (!r.ok || !r.data) {
+    toast.error(r.error || '云端没有这份存档');
+    return;
+  }
+  const saves = r.data.payload?.saves ?? [];
+  const ok = await confirmDialog({
+    title: '从云端恢复',
+    message: `这份存档上传于 ${fmtTime(r.data.updatedAt)}，共 ${saves.length} 个。恢复会作为新存档导入（同名自动加后缀），不会覆盖本机现有存档。继续？`,
+    confirmText: '恢复',
+  });
+  if (!ok) return;
+  await run(async () => {
+    const charId = currentCharId();
+    if (!charId) throw new Error('当前没有激活的角色');
+    for (const slot of saves) await cs.importSave(charId, slot as SaveSlot);
+    await cs.loadSaves();
+    toast.success(`已从云端导入 ${saves.length} 个存档`);
+  });
+};
+
+const onDeleteItem = async (it: CloudItemMeta) => {
+  const ok = await confirmDialog({
+    title: '删除云存档',
+    message: `将删除云端这一份（${fmtTime(it.updatedAt)}，${it.saveCount} 个存档）。删除后无法恢复，本机存档不受影响。`,
+    confirmText: '删除',
+    danger: true,
+  });
+  if (!ok) return;
+  await run(async () => {
+    const r = await acct.deleteCloudItem(it.id);
+    if (!r.ok) throw new Error(r.error || '删除失败');
+    await refreshCloud();
+    toast.success(`已删除，云端剩余 ${r.count ?? cloudItems.value.length}/${CLOUD_SLOTS} 份`);
+  });
+};
+
+// 进页面时若已登录且开着同步，顺手拉一次云端列表
+onMounted(() => {
+  if (acct.isLoggedIn.value && acct.cloudSync.value) void refreshCloud();
+});
 
 const quickSave = () => run(async () => {
   const saved = await cs.saveCurrentGame({ notifyIfNoActive: true });
@@ -590,6 +800,58 @@ usePageActions(() => [
 
 :deep(.cloud-meta) {
   color: var(--cc-text-3);
+}
+
+/* ---------- 云端存档列表 ---------- */
+.cloud-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cloud-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--cc-line-1);
+  border-radius: 6px;
+  background: var(--cc-bg-2);
+}
+
+.cloud-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.cloud-title {
+  font-size: 12.5px;
+  color: var(--cc-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloud-sub {
+  font-size: 11px;
+  color: var(--cc-text-3);
+}
+
+.cloud-acts {
+  display: flex;
+  gap: 0.25rem;
+  flex: none;
+}
+
+.cloud-acts .cc-btn.tiny {
+  padding: 0.1rem 0.4rem;
+  font-size: 11.5px;
 }
 
 /* ---------- 侧栏 ---------- */
