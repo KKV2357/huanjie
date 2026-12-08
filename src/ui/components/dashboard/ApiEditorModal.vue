@@ -53,6 +53,28 @@
           </div>
 
           <label class="cc-field"><span class="cc-field-label">API 地址</span><input v-model="draft.url" class="cc-input" :placeholder="providerPreset(draft.provider as APIProvider)?.url" /></label>
+
+          <div v-if="showImageFields && draft.provider !== 'comfyui'" class="cc-field path-fields">
+            <span class="cc-field-label">
+              接口后缀
+              <small>一般不用填。中转站接口路径不同才改；清空两个框表示地址栏已是完整接口</small>
+            </span>
+            <div class="two">
+              <label class="cc-field">
+                <span class="cc-field-label">生图路径<small>{{ draft.provider === 'nai' ? '默认 /ai/generate-image' : '默认 /v1/images/generations' }}</small></span>
+                <input v-model="draft.generatePath" class="cc-input" :placeholder="draft.provider === 'nai' ? '/ai/generate-image' : '/v1/images/generations'" spellcheck="false" />
+              </label>
+              <label class="cc-field">
+                <span class="cc-field-label">模型列表路径<small>{{ draft.provider === 'nai' ? '默认 /models' : '默认 /v1/models' }}</small></span>
+                <input v-model="draft.modelsPath" class="cc-input" :placeholder="draft.provider === 'nai' ? '/models' : '/v1/models'" spellcheck="false" />
+              </label>
+            </div>
+            <p class="path-note">
+              {{ draftEndpoint.base || '（填写地址）' }}<b class="ep-path">{{ draftEndpoint.path || '（不再追加后缀）' }}</b>
+              <span>·</span>模型 {{ draftEndpoint.modelsPath || '（不再追加后缀）' }}
+            </p>
+          </div>
+
           <div class="endpoint-preview" aria-live="polite">
             <div class="ep-row">
               <span class="ep-method">POST</span>
@@ -288,6 +310,10 @@ const pickProvider = (p: APIProvider) => {
     draft.value.maxTokens = pre.defaultMaxTokens || 16000;
   }
   if (changed) {
+    // 生图接口后缀是各服务商专属的（NAI /ai/generate-image、GPT /v1/images/generations），
+    // 换服务商时清掉让它回退到新渠道的默认值，避免带着上一家的路径。
+    delete draft.value.generatePath;
+    delete draft.value.modelsPath;
     // 切换类型时清掉对家的专有字段，避免 GPT 渠道带着 NAI 的负面词 / 步数
     if (p !== 'nai' && p !== 'comfyui') {
       delete draft.value.imageSteps;
@@ -325,7 +351,12 @@ const presets = computed(() => MODEL_PRESETS[draft.value.provider as APIProvider
 const modelPlaceholder = computed(() => providerPreset(draft.value.provider as APIProvider)?.defaultModel
   || (draft.value.provider === 'comfyui' ? '（留空则沿用工作流里的底模）' : ''));
 const currentPreset = computed(() => presets.value.find((p) => p.id === draft.value.model?.trim()));
-const draftEndpoint = computed(() => previewApiRequest((draft.value.provider || 'openai') as APIProvider, draft.value.url || '', draft.value.model));
+const draftEndpoint = computed(() => previewApiRequest(
+  (draft.value.provider || 'openai') as APIProvider,
+  draft.value.url || '',
+  draft.value.model,
+  { generatePath: draft.value.generatePath, modelsPath: draft.value.modelsPath },
+));
 const applyPreset = (p: ModelPreset) => {
   draft.value.model = p.id;
   draft.value.maxTokens = p.maxTokens;
@@ -419,6 +450,10 @@ const saveEditor = () => {
 .preset.active { border-color: rgba(var(--cc-gold-rgb), 0.7); background: rgba(var(--cc-gold-rgb), 0.14); }
 .preset-desc { margin: 0.4rem 0 0; font-size: 12px; color: var(--cc-text-2); }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; }
+.path-fields { padding: 0.65rem 0.75rem; border: 1px dashed var(--cc-border); border-radius: 6px; background: var(--cc-inset); }
+.path-fields .cc-field-label small { margin-left: 0.3rem; }
+.path-fields .two .cc-field-label small { display: block; margin: 0; font-size: 11px; color: var(--cc-text-3); }
+.path-note { margin: 0.5rem 0 0; font-family: ui-monospace, Consolas, monospace; font-size: 11px; line-height: 1.6; color: var(--cc-text-3); word-break: break-all; }
 .endpoint-preview { margin: -0.15rem 0 0.15rem; padding: 0.65rem 0.75rem; border: 1px dashed var(--cc-border); border-radius: 6px; background: var(--cc-inset); }
 .ep-row { display: flex; align-items: flex-start; gap: 0.45rem; }
 .ep-row.sub { margin-top: 0.35rem; }

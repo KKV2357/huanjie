@@ -205,7 +205,8 @@ export function useApiManager() {
     // 本地 ComfyUI 不需要密钥
     if (!url || (!apiKey && draft.provider !== 'comfyui')) throw new Error('请先填写 API 地址和密钥');
     if (isImageProvider(draft.provider as APIProvider)) {
-      return listImageModels({ provider: draft.provider as APIProvider, url, apiKey });
+      // 生图渠道拉模型也要遵守用户自定义的后缀（编辑弹窗里还没保存的草稿）
+      return listImageModels({ provider: draft.provider as APIProvider, url, apiKey, modelsPath: draft.modelsPath });
     }
     const saved = aiService.getConfig();
     try {
@@ -281,6 +282,9 @@ export function useApiManager() {
         ...comfyFields,
         negativePrompt: draft.negativePrompt,
         imageQuality: draft.imageQuality,
+        // 生图接口后缀：用户填了就用；没填（undefined）不写键，走默认后缀
+        ...(draft.generatePath !== undefined ? { generatePath: draft.generatePath } : {}),
+        ...(draft.modelsPath !== undefined ? { modelsPath: draft.modelsPath } : {}),
       });
     }
     syncMainApi();

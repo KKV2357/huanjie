@@ -52,6 +52,7 @@
     "test:npc-bottomline": "node scripts/test-npc-bottomline.mjs",
     "test:galleryui": "node scripts/test-gallery-ui.mjs",
     "test:apieditormobile": "node scripts/test-api-editor-mobile.mjs",
+    "test:imagepath": "node scripts/test-image-path.mjs",
     "test:item-landing": "node scripts/test-item-landing.mjs",
     "test:trait-limit": "node scripts/test-trait-limit.mjs",
     "test:spirit": "node scripts/test-spirit-settlement.mjs",

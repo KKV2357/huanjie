@@ -36,6 +36,14 @@ export interface APIConfig {
   /** 每分钟最多请求次数，留空不限制 */
   imageRpm?: number;
   /**
+   * [NAI / GPT 生图] 用户自定义接口后缀。位于「API 地址」之后程序拼的路径，
+   * 如 `/ai/generate-image`、`/my/generate`。留空（undefined）= 用默认后缀；
+   * 显式空串 = 地址栏本身就是完整接口地址，不再追加。
+   */
+  generatePath?: string;
+  /** [NAI / GPT 生图] 用户自定义模型列表后缀，语义同 generatePath。 */
+  modelsPath?: string;
+  /**
    * [ComfyUI] 工作流 JSON（API 格式）。存原文而不是解析后的图，
    * 一是用户随时能改，二是解析失败时原样回显便于排查。
    */

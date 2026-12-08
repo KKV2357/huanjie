@@ -3,7 +3,10 @@
  * OpenAI 走 Chat Completions（/v1/chat/completions），不是 Responses API（/v1/responses）。
  */
 import type { APIProvider } from '@/engine/ai/aiService';
-import { comfyRoot, gptImagesUrl, gptModelsUrl, naiGenerateUrl, naiModelsUrl } from '@/engine/rules/image/imageApiPayload';
+import {
+  comfyRoot, gptImagesUrl, gptModelsUrl, imageEndpoint, naiGenerateUrl, naiModelsUrl,
+  NAI_KNOWN_TAILS, GPT_KNOWN_TAILS,
+} from '@/engine/rules/image/imageApiPayload';
 
 function isLocalApiHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -128,14 +131,20 @@ export function apiFormatLabel(provider: APIProvider): string {
     case 'siliconflow-embedding':
       return 'OpenAI 兼容 Embedding';
     case 'nai':
-      return 'NAI 生图（POST /ai/generate-image，测试连接只请求 /models）';
+      return 'NAI 生图（POST 生图接口，测试连接只请求模型列表；后缀可自定义）';
     case 'gpt-image':
-      return 'OpenAI 兼容生图（POST /v1/images/generations）';
+      return 'OpenAI 兼容生图（POST 生图接口，后缀可自定义）';
     case 'comfyui':
       return 'ComfyUI 工作流生图（POST /prompt 提交 → 轮询 /history → GET /view 取图）';
     default:
       return 'OpenAI 兼容格式（Chat Completions）';
   }
+}
+
+/** 生图渠道的地址后缀覆盖。字段省略 = 用默认；空串 = 地址栏即完整接口。 */
+export interface ImagePathOverride {
+  generatePath?: string;
+  modelsPath?: string;
 }
 
 export interface ApiRequestPreview {
@@ -150,31 +159,21 @@ export interface ApiRequestPreview {
   warning: string;
 }
 
-function splitUrl(full: string): { base: string; path: string } {
-  try {
-    const url = new URL(full);
-    return { base: url.origin, path: `${url.pathname}${url.search}` };
-  } catch {
-    return { base: '', path: full };
-  }
-}
-
-export function previewApiRequest(provider: APIProvider, rawUrl: string, model?: string): ApiRequestPreview {
+export function previewApiRequest(provider: APIProvider, rawUrl: string, model?: string, paths?: ImagePathOverride): ApiRequestPreview {
   if (provider === 'nai') {
     const source = rawUrl.trim() || 'https://create.suanbohe.com/api';
-    const generate = naiGenerateUrl(source);
-    const models = naiModelsUrl(source);
-    const base = generate.replace(/\/ai\/generate-image$/i, '');
+    const generate = imageEndpoint(source, paths?.generatePath, '/ai/generate-image', NAI_KNOWN_TAILS);
+    const models = imageEndpoint(source, paths?.modelsPath, '/models', NAI_KNOWN_TAILS);
     return {
       format: apiFormatLabel(provider),
       method: 'POST',
-      base,
-      path: '/ai/generate-image',
-      url: generate,
+      base: generate.base,
+      path: generate.suffix,
+      url: generate.url,
       streamPath: '',
-      modelsPath: '/models',
-      modelsUrl: models,
-      warning: '',
+      modelsPath: models.suffix,
+      modelsUrl: models.url,
+      warning: generate.suffix ? '' : '地址栏已被当作完整生图接口，程序不会再追加路径；模型地址同理。',
     };
   }
   if (provider === 'comfyui') {
@@ -194,20 +193,21 @@ export function previewApiRequest(provider: APIProvider, rawUrl: string, model?:
   }
   if (provider === 'gpt-image') {
     const source = rawUrl.trim() || 'https://api.openai.com';
-    const generate = gptImagesUrl(source);
-    const models = gptModelsUrl(source);
-    const gen = splitUrl(generate);
-    const list = splitUrl(models);
+    const root = source.replace(/\/+$/, '');
+    const genDef = /\/v1$/i.test(root) ? '/images/generations' : '/v1/images/generations';
+    const modDef = /\/v1$/i.test(root) ? '/models' : '/v1/models';
+    const generate = imageEndpoint(source, paths?.generatePath, genDef, GPT_KNOWN_TAILS);
+    const models = imageEndpoint(source, paths?.modelsPath, modDef, GPT_KNOWN_TAILS);
     return {
       format: apiFormatLabel(provider),
       method: 'POST',
-      base: gen.base,
-      path: gen.path,
-      url: generate,
+      base: generate.base,
+      path: generate.suffix,
+      url: generate.url,
       streamPath: '',
-      modelsPath: list.path,
-      modelsUrl: models,
-      warning: '',
+      modelsPath: models.suffix,
+      modelsUrl: models.url,
+      warning: generate.suffix ? '' : '地址栏已被当作完整生图接口，程序不会再追加路径；模型地址同理。',
     };
   }
   const base = trimApiBase(rawUrl);

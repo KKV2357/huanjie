@@ -102,9 +102,11 @@ async function urlToDataUrl(url: string): Promise<string> {
   return bufferToDataUrl(r.buffer, contentType);
 }
 
-export async function listImageModels(api: Pick<APIConfig, 'provider' | 'url' | 'apiKey'>): Promise<string[]> {
+export async function listImageModels(api: Pick<APIConfig, 'provider' | 'url' | 'apiKey' | 'modelsPath'>): Promise<string[]> {
   if (api.provider === 'comfyui') return listComfyModels(api.url);
-  const url = api.provider === 'nai' ? naiModelsUrl(api.url) : gptModelsUrl(api.url);
+  const url = api.provider === 'nai'
+    ? naiModelsUrl(api.url, api.modelsPath)
+    : gptModelsUrl(api.url, api.modelsPath);
   const headers = { ...bearer(api.apiKey), Accept: 'application/json' };
   const r = await httpRequest({ url, method: 'GET', headers, timeoutMs: 20_000 });
   if (!r.ok) {
@@ -123,7 +125,7 @@ export async function listImageModels(api: Pick<APIConfig, 'provider' | 'url' | 
     .filter(Boolean);
 }
 
-export async function testImageConnection(api: Pick<APIConfig, 'provider' | 'url' | 'apiKey' | 'name'>): Promise<string[]> {
+export async function testImageConnection(api: Pick<APIConfig, 'provider' | 'url' | 'apiKey' | 'name' | 'modelsPath'>): Promise<string[]> {
   // 本地部署的 ComfyUI 默认不校验身份，密钥留空也要能测通
   const needKey = api.provider !== 'comfyui';
   if (!api.url?.trim() || (needKey && !api.apiKey?.trim())) throw new Error('请先填写 API 地址和密钥');
@@ -196,7 +198,7 @@ export async function generateNaiImage(api: APIConfig, prompt: string, size: str
     scale: api.imageScale,
     negative: api.negativePrompt,
   });
-  const url = naiGenerateUrl(api.url);
+  const url = naiGenerateUrl(api.url, api.generatePath);
   const headers = { ...bearer(api.apiKey), 'Idempotency-Key': idempotencyKey };
   const timeout = imageTimeoutOf(api, NAI_TIMEOUT);
   let response = await postNai(url, body, headers, timeout);
@@ -219,7 +221,7 @@ export async function generateNaiImage(api: APIConfig, prompt: string, size: str
 
 export async function generateGptImage(api: APIConfig, prompt: string, size: string): Promise<GeneratedImage> {
   const body = buildGptImageBody({ prompt, model: api.model, size, quality: api.imageQuality });
-  const r = await postOnce(gptImagesUrl(api.url), body, bearer(api.apiKey), imageTimeoutOf(api, GPT_TIMEOUT));
+  const r = await postOnce(gptImagesUrl(api.url, api.generatePath), body, bearer(api.apiKey), imageTimeoutOf(api, GPT_TIMEOUT));
   if (r.status === 0) throw new Error(r.error || '网络错误：无法连接到 API 服务器');
   const payload = toJsonOrText(r.text);
   if (r.status < 200 || r.status >= 300) {

@@ -261,6 +261,7 @@ const testApi = async (d: Partial<APIConfig>) => {
     url: d.url || '',
     apiKey: d.apiKey || '',
     name: d.name || '',
+    modelsPath: d.modelsPath,
   })
   return models.length ? `连接正常，可用模型 ${models.length} 个` : '连接正常'
 }

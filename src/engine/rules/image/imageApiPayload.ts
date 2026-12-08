@@ -36,25 +36,93 @@ export function gptImageSize(size: string): string {
   return height > width ? '1024x1536' : '1536x1024';
 }
 
-export function naiGenerateUrl(baseUrl: string): string {
-  let root = String(baseUrl || '').trim().replace(/\/+$/, '');
-  root = root.replace(/\/ai\/generate-image\/?$/i, '').replace(/\/models\/?$/i, '');
-  return `${root}/ai/generate-image`;
+/**
+ * 生图接口路径解析（NAI / GPT-Image）。
+ *
+ * 以前地址后面的路径是写死的（`/ai/generate-image`、`/v1/images/generations`），
+ * 中转站换个接口路径就 404。现在寻址按以下优先级，三种都支持：
+ *   1. 后缀框显式填了值 → 拼到去掉已知尾巴的地址根上（自定义后缀）
+ *   2. 后缀框显式清空   → 地址栏本身就是完整接口，原样使用（地址即接口）
+ *   3. 字段不存在（老配置 / 新建未填）→ 拼默认后缀；地址已带默认后缀则幂等
+ *
+ * `generatePath` / `modelsPath` 是 APIConfig 上的可选字段；undefined 表示老配置。
+ */
+export const NAI_KNOWN_TAILS = ['/ai/generate-image', '/models'];
+export const GPT_KNOWN_TAILS = ['/v1/images/generations', '/images/generations', '/v1/models', '/models'];
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export function naiModelsUrl(baseUrl: string): string {
-  return naiGenerateUrl(baseUrl).replace(/\/ai\/generate-image$/i, '/models');
+/** 剥掉地址尾部的已知接口后缀，拿到「根」。只剥一段，避免误伤用户自定义路径。 */
+export function stripImageTails(rawUrl: string, knownTails: string[]): string {
+  let root = String(rawUrl || '').trim().replace(/\/+$/, '');
+  for (const tail of knownTails) {
+    const t = tail.replace(/^\/+/, '');
+    const re = new RegExp(`/${escapeRe(t)}/?$`, 'i');
+    if (re.test(root)) {
+      root = root.replace(re, '').replace(/\/+$/, '');
+      break;
+    }
+  }
+  return root;
 }
 
-export function gptImagesUrl(baseUrl: string): string {
-  let root = String(baseUrl || '').trim().replace(/\/+$/, '');
-  root = root.replace(/\/images\/generations\/?$/i, '');
-  if (/\/v1$/i.test(root)) return `${root}/images/generations`;
-  return `${root}/v1/images/generations`;
+export interface ImageEndpoint {
+  /** 实际请求的完整地址 */
+  url: string;
+  /** 展示用的地址根（预览里灰色部分） */
+  base: string;
+  /** 实际追加的后缀（预览里金色部分）；空串表示地址即完整接口 */
+  suffix: string;
 }
 
-export function gptModelsUrl(baseUrl: string): string {
-  return gptImagesUrl(baseUrl).replace(/\/images\/generations$/i, '/models');
+/**
+ * 统一解析：给定地址栏、用户自定义后缀、默认后缀，算出实际 URL 与展示片段。
+ * `customPath === undefined` 走默认（兼容老配置）；空串代表「地址即完整接口」。
+ */
+export function imageEndpoint(
+  rawUrl: string,
+  customPath: string | undefined,
+  defaultPath: string,
+  knownTails: string[],
+): ImageEndpoint {
+  const original = String(rawUrl || '').trim().replace(/\/+$/, '');
+  const defaultTail = defaultPath.replace(/^\/+/, '');
+
+  if (customPath === undefined) {
+    // 老配置：地址已带默认后缀就不再重复拼（幂等）
+    const hadDefault = new RegExp(`/${escapeRe(defaultTail)}/?$`, 'i').test(original);
+    if (hadDefault) return { base: stripImageTails(original, knownTails), suffix: `/${defaultTail}`, url: original };
+    const base = stripImageTails(original, knownTails);
+    return { base, suffix: `/${defaultTail}`, url: base ? `${base}/${defaultTail}` : `/${defaultTail}` };
+  }
+
+  const custom = customPath.trim().replace(/^\/+/, '').replace(/\/+$/, '');
+  if (!custom) return { base: original, suffix: '', url: original }; // 用户清空：地址即完整接口
+
+  const base = stripImageTails(original, knownTails);
+  return { base, suffix: `/${custom}`, url: base ? `${base}/${custom}` : `/${custom}` };
+}
+
+export function naiGenerateUrl(baseUrl: string, customPath?: string): string {
+  return imageEndpoint(baseUrl, customPath, '/ai/generate-image', NAI_KNOWN_TAILS).url;
+}
+
+export function naiModelsUrl(baseUrl: string, customPath?: string): string {
+  return imageEndpoint(baseUrl, customPath, '/models', NAI_KNOWN_TAILS).url;
+}
+
+export function gptImagesUrl(baseUrl: string, customPath?: string): string {
+  const root = String(baseUrl || '').trim().replace(/\/+$/, '');
+  const def = /\/v1$/i.test(root) ? '/images/generations' : '/v1/images/generations';
+  return imageEndpoint(baseUrl, customPath, def, GPT_KNOWN_TAILS).url;
+}
+
+export function gptModelsUrl(baseUrl: string, customPath?: string): string {
+  const root = String(baseUrl || '').trim().replace(/\/+$/, '');
+  const def = /\/v1$/i.test(root) ? '/models' : '/v1/models';
+  return imageEndpoint(baseUrl, customPath, def, GPT_KNOWN_TAILS).url;
 }
 
 /**
