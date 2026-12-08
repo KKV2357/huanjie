@@ -288,5 +288,12 @@ onBeforeUnmount(() => {
 .log-empty { margin: 0.6rem 0; font-size: 0.8rem; color: var(--cc-text-3); }
 .log-empty.big { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 1.5rem; }
 .log-error { margin: 0.4rem 0.75rem; padding: 0.5rem 0.7rem; border: 1px solid rgba(255, 107, 107, 0.5); border-radius: 6px; color: #ff8b8b; font-size: 0.8rem; }
-@media (max-width: 768px) { .log-body { grid-template-columns: minmax(0, 1fr); } .log-files { max-height: 180px; } }
+/* 窄窗口先收窄文件列，尽量保持左右两列；只有很窄时才改成上下排。
+   原来 768px 就拆成单列且把列表钳到 180px，普通缩放的桌面窗口也会中招，
+   表现就是「日志文件框只有一小条」。 */
+@media (max-width: 900px) { .log-body { grid-template-columns: 200px minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  .log-body { grid-template-columns: minmax(0, 1fr); }
+  .log-files { max-height: 32vh; }
+}
 </style>
