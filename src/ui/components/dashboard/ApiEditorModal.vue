@@ -158,10 +158,12 @@
               <em class="tip artist-tip">
                 NAI 的画风主要由画师标签决定。这一串会拼在提示词前部（画质词之后），
                 并计入 NAI 的 512 个 T5 token 上限。当前画师串占用
-                <b :class="{ over: artistTokenState.over }">{{ artistTokenState.tokens }}</b>
-                token{{ artistTokenState.over ? '，过长会被截断，建议精简' : '' }}；
-                加上固定的画质 / 画风 / 构图词（约 {{ artistTokenState.baseline }}）与角色描述后，
-                合计不得超过 512。
+                <b>{{ artistTokenState.tokens }}</b> token，固定的画质 / 画风 / 构图词约占
+                <b>{{ artistTokenState.baseline }}</b>，留给角色描述与场景的额度还有
+                <b :class="{ over: artistTokenState.over }">{{ artistTokenState.remaining }}</b> token。
+                <template v-if="artistTokenState.over">
+                  已经超出 512，出图时会被截断，建议精简画师串。
+                </template>
               </em>
             </label>
             <label class="cc-field"><span class="cc-field-label">负面提示词</span><input v-model="draft.negativePrompt" class="cc-input" placeholder="low quality, blurry" /></label>
@@ -301,7 +303,8 @@ const artistTokenState = computed(() => {
   const tags = parseArtistTags(String(draft.value.artistPrompt || ''))
   const tokens = estimateT5Tokens(tags.join(', '))
   const baseline = estimateNaiBaseline()
-  return { tokens, baseline, over: tokens + baseline > NAI_T5_TOKEN_LIMIT }
+  const remaining = Math.max(0, NAI_T5_TOKEN_LIMIT - baseline - tokens)
+  return { tokens, baseline, remaining, over: tokens + baseline > NAI_T5_TOKEN_LIMIT }
 })
 
 const isChatProvider = (provider?: APIProvider) => !isEmbeddingProvider(provider) && !isImageProvider(provider);

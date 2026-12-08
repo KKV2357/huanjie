@@ -111,6 +111,29 @@ const PALETTES: Record<MapTheme, MapPalette> = {
       名山大川: 0x2f7d75, 宗门势力: 0x8a6a33, 城镇坊市: 0x172a29, 洞天福地: 0x2f7d4f, 奇珍异地: 0x5d4a8f, 凶险之地: 0xa8342a, 其他特殊: 0x5f7772,
     },
   },
+  // 素笺：与 styles/theme-archive.css 同一套色 —— 暖米纸、金棕、赭红
+  archive: {
+    bg: 0xfbf9f4,
+    grid: 0xa37f2c,
+    gridAlpha: 0.06,
+    frame: 0xcbbfa6,
+    continentFill: 0xa37f2c,
+    continentFillAlpha: 0.045,
+    continentLine: 0xbfae8d,
+    roadLine: 0x8d6d22,
+    continentLabel: 0x2b2620,
+    continentLabelAlpha: 0.1,
+    text: '#2b2620',
+    halo: '#fbf9f4',
+    inner: 0xffffff,
+    npc: 0x574e42,
+    player: 0xa37f2c,
+    playerRing: 0xfbf9f4,
+    playerText: '#fdfbf6',
+    types: {
+      名山大川: 0x5f6f63, 宗门势力: 0x8d6d22, 城镇坊市: 0x2b2620, 洞天福地: 0x4b7a3f, 奇珍异地: 0x6a5391, 凶险之地: 0xa83a2e, 其他特殊: 0x7c7263,
+    },
+  },
 };
 
 const toHexColor = (n: number) => `#${n.toString(16).padStart(6, '0')}`;

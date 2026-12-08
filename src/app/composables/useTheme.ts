@@ -29,6 +29,7 @@ export const THEME_LABELS: Record<ThemePreference, string> = {
   light: uiModeMeta('light').short,
   xianxia: uiModeMeta('xianxia').short,
   dark: uiModeMeta('dark').short,
+  archive: uiModeMeta('archive').short,
 };
 
 const readInitialPreference = (): ThemePreference => {

@@ -10,7 +10,7 @@
  *
  * 本文件不碰 DOM、不碰 localStorage，所以能被 node 直接 import 做回归。
  */
-export type UiModeId = 'light' | 'xianxia' | 'dark';
+export type UiModeId = 'light' | 'xianxia' | 'dark' | 'archive';
 
 export interface UiModeMeta {
   id: UiModeId;
@@ -51,6 +51,14 @@ export const UI_MODES: UiModeMeta[] = [
     hasHomeArt: true,
     dark: true,
   },
+  {
+    id: 'archive',
+    name: '档案模式',
+    short: '档案',
+    desc: '暖米纸面 + 细棕线 + 金棕实心按钮，像一册纸质档案，不铺背景图',
+    hasHomeArt: false,
+    dark: false,
+  },
 ];
 
 export const DEFAULT_UI_MODE: UiModeId = 'xianxia';
@@ -61,7 +69,7 @@ export const UI_MODE_CYCLE: UiModeId[] = UI_MODES.map((m) => m.id);
 const BY_ID = new Map<UiModeId, UiModeMeta>(UI_MODES.map((m) => [m.id, m]));
 
 export function isUiModeId(value: unknown): value is UiModeId {
-  return value === 'light' || value === 'xianxia' || value === 'dark';
+  return value === 'light' || value === 'xianxia' || value === 'dark' || value === 'archive';
 }
 
 /** 认不出的一律按默认模式；老配置里的 auto / huanjie 也走这里 */

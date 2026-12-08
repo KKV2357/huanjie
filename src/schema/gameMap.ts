@@ -10,10 +10,10 @@ export interface GameCoordinates {
 }
 
 /**
- * 地图配色主题名：与 <html data-theme> 的三个取值一一对应
- * light 宣纸淡墨 / dark 墨夜 / xianxia 青瓷浅青
+ * 地图配色主题名：与 <html data-theme> 的四个取值一一对应
+ * light 宣纸淡墨 / dark 墨夜 / xianxia 青瓷浅青 / archive 素笺金签
  */
-export type MapTheme = 'light' | 'dark' | 'xianxia';
+export type MapTheme = 'light' | 'dark' | 'xianxia' | 'archive';
 
 /**
  * 地图配置

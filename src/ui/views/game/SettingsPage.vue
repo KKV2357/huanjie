@@ -410,7 +410,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Check, Download, FileText,  Moon, Mountain, Replace, RotateCcw, Save, Sun, Trash2, Upload, LogIn, LogOut, UserPlus } from 'lucide-vue-next';
+import { Check, Download, FileText,  Moon, Mountain, Replace, RotateCcw, Save, ScrollText, Sun, Trash2, Upload, LogIn, LogOut, UserPlus } from 'lucide-vue-next';
 import { useGameSettings } from '@/app/composables/useGameSettings';
 import { usePageActions } from '@/app/composables/usePageActions';
 import { useCloudAccount } from '@/app/composables/useCloudAccount';
@@ -439,6 +439,7 @@ const THEMES: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: '简洁模式', icon: Sun },
   { value: 'xianxia', label: '日常模式', icon: Mountain },
   { value: 'dark', label: '黑夜模式', icon: Moon },
+  { value: 'archive', label: '档案模式', icon: ScrollText },
 ];
 const LEADINGS: { value: NarrativeLeading; label: string }[] = [
   { value: 'tight', label: '紧凑' },
