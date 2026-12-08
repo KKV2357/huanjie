@@ -3,6 +3,8 @@
  */
 import type { APIProvider } from '@/engine/ai/aiService';
 import type { APIUsageType } from '@/app/stores/apiManagementStore';
+// 分类判据统一在 apiProviderKinds 里，这里只做转出，避免两处各写一份
+import { isEmbeddingProvider, isImageProvider } from '@/shared/data/apiProviderKinds';
 import openaiIcon from '@/ui/assets/provider-icons/openai-green.png';
 import anthropicIcon from '@/ui/assets/provider-icons/anthropic.png';
 import geminiIcon from '@/ui/assets/provider-icons/gemini.png';
@@ -42,14 +44,12 @@ export const PROVIDER_OPTIONS: Array<{ value: APIProvider; label: string }> = [
   { value: 'siliconflow-embedding', label: '硅基流动' },
   { value: 'nai', label: 'NAI 生图' },
   { value: 'gpt-image', label: 'GPT 生图' },
+  { value: 'comfyui', label: 'ComfyUI' },
   { value: 'custom', label: '自定义' },
 ];
 
-/** 只发向量、不走对话接口的渠道 */
-export const isEmbeddingProvider = (provider?: APIProvider) => provider === 'siliconflow-embedding';
-
-/** 只生生图、不走对话接口的渠道 */
-export const isImageProvider = (provider?: APIProvider) => provider === 'nai' || provider === 'gpt-image';
+/** 分类判据统一来自 apiProviderKinds（引擎与 UI 同一个来源） */
+export { isEmbeddingProvider, isImageProvider };
 
 export const CHAT_PROVIDER_OPTIONS = PROVIDER_OPTIONS.filter((p) => !isEmbeddingProvider(p.value) && !isImageProvider(p.value));
 export const EMBEDDING_PROVIDER_OPTIONS = PROVIDER_OPTIONS.filter((p) => isEmbeddingProvider(p.value));
@@ -105,6 +105,14 @@ export const MODEL_PRESETS: Record<APIProvider, ModelPreset[]> = {
     { id: 'gpt-image-2.5-flare', name: 'GPT Image 2.5 Flare', context: '文生图', maxOutput: '4K', maxTokens: 1, description: '当前最快的 2.5 小模型，适合批量出肖像' },
     { id: 'gpt-image-2', name: 'GPT Image 2', context: '文生图', maxOutput: '4K', maxTokens: 1, description: '上一档旗舰，部分中转仍用这个名字' },
     { id: 'gpt-image-1.5', name: 'GPT Image 1.5', context: '文生图', maxOutput: '1536px', maxTokens: 1, description: '旧版兼容；官方计划逐步下线' },
+  ],
+  // ComfyUI 的「模型」就是 checkpoint 文件名。这里给几条最常见的内置名字兜底，
+  // 真正的清单靠「获取模型列表」读 /object_info/CheckpointLoaderSimple 拿本机实际安装的。
+  comfyui: [
+    { id: 'v1-5-pruned-emaonly.safetensors', name: 'SD 1.5', context: '本地工作流', maxOutput: '取决于工作流', maxTokens: 1, description: '官方自带的 SD1.5 底模，装好 ComfyUI 就有' },
+    { id: 'sd_xl_base_1.0.safetensors', name: 'SDXL Base', context: '本地工作流', maxOutput: '1024²', maxTokens: 1, description: 'SDXL 基础模型，1024 起出图质量更好' },
+    { id: 'flux1-dev.safetensors', name: 'FLUX.1 dev', context: '本地工作流', maxOutput: '取决于工作流', maxTokens: 1, description: 'FLUX 文生图，提示词服从度高；需配套 clip/vae 节点' },
+    { id: 'ponyDiffusionV6XL.safetensors', name: 'Pony Diffusion V6 XL', context: '本地工作流', maxOutput: '1024²', maxTokens: 1, description: '动漫向 SDXL 底模' },
   ],
   custom: [],
 };

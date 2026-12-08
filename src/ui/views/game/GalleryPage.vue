@@ -251,8 +251,10 @@ const saveApi = (id: string | null, d: Partial<APIConfig>) => {
 }
 const fetchApiModels = (d: Partial<APIConfig>) => m.fetchModels(d)
 const testApi = async (d: Partial<APIConfig>) => {
-  if (!String(d.url || '').trim() || !String(d.apiKey || '').trim()) {
-    throw new Error('请先填写 API 地址和密钥')
+  // ComfyUI 默认不校验身份，密钥留空也要能测
+  const needKey = d.provider !== 'comfyui'
+  if (!String(d.url || '').trim() || (needKey && !String(d.apiKey || '').trim())) {
+    throw new Error(needKey ? '请先填写 API 地址和密钥' : '请先填写 ComfyUI 地址')
   }
   const models = await testImageConnection({
     provider: d.provider as APIProvider,

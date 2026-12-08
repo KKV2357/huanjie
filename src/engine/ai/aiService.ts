@@ -61,7 +61,7 @@ function describeFinishReason(reason: string): string {
 }
 
 // ============ API提供商类型 ============
-export type APIProvider = 'openai' | 'claude' | 'gemini' | 'deepseek' | 'zhipu' | 'volcengine' | 'siliconflow-embedding' | 'nai' | 'gpt-image' | 'custom';
+export type APIProvider = 'openai' | 'claude' | 'gemini' | 'deepseek' | 'zhipu' | 'volcengine' | 'siliconflow-embedding' | 'nai' | 'gpt-image' | 'comfyui' | 'custom';
 export type ThinkingLevel = 'default' | 'off' | 'low' | 'medium' | 'high';
 
 // ============ 配置接口 ============
@@ -258,6 +258,7 @@ export const API_PROVIDER_PRESETS: Record<APIProvider, {
   'siliconflow-embedding': { url: 'https://api.siliconflow.cn', defaultModel: 'BAAI/bge-m3', name: '硅基流动(Embedding)' },
   nai: { url: 'https://create.suanbohe.com/api', defaultModel: 'nai-diffusion-4-5-full', name: 'NAI 生图' },
   'gpt-image': { url: 'https://api.openai.com', defaultModel: 'gpt-image-2.5-sunburst', name: 'GPT 生图' },
+  comfyui: { url: 'http://127.0.0.1:8188', defaultModel: '', name: 'ComfyUI' },
   custom: { url: '', defaultModel: '', name: '自定义(OpenAI兼容)', defaultMaxTokens: 16000, maxOutputTokens: 384000 }
 };
 

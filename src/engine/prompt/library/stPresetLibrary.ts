@@ -89,18 +89,96 @@ function loadLibrary(): PresetLibrary {
     if (!raw) return emptyLibrary()
     const parsed = JSON.parse(raw)
     if (!parsed || !Array.isArray(parsed.presets)) return emptyLibrary()
-    return {
-      presets: parsed.presets.filter((p: any) => p && Array.isArray(p.entries)),
-      activeId: typeof parsed.activeId === 'string' ? parsed.activeId : null
-    }
+    const presets = parsed.presets.filter((p: any) => p && Array.isArray(p.entries))
+    // 激活 id 指向一份不存在的预设（被删 / 存档搬迁 / 手改过 localStorage）时，
+    // 旧代码会一直保留这个坏 id，于是「当前预设」永远为空、列表里看着像全都没生效。
+    // 读的时候就地纠正，比等到下次切换才发现要好。
+    const ids = new Set(presets.map((p: StPresetData) => p.id))
+    const activeId = typeof parsed.activeId === 'string' && ids.has(parsed.activeId) ? parsed.activeId : null
+    return { presets, activeId }
   } catch (err) {
     console.warn('[预设库] 读取失败，按空库处理：', err)
     return emptyLibrary()
   }
 }
 
+/**
+ * 写库。**这是唯一会抛错的地方**，而且必须把原因说清楚。
+ *
+ * 以前这里是裸的 `localStorage.setItem`：份额满时后端抛的 QuotaExceededError 一路
+ * 冒到导入按钮的 catch，界面只显示一句笼统的「导入失败」，玩家唯一的感受就是
+ * 「这个预设导不进去」。删掉一份又能导了 —— 看起来就像「只能有一个预设」。
+ * 所以这里把「存储满」翻译成能照着做的提示，其余异常也带上原文。
+ */
 function saveLibrary(lib: PresetLibrary): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(lib))
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(lib))
+  } catch (error) {
+    const name = (error as { name?: string })?.name || ''
+    const message = error instanceof Error ? error.message : String(error)
+    if (/quota/i.test(name) || /quota|exceed|storage full/i.test(message)) {
+      const mb = (libraryUsageChars(lib) / 1024 / 1024).toFixed(1)
+      throw new Error(
+        `本地存储已满，这份预设没能写进去（当前 ${lib.presets.length} 份预设约 ${mb} MB）。` +
+        `请先「导出」不用的预设再删除，腾出空间后重试`
+      )
+    }
+    throw new Error(`预设库写入失败：${message}`)
+  }
+}
+
+/** 预设库当前占用的字符数（含 raw 原文），用于界面提示与配额排查 */
+function libraryUsageChars(lib: PresetLibrary): number {
+  try {
+    return JSON.stringify(lib).length
+  } catch {
+    return 0
+  }
+}
+
+/** 给界面用：体量与份数，帮助用户在被配额挡住之前先看到趋势 */
+export function presetLibraryUsage(): { count: number; chars: number; label: string } {
+  const lib = loadLibrary()
+  const chars = libraryUsageChars(lib)
+  return {
+    count: lib.presets.length,
+    chars,
+    label: `${(chars / 1024 / 1024).toFixed(2)} MB`
+  }
+}
+
+/** 同名预设加序号，避免下拉里出现两个一模一样的名字（看着像重复导入失败） */
+function uniquePresetName(lib: PresetLibrary, name: string): string {
+  const base = name.trim() || '未命名预设'
+  if (!lib.presets.some((p) => p.name === base)) return base
+  for (let i = 2; i < 100; i += 1) {
+    const candidate = `${base}（${i}）`
+    if (!lib.presets.some((p) => p.name === candidate)) return candidate
+  }
+  return `${base}（${Date.now().toString(36)}）`
+}
+
+/**
+ * 判断「这次导入的是不是库里已经有的那一份」。
+ *
+ * 用「条目指纹 + 原文长度」比对，不整份字符串比较：一份预设动辄几百 KB，
+ * 每次导入都做全量 diff 意义不大，指纹已经足够区分（同一份文件必然同指纹）。
+ */
+function samePresetContent(preset: StPresetData, entries: StPresetEntry[], raw?: unknown): boolean {
+  const current = preset.entries.length === entries.length
+  if (!current) return false
+  const sig = (list: StPresetEntry[]) =>
+    list.map((e) => `${e.identifier}\u0001${e.content.length}\u0001${e.content.slice(0, 48)}\u0001${e.content.slice(-48)}`).join('\u0002')
+  if (sig(preset.entries) !== sig(entries)) return false
+  const rawLen = (value: unknown) => {
+    if (value === undefined || value === null) return 0
+    try {
+      return JSON.stringify(value).length
+    } catch {
+      return 0
+    }
+  }
+  return rawLen(preset.raw) === rawLen(raw)
 }
 
 /** 激活预设的启用条目合并写入 presetExtra（游戏拼装管线直接消费） */
@@ -139,13 +217,38 @@ export function getActiveId(): string | null {
   return loadLibrary().activeId
 }
 
-/** 保存（新增或覆盖）一份预设并设为激活。raw 传入酒馆原始 JSON 时启用原生管线。 */
+/** 保存结果：`reused` 表示库里已有完全相同的一份，这次只是切了过去，没有新增 */
+export interface SavePresetResult {
+  preset: StPresetData
+  reused: boolean
+}
+
+/**
+ * 保存一份预设并设为激活。
+ *
+ * 三条规则（都是「反复导入就报错 / 只能留一份」的直接对策）：
+ *   1. 内容完全相同的旧预设 → 不再 push 第二份，直接切到它（`reused: true`）。
+ *      反复导入同一份文件不会再把库撑大，也就不会撞配额。
+ *   2. 名字撞了但内容不同 → 自动加序号（`某某（2）`），下拉里不出现两个同名项。
+ *   3. 写库失败（配额满）→ 抛带处理建议的错误，界面照原文显示，不再是一句「导入失败」。
+ */
 export async function savePreset(
   name: string,
   entries: StPresetEntry[],
   raw?: unknown
-): Promise<StPresetData> {
+): Promise<SavePresetResult> {
   const lib = loadLibrary()
+
+  // 1) 同一份内容已经在库里：切过去即可，不新增
+  const duplicate = lib.presets.find((p) => samePresetContent(p, entries, raw))
+  if (duplicate) {
+    lib.activeId = duplicate.id
+    saveLibrary(lib)
+    resyncRegexScope(lib)
+    await syncActiveToPromptExtra()
+    return { preset: duplicate, reused: true }
+  }
+
   const isSt = isStChatPreset(raw)
   const presetId = genId()
   // [预设绑定正则] 预设自带的 regex 在导入时就写进正则池，并打上 presetId 归属。
@@ -154,7 +257,7 @@ export async function savePreset(
   const regexSync = isSt ? syncEmbeddedRegex(raw, 'preset', { presetId }) : undefined
   const preset: StPresetData = {
     id: presetId,
-    name: name.trim() || '未命名预设',
+    name: uniquePresetName(lib, name),
     entries,
     enabled: true,
     importedAt: new Date().toISOString(),
@@ -175,7 +278,7 @@ export async function savePreset(
   // 否则自动 NSFW 通道切换时会误判「作用域没变」而跳过这次修正。
   resyncRegexScope(lib)
   await syncActiveToPromptExtra()
-  return preset
+  return { preset, reused: false }
 }
 
 /**
@@ -202,9 +305,19 @@ function resyncRegexScope(lib: PresetLibrary): void {
   lastRuntimeRegexScope = id
 }
 
-/** 切换激活预设 */
+/**
+ * 切换激活预设。
+ *
+ * 会校验 id 是否真的存在：老代码把任何字符串直接写进 activeId，
+ * 一个已删除 / 拼错的 id 会让「激活预设」长期指向空，表现就是
+ * 「切了没反应、面板一片空白」，而且下次启动还是那个坏 id。
+ */
 export async function setActivePreset(id: string | null): Promise<void> {
   const lib = loadLibrary()
+  if (id !== null && !lib.presets.some((p) => p.id === id)) {
+    throw new Error('这份预设已不存在（可能被删除了），列表已刷新')
+  }
+  if (lib.activeId === id) return
   lib.activeId = id
   saveLibrary(lib)
   // [预设绑定正则] 切预设必须整套换正则，否则上一份预设的正则会一直开着叠在上面

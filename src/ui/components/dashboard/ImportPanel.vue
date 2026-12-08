@@ -66,6 +66,7 @@
         <p class="imp-desc">
           {{ activeStats }}
           <template v-if="activePreset"> · 当前预设：{{ activePreset.name }}</template>
+          <span class="pb-usage"> · 预设库 {{ usage.count }} 份 / {{ usage.label }}</span>
         </p>
 
         <!-- [预设覆盖] 这套开关决定「本地默认」和「外部预设」谁说了算 -->
@@ -184,6 +185,7 @@ import {
   moveEntry,
   exportPresetJson,
   isHuanjiePresetExport,
+  presetLibraryUsage,
   type StPresetData
 } from '@/engine/prompt/library/stPresetLibrary'
 import { describeRegexSync } from '@/engine/ai/tavern/regexEngine'
@@ -212,6 +214,15 @@ const promptBad = ref(false)
 // ---------- 预设库：多份预设，下拉切换激活 ----------
 const presets = ref<StPresetData[]>([])
 const activeId = ref<string | null>(null)
+/** 预设库体量：配额快满时用户能提前看到，而不是等导入报错才猜 */
+const usage = ref(presetLibraryUsage())
+/**
+ * 上一次确认过的激活 id。
+ *
+ * 下拉用的是 v-model，选中的瞬间 activeId 就已经变了；切换前要判「上一份预设
+ * 有没有未保存的编辑」，只能靠这个值，不能用 activePreset（那时已经是新预设了）。
+ */
+const confirmedActiveId = ref<string | null>(null)
 
 // [预设覆盖] 当前是「外部预设完全覆盖本地」还是「叠加 / 纯本地默认」
 const overrideStatus = ref(describePresetOverride())
@@ -276,45 +287,103 @@ const refreshPresets = async () => {
   }
   presets.value = listPresets()
   activeId.value = getActiveId()
-  updatePresetExtraChars()
+  confirmedActiveId.value = activeId.value
+  usage.value = presetLibraryUsage()
+  await updatePresetExtraChars()
   refreshOverrideStatus()
 }
 
-/** 预设下拉切换 */
-const onActiveChange = async () => {
-  // 切换预设前丢弃未保存的编辑缓冲（identifier 在不同预设间重复，带着走会写串）
-  if (dirtyCount.value > 0) {
-    const ok = window.confirm(`当前有 ${dirtyCount.value} 条修改尚未保存，切换预设将放弃这些改动，是否继续？`)
-    if (!ok) {
-      activeId.value = getActiveId() // 取消：把下拉弹回当前生效的预设
-      return
-    }
+/** 某份预设里「编辑缓冲与已保存内容不一致」的条目 → 可写回的更新列表 */
+const dirtyUpdatesOf = (preset: StPresetData | null) => {
+  if (!preset) return []
+  return preset.entries
+    .filter((e) => editBuffers[e.identifier] !== undefined && editBuffers[e.identifier] !== e.content)
+    .map((e) => ({ identifier: e.identifier, content: editBuffers[e.identifier] }))
+}
+
+/**
+ * 把未保存的编辑直接写回（切换预设 / 关面板 / 切页签时）。
+ *
+ * 以前这些地方弹 `window.confirm` 问「要放弃这些改动吗」：
+ * 用户点「取消」就停在原地，看起来就是**切不动预设**；点「确定」则白改一场。
+ * 实测这两种反应都不对 —— 编辑缓冲里放的就是用户刚打的字，直接存下来既不会丢，
+ * 也不会再拿一个阻塞弹窗挡住切换。
+ */
+const flushDirtyEdits = async (preset: StPresetData | null, why: string) => {
+  const updates = dirtyUpdatesOf(preset)
+  if (!preset || !updates.length) return 0
+  try {
+    await setEntryContents(preset.id, updates)
+    for (const u of updates) editBuffers[u.identifier] = u.content
+    toast.success(`已${why}「${preset.name}」的 ${updates.length} 条修改`)
+    return updates.length
+  } catch (error) {
+    toast.error(`未保存的修改写回失败：${error instanceof Error ? error.message : '未知错误'}`)
+    return 0
   }
-  clearEditBuffers()
-  await setActivePreset(activeId.value)
-  refreshPresets()
-  toast.success(`已切换到「${activePreset.value?.name ?? '（无）'}」`)
+}
+
+/**
+ * 预设下拉切换。
+ *
+ * 三条以前会「看着像切不动」的地方都收掉了：
+ *   1. 未保存的编辑改为**自动保存**，不再弹确认框拦一道；
+ *   2. 切换失败（预设已不存在 / 存储写不进去）会把真实原因弹出来并回到库里的状态，
+ *      不再默默什么都不发生；
+ *   3. 未保存判定用的是「上一份预设」，不会因为两份预设条目 identifier 撞车而误判。
+ */
+const onActiveChange = async () => {
+  const targetId = activeId.value
+  const fromId = confirmedActiveId.value
+  if (targetId === fromId) return
+  const previous = presets.value.find((p) => p.id === fromId) || null
+  try {
+    await flushDirtyEdits(previous, '保存了')
+    clearEditBuffers()
+    await setActivePreset(targetId)
+    await refreshPresets()
+    toast.success(`已切换到「${activePreset.value?.name ?? '（无）'}」`)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '切换预设失败')
+    // 回到库里真实的激活项：否则下拉会停在一个没生效的值上，越看越像坏了
+    await refreshPresets()
+  }
 }
 
 /** 预设整体启停 */
 const onPresetToggle = async (evt: Event) => {
   if (!activePreset.value) return
-  await setPresetEnabled(activePreset.value.id, (evt.target as HTMLInputElement).checked)
-  refreshPresets()
+  try {
+    await setPresetEnabled(activePreset.value.id, (evt.target as HTMLInputElement).checked)
+    await refreshPresets()
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '预设启停失败')
+    await refreshPresets()
+  }
 }
 
 /** 条目开关 */
 const onEntryToggle = async (e: StPresetEntry, evt: Event) => {
   if (!activePreset.value) return
-  await setEntryEnabled(activePreset.value.id, e.identifier, (evt.target as HTMLInputElement).checked)
-  refreshPresets()
+  try {
+    await setEntryEnabled(activePreset.value.id, e.identifier, (evt.target as HTMLInputElement).checked)
+    await refreshPresets()
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '条目开关保存失败')
+    await refreshPresets()
+  }
 }
 
 /** 条目上移 / 下移 */
 const onMoveEntry = async (e: StPresetEntry, delta: number) => {
   if (!activePreset.value) return
-  await moveEntry(activePreset.value.id, e.identifier, delta)
-  refreshPresets()
+  try {
+    await moveEntry(activePreset.value.id, e.identifier, delta)
+    await refreshPresets()
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '调整顺序失败')
+    await refreshPresets()
+  }
 }
 
 // ---------- 条目内容编辑缓冲：改动先在本地，总保存按钮统一写回 ----------
@@ -359,20 +428,15 @@ const dirtyCount = computed(() => {
   return p.entries.filter((e) => isEntryDirty(e)).length
 })
 
-/** 关闭面板 / 切页签前，若有未保存修改先确认（） */
-const confirmDiscardDirty = (): boolean => {
-  if (dirtyCount.value <= 0) return true
-  return window.confirm(`预设条目中有 ${dirtyCount.value} 条修改尚未保存，离开将放弃这些改动，是否继续？`)
-}
-
-const switchTab = (key: TabKey) => {
-  if (key !== 'prompt' && !confirmDiscardDirty()) return
+/** 切页签 / 关面板前把未保存的编辑存下来（不再用阻塞确认框，见 flushDirtyEdits 的说明） */
+const switchTab = async (key: TabKey) => {
+  if (key !== 'prompt') await flushDirtyEdits(activePreset.value, '保存了')
   tab.value = key
 }
 
-const requestClose = () => {
+const requestClose = async () => {
   if (props.embedded) return
-  if (!confirmDiscardDirty()) return
+  await flushDirtyEdits(activePreset.value, '保存了')
   emit('close')
 }
 
@@ -380,15 +444,18 @@ const requestClose = () => {
 const saveEntryEdits = async () => {
   const p = activePreset.value
   if (!p) return
-  const updates = p.entries
-    .filter((e) => editBuffers[e.identifier] !== undefined && editBuffers[e.identifier] !== e.content)
-    .map((e) => ({ identifier: e.identifier, content: editBuffers[e.identifier] }))
+  const updates = dirtyUpdatesOf(p)
   if (!updates.length) return
-  await setEntryContents(p.id, updates)
+  try {
+    await setEntryContents(p.id, updates)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '保存失败')
+    return
+  }
   // 保存后把缓冲对齐为已保存值（而不是删除）：
   // 删除会让 textarea 读到 undefined 显示成空框，看起来像内容丢了
   for (const u of updates) editBuffers[u.identifier] = u.content
-  refreshPresets()
+  await refreshPresets()
   toast.success(`已保存 ${updates.length} 条修改，并同步到「预设附加指令」`)
 }
 
@@ -396,8 +463,13 @@ const saveEntryEdits = async () => {
 const removeActivePreset = async () => {
   if (!activePreset.value) return
   const name = activePreset.value.name
-  await deletePreset(activePreset.value.id)
-  refreshPresets()
+  try {
+    await deletePreset(activePreset.value.id)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '删除失败')
+    return
+  }
+  await refreshPresets()
   toast.success(`已删除预设「${name}」`)
 }
 
@@ -437,9 +509,11 @@ const onPromptFile = async (evt: Event) => {
         promptMsg.value = '该文件中没有条目'
         return
       }
-      const saved = await savePreset(String(rawData.name || baseName), entries)
-      refreshPresets()
-      promptMsg.value = `已恢复预设「${saved.name}」：${saved.entries.length} 条`
+      const { preset: saved, reused } = await savePreset(String(rawData.name || baseName), entries)
+      await refreshPresets()
+      promptMsg.value = reused
+        ? `库里已有完全相同的一份，已切换过去：「${saved.name}」（${saved.entries.length} 条）`
+        : `已恢复预设「${saved.name}」：${saved.entries.length} 条`
       toast.success(promptMsg.value)
       return
     }
@@ -462,12 +536,19 @@ const onPromptFile = async (evt: Event) => {
           (isPlot ? plotRoot?.name : null) ||
           baseName
       )
-      const saved = await savePreset(presetName, parsed.entries, isPlot ? undefined : rawData)
+      const { preset: saved, reused } = await savePreset(presetName, parsed.entries, isPlot ? undefined : rawData)
       // [导入即开启] 内嵌正则的入库已由 savePreset 内部完成（syncEmbeddedRegex），这里只负责提示，
       // 不再二次 importRegexScripts，否则同一份脚本会被写两遍（虽按 id 去重，但日志会重复报数）
       const syncNote = describeRegexSync(saved.regexSync)
       if (syncNote) toast.success(syncNote)
-      refreshPresets()
+      await refreshPresets()
+      if (reused) {
+        // 同一份文件再导一次不该再涨一份：告诉用户「已经切过去了」，避免以为导失败又反复导
+        promptBad.value = false
+        promptMsg.value = `库里已有完全相同的一份，已切换过去：「${saved.name}」`
+        toast.success(promptMsg.value)
+        return
+      }
       const on = saved.entries.filter((e) => e.enabled && e.importable && e.content.trim()).length
       promptMsg.value = isPlot
         ? `${parsed.message}；已导入 ${saved.entries.length} 条，其中 ${on} 条默认启用`
@@ -619,6 +700,12 @@ const onPromptFile = async (evt: Event) => {
   align-items: center;
   gap: 0.6rem;
   width: 100%;
+}
+
+/* 库体量提示：配额快满时用户能提前看到 */
+.pb-usage {
+  color: var(--cc-text-3, #8a8f98);
+  font-size: 0.78rem;
 }
 
 .pb-select {

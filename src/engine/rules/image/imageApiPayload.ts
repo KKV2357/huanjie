@@ -57,6 +57,49 @@ export function gptModelsUrl(baseUrl: string): string {
   return gptImagesUrl(baseUrl).replace(/\/images\/generations$/i, '/models');
 }
 
+/**
+ * ComfyUI 的根地址。用户经常把地址填成 `http://127.0.0.1:8188/` 或直接
+ * 粘一整个 `/prompt` 进来，这里把尾巴上的接口路径统一削掉。
+ */
+export function comfyRoot(baseUrl: string): string {
+  return String(baseUrl || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/(prompt|history|view|object_info|queue|interrupt)(\/.*)?$/i, '');
+}
+
+export function comfyPromptUrl(baseUrl: string): string {
+  return `${comfyRoot(baseUrl)}/prompt`;
+}
+
+export function comfyHistoryUrl(baseUrl: string, promptId: string): string {
+  return `${comfyRoot(baseUrl)}/history/${encodeURIComponent(promptId)}`;
+}
+
+export function comfyViewUrl(baseUrl: string, image: { filename: string; subfolder?: string; type?: string }): string {
+  const params = [
+    `filename=${encodeURIComponent(image.filename)}`,
+    `subfolder=${encodeURIComponent(image.subfolder || '')}`,
+    `type=${encodeURIComponent(image.type || 'output')}`,
+  ].join('&');
+  return `${comfyRoot(baseUrl)}/view?${params}`;
+}
+
+export function comfyObjectInfoUrl(baseUrl: string, node = 'CheckpointLoaderSimple'): string {
+  return `${comfyRoot(baseUrl)}/object_info/${encodeURIComponent(node)}`;
+}
+
+/**
+ * ComfyUI 的宽高只要求是 8 的倍数，没有 NAI/gpt-image 那样的固定档位，
+ * 所以不走 normalizeImageSize 的白名单，直接把渠道里配的宽高取出来。
+ */
+export function comfySize(raw: string): { width: number; height: number } {
+  const match = String(raw || '').trim().toLowerCase().replace('*', 'x').match(/^(\d+)\s*x\s*(\d+)$/);
+  const snap = (n: number) => Math.min(2048, Math.max(64, Math.round(n / 8) * 8));
+  if (!match) return { width: 832, height: 1216 };
+  return { width: snap(Number(match[1])), height: snap(Number(match[2])) };
+}
+
 export function buildNaiBody(input: {
   prompt: string;
   model: string;

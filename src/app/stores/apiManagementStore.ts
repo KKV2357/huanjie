@@ -9,6 +9,7 @@ import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { API_PROVIDER_PRESETS, type APIProvider, type ThinkingLevel } from '@/engine/ai/aiService';
 import { apiKindOfUsage, pickApiByKind } from '@/engine/ai/apiSelection';
+import { isImageProvider } from '@/shared/data/apiProviderKinds';
 
 export interface APIConfig {
   id: string;
@@ -34,6 +35,21 @@ export interface APIConfig {
   imageTimeout?: number;
   /** 每分钟最多请求次数，留空不限制 */
   imageRpm?: number;
+  /**
+   * [ComfyUI] 工作流 JSON（API 格式）。存原文而不是解析后的图，
+   * 一是用户随时能改，二是解析失败时原样回显便于排查。
+   */
+  comfyWorkflow?: string;
+  /** [ComfyUI] 正向提示词节点 id；留空自动从采样节点的 positive 连线上找 */
+  comfyPositiveNode?: string;
+  /** [ComfyUI] 负向提示词节点 id；留空自动找 */
+  comfyNegativeNode?: string;
+  /** [ComfyUI] 采样器名（euler / euler_ancestral / dpmpp_2m / dpmpp_2m_sde …） */
+  comfySampler?: string;
+  /** [ComfyUI] CFG（提示词强度），留空沿用工作流里的值 */
+  comfyCfg?: number;
+  /** [ComfyUI] 调度器（normal / karras / exponential …），留空沿用工作流 */
+  comfyScheduler?: string;
 }
 
 /** 分步生成第 2 步的思考模式（见 aiGenerationSettings.splitStep2Thinking） */
@@ -408,7 +424,7 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
     // 删掉最后一条可用生图渠道后，三类生图开关一并关掉：
     // 否则正文生图会每回合派发一个必然失败的任务，一直刷错误提示。
     const hasImageChannel = apiConfigs.value.some(
-      api => api.enabled && (api.provider === 'nai' || api.provider === 'gpt-image'),
+      api => api.enabled && isImageProvider(api.provider),
     );
     if (!hasImageChannel) {
       for (const type of ['image_portrait', 'image_scene', 'image_private'] as APIUsageType[]) {

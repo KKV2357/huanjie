@@ -10,6 +10,12 @@ import type { APIConfig } from '@/app/stores/apiManagementStore';
 import {
   buildGptImageBody,
   buildNaiBody,
+  comfyHistoryUrl,
+  comfyObjectInfoUrl,
+  comfyPromptUrl,
+  comfyRoot,
+  comfySize,
+  comfyViewUrl,
   gptImagesUrl,
   gptModelsUrl,
   imageErrorMessage,
@@ -17,6 +23,15 @@ import {
   naiModelsUrl,
   readNaiPayload,
 } from '@/engine/rules/image/imageApiPayload';
+import {
+  applyComfyOverrides,
+  describeComfyPromptError,
+  parseComfyWorkflow,
+  readCheckpointList,
+  readComfyImage,
+  readComfyStatus,
+  type ComfyWorkflow,
+} from '@/engine/rules/image/comfyWorkflow';
 
 export interface GeneratedImage {
   dataUrl: string;
@@ -25,6 +40,9 @@ export interface GeneratedImage {
 
 const NAI_TIMEOUT = 180_000;
 const GPT_TIMEOUT = 240_000;
+const COMFY_TIMEOUT = 300_000;
+/** 轮询 /history 的间隔。ComfyUI 本身是队列式，1.2 秒一次既能及时拿到也不至于刷爆 */
+const COMFY_POLL_MS = 1_200;
 
 /** 渠道里填了「超时（秒）」就用它；空值 / 非法值回落到默认 */
 function imageTimeoutOf(api: APIConfig, fallback: number): number {
@@ -85,6 +103,7 @@ async function urlToDataUrl(url: string): Promise<string> {
 }
 
 export async function listImageModels(api: Pick<APIConfig, 'provider' | 'url' | 'apiKey'>): Promise<string[]> {
+  if (api.provider === 'comfyui') return listComfyModels(api.url);
   const url = api.provider === 'nai' ? naiModelsUrl(api.url) : gptModelsUrl(api.url);
   const headers = { ...bearer(api.apiKey), Accept: 'application/json' };
   const r = await httpRequest({ url, method: 'GET', headers, timeoutMs: 20_000 });
@@ -105,10 +124,43 @@ export async function listImageModels(api: Pick<APIConfig, 'provider' | 'url' | 
 }
 
 export async function testImageConnection(api: Pick<APIConfig, 'provider' | 'url' | 'apiKey' | 'name'>): Promise<string[]> {
-  if (!api.url?.trim() || !api.apiKey?.trim()) throw new Error('请先填写 API 地址和密钥');
+  // 本地部署的 ComfyUI 默认不校验身份，密钥留空也要能测通
+  const needKey = api.provider !== 'comfyui';
+  if (!api.url?.trim() || (needKey && !api.apiKey?.trim())) throw new Error('请先填写 API 地址和密钥');
   const models = await listImageModels(api);
   if (!models.length) throw new Error('模型列表为空');
   return models;
+}
+
+/**
+ * 读本机 ComfyUI 已安装的底模。
+ * /object_info 是按节点类型查的（CheckpointLoaderSimple 的 ckpt_name 输入即底模清单），
+ * 老版本不支持带路径的查法时，退回整份 /object_info 再自己取。
+ */
+export async function listComfyModels(baseUrl: string): Promise<string[]> {
+  if (!String(baseUrl || '').trim()) throw new Error('请先填写 ComfyUI 地址');
+  const read = async (url: string) => {
+    const r = await httpRequest({ url, method: 'GET', headers: { Accept: 'application/json' }, timeoutMs: 20_000 });
+    if (r.status === 0) {
+      throw new Error(r.error || `无法连接到 ComfyUI（${comfyRoot(baseUrl)}）：确认它已启动，且这个地址在浏览器里能打开`);
+    }
+    if (!r.ok) return { ok: false, status: r.status, list: [] as string[] };
+    const payload = toJsonOrText(r.text);
+    if (typeof payload === 'string') return { ok: false, status: r.status, list: [] as string[] };
+    return { ok: true, status: r.status, list: readCheckpointList(payload) };
+  };
+  let result = await read(comfyObjectInfoUrl(baseUrl));
+  if (!result.list.length) {
+    const fallback = await read(`${comfyRoot(baseUrl)}/object_info`);
+    if (fallback.list.length) result = fallback;
+  }
+  if (!result.ok && !result.list.length) {
+    throw new Error(`读取 ComfyUI 模型列表失败（HTTP ${result.status}）`);
+  }
+  if (!result.list.length) {
+    throw new Error('这个 ComfyUI 里没有已安装的底模（CheckpointLoaderSimple 的 ckpt_name 是空的）');
+  }
+  return result.list;
 }
 
 async function postOnce(url: string, body: unknown, headers: Record<string, string>, timeout: number) {
@@ -179,9 +231,114 @@ export async function generateGptImage(api: APIConfig, prompt: string, size: str
   throw new Error('生图接口没有返回图片');
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function randomClientId(): string {
+  const tail = () => Math.random().toString(36).slice(2, 10);
+  return `huanjie-${Date.now().toString(36)}-${tail()}`;
+}
+
+/** 取出渠道里配置的工作流并解析成图；空配置直接给可操作的提示 */
+export function comfyWorkflowOf(api: Pick<APIConfig, 'comfyWorkflow'>): ComfyWorkflow {
+  const text = String(api.comfyWorkflow || '').trim();
+  if (!text) {
+    throw new Error('这条 ComfyUI 渠道还没有工作流：点「填入示例工作流」生成一份，或粘贴你自己导出的 API 格式工作流');
+  }
+  return parseComfyWorkflow(text);
+}
+
+/**
+ * ComfyUI 生图：POST /prompt 提交工作流 → 轮询 /history/{id} → GET /view 取图。
+ * 它是队列式的，不像 NAI 那样一次请求就吐图，所以必须轮询。
+ */
+export async function generateComfyImage(api: APIConfig, prompt: string, size: string): Promise<GeneratedImage> {
+  const graph = comfyWorkflowOf(api);
+  const { width, height } = comfySize(size);
+  // 只覆盖工作流里本来就有的键，缺什么沿用工作流自己的设置
+  const applied = applyComfyOverrides({
+    graph,
+    prompt,
+    negative: api.negativePrompt,
+    width,
+    height,
+    steps: api.imageSteps,
+    cfg: api.comfyCfg,
+    sampler: api.comfySampler,
+    scheduler: api.comfyScheduler,
+    checkpoint: api.model?.trim() || undefined,
+    positiveNode: api.comfyPositiveNode,
+    negativeNode: api.comfyNegativeNode,
+  });
+
+  const timeout = imageTimeoutOf(api, COMFY_TIMEOUT);
+  const submit = await postOnce(
+    comfyPromptUrl(api.url),
+    { prompt: applied.graph, client_id: randomClientId() },
+    {},
+    Math.min(timeout, 60_000),
+  );
+  if (submit.status === 0) {
+    throw new Error(submit.error || `无法连接到 ComfyUI（${comfyRoot(api.url)}）：确认它已启动，且地址能打开`);
+  }
+  const submitPayload = toJsonOrText(submit.text);
+  const nodeErrors = (submitPayload as any)?.node_errors;
+  const rejected = submit.status < 200 || submit.status >= 300
+    || (nodeErrors && typeof nodeErrors === 'object' && Object.keys(nodeErrors).length > 0);
+  if (rejected) throw new Error(describeComfyPromptError(submitPayload, submit.status));
+
+  const promptId = String((submitPayload as any)?.prompt_id || '').trim();
+  if (!promptId) throw new Error('ComfyUI 没有返回 prompt_id，无法跟踪这次任务');
+
+  // 排队位置只是提示，排到之后才开始真正执行
+  const queued = Number((submitPayload as any)?.number);
+  if (Number.isFinite(queued) && queued > 0) console.info(`[ComfyUI] 任务已入队，前面还有 ${queued} 个`);
+
+  const deadline = Date.now() + timeout;
+  let image: { filename: string; subfolder: string; type: string } | null = null;
+  let lastError = '';
+  while (Date.now() < deadline) {
+    await sleep(COMFY_POLL_MS);
+    const history = await httpRequest({
+      url: comfyHistoryUrl(api.url, promptId),
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      timeoutMs: 20_000,
+    });
+    if (history.status === 0) throw new Error(history.error || '轮询 ComfyUI 任务状态时连接中断');
+    if (!history.ok) continue; // 队列忙时偶发 5xx，继续等，不打断
+    const payload = toJsonOrText(history.text);
+    if (typeof payload === 'string') continue;
+    const status = readComfyStatus(payload, promptId);
+    if (status.error) throw new Error(status.error);
+    if (status.done) {
+      image = readComfyImage(payload, promptId);
+      if (!image && !lastError) lastError = '工作流跑完了但没有产出图片';
+      break;
+    }
+  }
+  if (!image) {
+    throw new Error(
+      lastError
+        ? lastError
+        : `等待 ComfyUI 出图超时（${Math.round(timeout / 1000)} 秒）。任务可能还在跑，可以稍后到 ComfyUI 界面看结果`,
+    );
+  }
+
+  // /view 回的可能是 png，也可能是 webp，靠 content-type 判断
+  const view = await httpFetchBuffer({ url: comfyViewUrl(api.url, image), method: 'GET', timeoutMs: 60_000 });
+  if (!view.ok) {
+    if (view.status === 0) throw new Error(view.error || '下载图片失败：无法连接到 ComfyUI');
+    throw new Error(`下载图片失败（HTTP ${view.status}）`);
+  }
+  return { dataUrl: await bufferToDataUrl(view.buffer, view.contentType) };
+}
+
 /** 统一入口：按渠道类型调用对应的生图接口。提示词由调用方（肖像服务）拼好，这里不再改写。 */
 export async function generateImage(api: APIConfig, prompt: string, size: string, idempotencyKey: string): Promise<GeneratedImage> {
   if (api.provider === 'nai') return generateNaiImage(api, prompt, size, idempotencyKey);
   if (api.provider === 'gpt-image') return generateGptImage(api, prompt, size);
+  if (api.provider === 'comfyui') return generateComfyImage(api, prompt, size);
   throw new Error('当前渠道不是生图类型');
 }

@@ -202,7 +202,8 @@ export function useApiManager() {
   const fetchModels = async (draft: Partial<APIConfig>): Promise<string[]> => {
     const url = String(draft.url || '').trim();
     const apiKey = normalizeKey(draft.apiKey);
-    if (!url || !apiKey) throw new Error('请先填写 API 地址和密钥');
+    // 本地 ComfyUI 不需要密钥
+    if (!url || (!apiKey && draft.provider !== 'comfyui')) throw new Error('请先填写 API 地址和密钥');
     if (isImageProvider(draft.provider as APIProvider)) {
       return listImageModels({ provider: draft.provider as APIProvider, url, apiKey });
     }
@@ -248,19 +249,33 @@ export function useApiManager() {
       imageTimeout: numOrUndef(draft.imageTimeout),
       imageRpm: numOrUndef(draft.imageRpm),
     };
-    if (id) store.updateAPI(id, { ...draft, ...imageNumbers, url, apiKey, forceJsonOutput: forceJson });
+    // ComfyUI 专属字段：工作流原文 + 节点覆盖项。空字符串要清成 undefined，
+    // 否则「留空自动找」会被一个空字符串顶掉，反而变成找不到节点。
+    const comfyFields = p === 'comfyui'
+      ? {
+          comfyWorkflow: String(draft.comfyWorkflow || '').trim() || undefined,
+          comfyPositiveNode: String(draft.comfyPositiveNode || '').trim() || undefined,
+          comfyNegativeNode: String(draft.comfyNegativeNode || '').trim() || undefined,
+          comfySampler: String(draft.comfySampler || '').trim() || undefined,
+          comfyScheduler: String(draft.comfyScheduler || '').trim() || undefined,
+          comfyCfg: numOrUndef(draft.comfyCfg),
+        }
+      : {};
+    if (id) store.updateAPI(id, { ...draft, ...imageNumbers, ...comfyFields, url, apiKey, forceJsonOutput: forceJson });
     else {
       store.addAPI({
         name: draft.name.trim(),
         provider: p,
         url,
         apiKey,
-        model: draft.model || API_PROVIDER_PRESETS[p]?.defaultModel || 'gpt-6-astra',
+        // 生图渠道没有「对话模型」的概念，别把 fallback 的 gpt-6-astra 写进去
+        model: draft.model || API_PROVIDER_PRESETS[p]?.defaultModel || (isImageProvider(p) ? '' : 'gpt-6-astra'),
         temperature: draft.temperature ?? 0.7,
         maxTokens: draft.maxTokens || API_PROVIDER_PRESETS[p]?.defaultMaxTokens || 16000,
         enabled: true,
         forceJsonOutput: forceJson,
         ...imageNumbers,
+        ...comfyFields,
         negativePrompt: draft.negativePrompt,
         imageQuality: draft.imageQuality,
       });

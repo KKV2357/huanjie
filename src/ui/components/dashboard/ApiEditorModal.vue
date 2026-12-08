@@ -78,7 +78,7 @@
               <small>{{ fetched.length ? `已从当前 API 获取 ${fetched.length} 个模型` : '点右侧按钮读取当前 API 的最新模型' }}</small>
             </span>
             <div class="model-input">
-              <input v-model="draft.model" class="cc-input" :placeholder="providerPreset(draft.provider as APIProvider)?.defaultModel" @focus="dropdown = true" @blur="hideDropdown" @input="dropdown = true" />
+              <input v-model="draft.model" class="cc-input" :placeholder="modelPlaceholder" @focus="dropdown = true" @blur="hideDropdown" @input="dropdown = true" />
               <button type="button" class="cc-icon-btn fetch" title="获取模型列表" aria-label="获取模型列表" :disabled="fetching" @click="loadModels">
                 <RefreshCw :size="15" :class="{ 'cc-spin': fetching }" />
               </button>
@@ -99,7 +99,7 @@
               <label class="cc-field"><span class="cc-field-label">尺寸 · 宽</span><input v-model.number="draft.imageWidth" class="cc-input" type="number" min="256" max="4096" step="16" /></label>
               <label class="cc-field"><span class="cc-field-label">尺寸 · 高</span><input v-model.number="draft.imageHeight" class="cc-input" type="number" min="256" max="4096" step="16" /></label>
             </div>
-            <label class="cc-field"><span class="cc-field-label">质量（GPT 图片接口）</span>
+            <label v-if="draft.provider === 'gpt-image'" class="cc-field"><span class="cc-field-label">质量（GPT 图片接口）</span>
               <select v-model="draft.imageQuality" class="cc-input">
                 <option value="auto">auto（默认）</option>
                 <option value="low">low（低，最快）</option>
@@ -119,6 +119,35 @@
               <label class="cc-field"><span class="cc-field-label">提示词强度</span><input v-model.number="draft.imageScale" class="cc-input" type="number" min="0" max="10" step="0.5" /></label>
             </div>
             <label class="cc-field"><span class="cc-field-label">负面提示词</span><input v-model="draft.negativePrompt" class="cc-input" placeholder="low quality, blurry" /></label>
+          </template>
+
+          <template v-if="draft.provider === 'comfyui'">
+            <div class="cc-field">
+              <span class="cc-field-label">
+                工作流 JSON
+                <small>直接粘 ComfyUI「导出（API 格式）」的 JSON；界面「保存」出来的 UI 格式也能自动转</small>
+              </span>
+              <textarea v-model="draft.comfyWorkflow" class="cc-input comfy-json" spellcheck="false" placeholder="点下面「填入示例工作流」可直接生成一份 SD1.5 文生图工作流"></textarea>
+              <div class="comfy-actions">
+                <button type="button" class="cc-btn small" @click="fillSampleWorkflow">填入示例工作流</button>
+                <button type="button" class="cc-btn small" :disabled="!draft.comfyWorkflow" @click="checkWorkflow">检查工作流</button>
+                <span v-if="comfyCheck" class="comfy-check">{{ comfyCheck }}</span>
+              </div>
+            </div>
+            <div class="two">
+              <label class="cc-field"><span class="cc-field-label">正向提示词节点 id<small>留空自动找</small></span><input v-model="draft.comfyPositiveNode" class="cc-input" placeholder="例如 6" /></label>
+              <label class="cc-field"><span class="cc-field-label">负向提示词节点 id<small>留空自动找</small></span><input v-model="draft.comfyNegativeNode" class="cc-input" placeholder="例如 7" /></label>
+            </div>
+            <div class="two">
+              <label class="cc-field"><span class="cc-field-label">采样器</span><input v-model="draft.comfySampler" class="cc-input" placeholder="euler_ancestral" /></label>
+              <label class="cc-field"><span class="cc-field-label">调度器</span><input v-model="draft.comfyScheduler" class="cc-input" placeholder="normal / karras" /></label>
+            </div>
+            <div class="two">
+              <label class="cc-field"><span class="cc-field-label">步数</span><input v-model.number="draft.imageSteps" class="cc-input" type="number" min="1" max="150" placeholder="沿用工作流" /></label>
+              <label class="cc-field"><span class="cc-field-label">CFG（提示词强度）</span><input v-model.number="draft.comfyCfg" class="cc-input" type="number" min="0" max="30" step="0.5" placeholder="沿用工作流" /></label>
+            </div>
+            <label class="cc-field"><span class="cc-field-label">负面提示词<small>填了才会覆盖工作流里那段</small></span><input v-model="draft.negativePrompt" class="cc-input" placeholder="low quality, blurry, watermark" /></label>
+            <p class="comfy-note">提示词、宽高、步数、CFG、底模只覆盖工作流里本来就有的字段；缺什么就沿用工作流自己的设置，不会把节点改坏。</p>
           </template>
 
           <div v-if="mode === 'all' && isChatProvider(draft.provider as APIProvider)" class="two">
@@ -152,6 +181,7 @@ import {
   PROVIDER_ICONS, isEmbeddingProvider, isImageProvider, type ModelPreset,
 } from '@/shared/data/apiProviders';
 import { providerName, providerPreset } from '@/app/composables/useApiManager';
+import { parseComfyWorkflow, resolvePromptNodes, sampleComfyWorkflow } from '@/engine/rules/image/comfyWorkflow';
 import { previewApiRequest } from '@/engine/ai/apiEndpoint';
 import { toast } from '@/shared/utils/toast';
 
@@ -189,6 +219,8 @@ const fetching = ref(false);
 const dropdown = ref(false);
 const testing = ref(false);
 const testMessage = ref('');
+/** ComfyUI 工作流检查结果（提示文案，不参与保存） */
+const comfyCheck = ref('');
 
 /** 每次打开递增，用来作废上一次会话遗留的异步结果 */
 let session = 0;
@@ -199,6 +231,7 @@ watch(() => props.open, (open) => {
   draft.value = props.initial ? { ...props.initial } : blank();
   fetched.value = [];
   testMessage.value = '';
+  comfyCheck.value = '';
   dropdown.value = false;
   // 上一次关窗时若还在请求，这里必须复位，否则新弹窗会卡在「测试中… / 获取中」
   fetching.value = false;
@@ -214,6 +247,30 @@ const isChatProvider = (provider?: APIProvider) => !isEmbeddingProvider(provider
 const channelKind = (provider?: APIProvider) => (isImageProvider(provider) ? '生图渠道' : isEmbeddingProvider(provider) ? '向量模型' : '对话模型');
 const showImageFields = computed(() => props.mode === 'image' || isImageProvider(draft.value.provider as APIProvider));
 
+// ---------- ComfyUI 工作流 ----------
+const fillSampleWorkflow = () => {
+  const ckpt = String(draft.value.model || '').trim() || 'v1-5-pruned-emaonly.safetensors'
+  draft.value.comfyWorkflow = sampleComfyWorkflow(ckpt)
+  comfyCheck.value = `已填入示例工作流（底模 ${ckpt}，可在上面点刷新读出本机实际安装的底模）`
+  toast.success('已填入示例工作流')
+}
+const checkWorkflow = () => {
+  try {
+    const graph = parseComfyWorkflow(String(draft.value.comfyWorkflow || ''))
+    const found = resolvePromptNodes(graph, {
+      positive: draft.value.comfyPositiveNode,
+      negative: draft.value.comfyNegativeNode,
+    })
+    if (!draft.value.comfyPositiveNode && found.positiveNodeId) draft.value.comfyPositiveNode = found.positiveNodeId
+    if (!draft.value.comfyNegativeNode && found.negativeNodeId) draft.value.comfyNegativeNode = found.negativeNodeId
+    comfyCheck.value = `解析通过：${Object.keys(graph).length} 个节点，采样节点 ${found.samplerId || '未找到'}，正向提示词节点 ${found.positiveNodeId || '未找到'}`
+    toast.success('工作流解析通过')
+  } catch (e) {
+    comfyCheck.value = (e as Error).message
+    toast.error(comfyCheck.value)
+  }
+}
+
 const pickProvider = (p: APIProvider) => {
   const changed = draft.value.provider !== p;
   draft.value.provider = p;
@@ -228,21 +285,41 @@ const pickProvider = (p: APIProvider) => {
   }
   if (changed) {
     // 切换类型时清掉对家的专有字段，避免 GPT 渠道带着 NAI 的负面词 / 步数
-    if (p !== 'nai') {
+    if (p !== 'nai' && p !== 'comfyui') {
       delete draft.value.imageSteps;
       delete draft.value.imageScale;
       delete draft.value.negativePrompt;
     }
     if (p !== 'gpt-image') delete draft.value.imageQuality;
+    if (p !== 'comfyui') {
+      delete draft.value.comfyWorkflow;
+      delete draft.value.comfyPositiveNode;
+      delete draft.value.comfyNegativeNode;
+      delete draft.value.comfySampler;
+      delete draft.value.comfyCfg;
+      delete draft.value.comfyScheduler;
+    }
   }
   if (p === 'nai') {
     draft.value.imageSteps = draft.value.imageSteps || 23;
     draft.value.imageScale = draft.value.imageScale || 5;
     draft.value.negativePrompt = draft.value.negativePrompt || 'low quality, blurry';
   }
+  if (p === 'comfyui') {
+    // 竖图是肖像的默认形态，横图由正文生图那边按渠道配置覆盖
+    draft.value.imageWidth = draft.value.imageWidth || 832;
+    draft.value.imageHeight = draft.value.imageHeight || 1216;
+    draft.value.imageSteps = draft.value.imageSteps || 24;
+    if (draft.value.comfyCfg === undefined) draft.value.comfyCfg = 7;
+    draft.value.comfySampler = draft.value.comfySampler || 'euler_ancestral';
+    draft.value.comfyScheduler = draft.value.comfyScheduler || 'normal';
+  }
 };
 
 const presets = computed(() => MODEL_PRESETS[draft.value.provider as APIProvider] || []);
+/** ComfyUI 的「模型」是底模文件名，留空表示沿用工作流里的 ckpt_name，所以给个提示而不是空白 */
+const modelPlaceholder = computed(() => providerPreset(draft.value.provider as APIProvider)?.defaultModel
+  || (draft.value.provider === 'comfyui' ? '（留空则沿用工作流里的底模）' : ''));
 const currentPreset = computed(() => presets.value.find((p) => p.id === draft.value.model?.trim()));
 const draftEndpoint = computed(() => previewApiRequest((draft.value.provider || 'openai') as APIProvider, draft.value.url || '', draft.value.model));
 const applyPreset = (p: ModelPreset) => {
@@ -338,6 +415,11 @@ const saveEditor = () => {
 .ep-format, .ep-warn { margin: 0.4rem 0 0; font-size: 12px; line-height: 1.55; color: var(--cc-text-3); }
 .ep-warn { color: var(--cc-warning); }
 .test-msg { align-self: center; font-size: 12px; color: var(--cc-text-2); }
+.cc-field-label small { margin-left: 0.35rem; font-size: 11px; letter-spacing: 0; color: var(--cc-text-3); }
+.comfy-json { width: 100%; min-height: 132px; padding: 0.55rem 0.65rem; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.5; white-space: pre; resize: vertical; overflow: auto; }
+.comfy-actions { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.45rem; flex-wrap: wrap; }
+.comfy-check { font-size: 12px; color: var(--cc-text-2); word-break: break-all; }
+.comfy-note { margin: 0; font-size: 12px; line-height: 1.55; color: var(--cc-text-3); }
 @media (max-width: 768px) {
   .providers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .two { grid-template-columns: minmax(0, 1fr); }

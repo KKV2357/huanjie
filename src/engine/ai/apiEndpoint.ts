@@ -3,7 +3,7 @@
  * OpenAI 走 Chat Completions（/v1/chat/completions），不是 Responses API（/v1/responses）。
  */
 import type { APIProvider } from '@/engine/ai/aiService';
-import { gptImagesUrl, gptModelsUrl, naiGenerateUrl, naiModelsUrl } from '@/engine/rules/image/imageApiPayload';
+import { comfyRoot, gptImagesUrl, gptModelsUrl, naiGenerateUrl, naiModelsUrl } from '@/engine/rules/image/imageApiPayload';
 
 function isLocalApiHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -73,6 +73,8 @@ export function chatRequestPath(provider: APIProvider, model = ''): string {
       return '/ai/generate-image';
     case 'gpt-image':
       return '/v1/images/generations';
+    case 'comfyui':
+      return '/prompt';
     default:
       return '/v1/chat/completions';
   }
@@ -98,6 +100,9 @@ export function modelsRequestPath(provider: APIProvider): string {
       return '/models';
     case 'gpt-image':
       return '/v1/models';
+    case 'comfyui':
+      // ComfyUI 没有 /models，底模清单藏在节点定义里
+      return '/object_info/CheckpointLoaderSimple';
     case 'claude':
       return '';
     default:
@@ -126,6 +131,8 @@ export function apiFormatLabel(provider: APIProvider): string {
       return 'NAI 生图（POST /ai/generate-image，测试连接只请求 /models）';
     case 'gpt-image':
       return 'OpenAI 兼容生图（POST /v1/images/generations）';
+    case 'comfyui':
+      return 'ComfyUI 工作流生图（POST /prompt 提交 → 轮询 /history → GET /view 取图）';
     default:
       return 'OpenAI 兼容格式（Chat Completions）';
   }
@@ -168,6 +175,21 @@ export function previewApiRequest(provider: APIProvider, rawUrl: string, model?:
       modelsPath: '/models',
       modelsUrl: models,
       warning: '',
+    };
+  }
+  if (provider === 'comfyui') {
+    const source = rawUrl.trim() || 'http://127.0.0.1:8188';
+    const root = comfyRoot(source);
+    return {
+      format: apiFormatLabel(provider),
+      method: 'POST',
+      base: root,
+      path: '/prompt',
+      url: `${root}/prompt`,
+      streamPath: '',
+      modelsPath: '/object_info/CheckpointLoaderSimple',
+      modelsUrl: `${root}/object_info/CheckpointLoaderSimple`,
+      warning: 'ComfyUI 是本地服务，必须先在它自己的界面里跑通一次出图，再照抄那份工作流',
     };
   }
   if (provider === 'gpt-image') {

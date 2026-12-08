@@ -51,7 +51,7 @@ export function enableImageChannel(type: ImageUsageType, preferredApiId?: string
   const label = type === 'image_scene' ? '正文生图' : type === 'image_private' ? '隐私生图' : '肖像生图'
   if (!imageApis.length) {
     store.setFunctionEnabled(type, false)
-    return { ok: false, message: '请先新增并启用一个 NAI 或 GPT 生图渠道', api: null }
+    return { ok: false, message: '请先新增并启用一个生图渠道（NAI / GPT 生图 / ComfyUI）', api: null }
   }
   const preferred = preferredApiId ? imageApis.find((item) => item.id === preferredApiId) : undefined
   const assignedId = store.apiAssignments.find((item) => item.type === type)?.apiId

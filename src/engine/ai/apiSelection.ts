@@ -9,6 +9,7 @@
  * 落成一条真实可用的渠道 —— 就是这里。界面（功能分配、调用链）与实际路由
  * 共用这一份判定，避免两处各算一套。
  */
+import { isEmbeddingProvider, isImageProvider } from '@/shared/data/apiProviderKinds';
 
 export type ApiKind = 'chat' | 'embedding' | 'image';
 
@@ -21,10 +22,10 @@ export interface SelectableApi {
 }
 
 /** 只发向量、不走对话接口的渠道 */
-export const isEmbeddingChannel = (provider?: string): boolean => provider === 'siliconflow-embedding';
+export const isEmbeddingChannel = (provider?: string): boolean => isEmbeddingProvider(provider);
 
-/** 只生生图、不走对话接口的渠道 */
-export const isImageChannel = (provider?: string): boolean => provider === 'nai' || provider === 'gpt-image';
+/** 只生生图、不走对话接口的渠道（NAI / GPT 生图 / ComfyUI） */
+export const isImageChannel = (provider?: string): boolean => isImageProvider(provider);
 
 export function apiKindOf(provider?: string): ApiKind {
   if (isEmbeddingChannel(provider)) return 'embedding';
