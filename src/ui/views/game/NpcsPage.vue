@@ -253,55 +253,92 @@
               </section>
             </template>
 
-            <!-- 关系：关系名 / 好感 / 知姓名 / 我怎么称呼 TA / 备注，一张卡就是一条关系 -->
+            <!-- 关系：一个角色可有多条关系，每条一张卡（对象 / 关系 / 好感 / 知姓名 / 本角色称对方 / 备注） -->
             <template v-else-if="tab === 'relation'">
-              <section class="gm-section nd-relation">
-                <header class="rel-head">
-                  <h4 class="gm-label">关系与称呼</h4>
-                  <span class="gm-muted">改完点保存，写进这条人物档案；正文与档案都会照这个称呼来</span>
+              <section class="gm-section nd-relation" @input="relDirty = true">
+                <header class="rel-bar">
+                  <h4 class="gm-label">关系 <em class="rel-count">{{ relDraft.length }}</em></h4>
+                  <label class="rel-search">
+                    <Search :size="14" />
+                    <input v-model="relQuery" class="cc-input" type="search" placeholder="搜对象或关系" aria-label="搜关系" />
+                  </label>
+                  <span class="spacer"></span>
+                  <button type="button" class="cc-btn small" @click="addRelation">＋ 添加关系</button>
+                  <button type="button" class="cc-btn small primary" :disabled="savingRelation" @click="saveRelation">
+                    {{ savingRelation ? '保存中…' : '保存' }}
+                  </button>
                 </header>
 
-                <div class="rel-card">
-                  <div class="rel-grid">
-                    <label class="rel-field">
+                <p class="rel-note">
+                  「对象 = {{ playerName }}」那条会同时更新名录里的关系与好感，两层称呼也会写进 AI：正文按场合挑着叫，人前一套、私下另一套；关系变近了，AI 会自己把私下那层往前挪。其余条目只记在这份档案里，AI 暂不读取。
+                </p>
+
+                <div v-for="{ r, i } in relFiltered" :key="i" class="rel-card">
+                  <div class="rel-row">
+                    <label class="rel-field rel-obj">
                       <span class="rel-label">对象</span>
-                      <input class="cc-input" :value="npcDisplayName(selected, selected.名字)" readonly />
-                    </label>
-                    <label class="rel-field">
-                      <span class="rel-label">关系</span>
-                      <input v-model="relDraft.relation" class="cc-input" list="rel-presets" placeholder="道侣 / 师徒 / 同门 / 朋友 / 仇敌" />
-                      <datalist id="rel-presets">
-                        <option v-for="r in RELATION_PRESETS" :key="r" :value="r"></option>
+                      <input v-model="r.对象" class="cc-input" :placeholder="`如 ${playerName}`" :list="`rel-names-${i}`" />
+                      <datalist :id="`rel-names-${i}`">
+                        <option :value="playerName"></option>
+                        <option v-for="p in allNpcs" :key="p.名字" :value="p.名字"></option>
                       </datalist>
                     </label>
-                    <label class="rel-field">
+                    <label class="rel-field rel-rel">
+                      <span class="rel-label">关系</span>
+                      <input v-model="r.关系" class="cc-input" :list="`rel-presets-${i}`" placeholder="师徒 / 同门 / 道侣 / 仇敌" />
+                      <datalist :id="`rel-presets-${i}`">
+                        <option v-for="p in RELATION_PRESETS" :key="p" :value="p"></option>
+                      </datalist>
+                    </label>
+                    <label class="rel-field rel-favor">
                       <span class="rel-label">好感</span>
-                      <input v-model.number="relDraft.favor" class="cc-input" type="number" min="-100" max="100" step="1" />
+                      <input v-model.number="r.好感" class="cc-input" type="number" min="-100" max="100" step="1" />
                     </label>
-                    <label class="rel-field rel-check">
-                      <input v-model="relDraft.knownName" type="checkbox" />
+                    <div class="rel-field rel-know">
                       <span class="rel-label">知姓名</span>
-                      <small>关掉后名录里只显示指代</small>
-                    </label>
+                      <button
+                        type="button"
+                        class="rel-switch"
+                        role="switch"
+                        :aria-checked="r.知姓名"
+                        :class="{ on: r.知姓名 }"
+                        :title="r.知姓名 ? '已知姓名，名录显示真名' : '未知姓名，名录只显示指代'"
+                        @click="r.知姓名 = !r.知姓名; relDirty = true"
+                      >
+                        <i></i>
+                      </button>
+                    </div>
+                    <button type="button" class="rel-del" title="删除这条关系" aria-label="删除这条关系" @click="removeRelation(i)">
+                      <Trash2 :size="15" />
+                    </button>
                   </div>
 
-                  <label class="rel-field rel-wide">
-                    <span class="rel-label">我怎么称呼 TA</span>
-                    <input v-model="relDraft.callThem" class="cc-input" placeholder="例：小清羽 / 师兄 / 柳姑娘（留空则沿用名字）" />
-                  </label>
+                  <div class="rel-row rel-call">
+                    <label class="rel-field rel-wide">
+                      <span class="rel-label">外人面前 / 正式场合</span>
+                      <input v-model="r.正式称呼" class="cc-input" placeholder="陆先生 / 陆道友 / 陆师兄" />
+                    </label>
+                    <label class="rel-field rel-wide">
+                      <span class="rel-label">私下怎么叫</span>
+                      <input v-model="r.私下称呼" class="cc-input" placeholder="清羽 / 阿羽 / 主人" />
+                    </label>
+                  </div>
 
                   <label class="rel-field rel-wide">
                     <span class="rel-label">备注</span>
-                    <textarea v-model="relDraft.note" class="cc-input rel-textarea" rows="3" placeholder="关系怎么变的、有什么约定、过节或瞒着的事"></textarea>
-                    <small class="rel-hint">仅作你自己的记录，暂时不会写进 AI 的提示词</small>
+                    <textarea v-model="r.备注" class="cc-input rel-textarea" rows="2" placeholder="关系变化、约定、冲突或隐藏背景"></textarea>
                   </label>
+                </div>
 
-                  <div class="rel-actions">
-                    <button type="button" class="cc-btn" @click="resetRelationDraft">还原</button>
-                    <button type="button" class="cc-btn primary" :disabled="savingRelation" @click="saveRelation">
-                      {{ savingRelation ? '保存中…' : '保存' }}
-                    </button>
-                  </div>
+                <p v-if="!relFiltered.length" class="gm-muted rel-empty">
+                  {{ relDraft.length ? '没有符合的关系' : '还没有记录关系，点「添加关系」写一条' }}
+                </p>
+
+                <div class="rel-actions">
+                  <button type="button" class="cc-btn small" @click="resetRelationDraft">还原</button>
+                  <button type="button" class="cc-btn small primary" :disabled="savingRelation" @click="saveRelation">
+                    {{ savingRelation ? '保存中…' : '保存' }}
+                  </button>
                 </div>
               </section>
             </template>
@@ -542,7 +579,8 @@
 import { computed, onActivated, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  BookUp, ChevronDown, ChevronLeft, ChevronRight, Download, EyeOff, FileDown, HandHelping, Handshake, ImagePlus, Loader2, Pencil, Search, Sparkles, Star, Trash2, X,
+  BookOpen, BookUp, ChevronDown, ChevronLeft, ChevronRight, Download, EyeOff, FileDown, HandHelping, Handshake,
+  ImagePlus, Info, Loader2, Package, Pencil, Search, Shirt, Sparkles, Star, Trash2, X, Zap,
 } from 'lucide-vue-next';
 import type { NpcProfile } from '@/schema/game';
 import { useGameStateStore } from '@/app/stores/gameStateStore';
@@ -864,72 +902,166 @@ const goDress = (name: string) => {
   void router.push({ name: 'Inventory', query: { equip: name } });
 };
 
+// 页签带图标：参考稿的横向 tab 条每个都有小图，扫一眼就知道走哪
 const detailTabs = computed(() => [
-  { key: 'overview', label: '概况' },
-  { key: 'relation', label: '关系', hidden: playerDetailOpen.value },
-  { key: 'splendor', label: '风华', hidden: !adultAllowed.value },
-  { key: 'attrs', label: '属性' },
-  { key: 'equip', label: '装备', count: npcEquippedCount.value || null },
-  { key: 'memory', label: '记忆', count: memories.value.length || null },
-  { key: 'bag', label: '背包', count: npcItems.value.length || null },
-  { key: 'private', label: '私密', hidden: !showPrivate.value },
+  { key: 'overview', label: '概况', icon: Info },
+  { key: 'relation', label: '关系', icon: Handshake, hidden: playerDetailOpen.value },
+  { key: 'splendor', label: '风华', icon: Sparkles, hidden: !adultAllowed.value },
+  { key: 'attrs', label: '属性', icon: Zap },
+  { key: 'equip', label: '装备', icon: Shirt, count: npcEquippedCount.value || null },
+  { key: 'memory', label: '记忆', icon: BookOpen, count: memories.value.length || null },
+  { key: 'bag', label: '背包', icon: Package, count: npcItems.value.length || null },
+  { key: 'private', label: '私密', icon: EyeOff, hidden: !showPrivate.value },
 ]);
 
-// ─── 关系与称呼（手动编辑） ───
-// 这栏只改这条 NPC 档案里的几个社交字段，不生成新的人物、不动记忆。
-// 「我怎么称呼 TA」写的是 已知称呼 —— 提示词里它本来就是「玩家怎么叫他」的认知字段，
-// AI 建档时也在写，所以手动改完下一回合会被沿用，两处不会打架。
+// ─── 关系与称呼（手动台账） ───
+// 一个角色对多个人各有关系，所以这里是列表：增一条、改一条、删一条。
+// 只有「对象 = 玩家」那条在保存时同步回 与玩家关系 / 好感度 / 姓名已公开，
+// 剩下的只活在 关系录 里——AI 不读它，页面自己读，不会互相覆盖。
 const RELATION_PRESETS = ['道侣', '师徒', '同门', '朋友', '挚友', '父母', '子女', '兄妹', '姐弟', '主仆', '上下级', '邻里', '情敌', '仇敌', '陌生人'];
 
-interface RelationDraft {
-  relation: string;
-  favor: number;
-  knownName: boolean;
-  callThem: string;
-  note: string;
+interface RelationEntry {
+  对象: string;
+  关系: string;
+  好感: number;
+  知姓名: boolean;
+  正式称呼: string;
+  私下称呼: string;
+  备注: string;
 }
 
-const relationOf = (n: NpcProfile): RelationDraft => ({
-  relation: String(n.与玩家关系 || ''),
-  favor: Number.isFinite(Number(n.好感度)) ? Math.max(-100, Math.min(100, Number(n.好感度))) : 0,
-  knownName: n.姓名已公开 === true,
-  callThem: String(n.已知称呼 || ''),
-  note: String((n as unknown as { 关系备注?: string }).关系备注 || ''),
-});
+const clampFavor = (v: unknown) => (Number.isFinite(Number(v)) ? Math.max(-100, Math.min(100, Math.round(Number(v)))) : 0);
 
-const relDraft = ref<RelationDraft>({ relation: '', favor: 0, knownName: false, callThem: '', note: '' });
-const savingRelation = ref(false);
+const playerName = computed(() => playerRow.value?.name || '玩家');
 
-const resetRelationDraft = () => {
-  if (selected.value) relDraft.value = relationOf(selected.value);
+/** 从档案里拉出一份可编辑副本：没有关系录时，用老的「与玩家关系」合成第一条 */
+const relationDraftOf = (n: NpcProfile): RelationEntry[] => {
+  const saved = Array.isArray(n.关系录) ? n.关系录 : [];
+  const toPlayer = n.对玩家称呼 || {};
+  if (saved.length) {
+    return saved.map((r) => {
+      const isPlayer = String(r.对象 || '') === playerName.value;
+      return {
+        对象: String(r.对象 || ''),
+        关系: String(r.关系 || ''),
+        好感: clampFavor(r.好感),
+        知姓名: r.知姓名 !== false,
+        // 玩家那条的称呼以档案顶层的 对玩家称呼 为准（AI 写的就是这份）
+        正式称呼: String((isPlayer && toPlayer.正式) || r.正式称呼 || ''),
+        私下称呼: String((isPlayer && toPlayer.私下) || r.私下称呼 || r.本角色称对方 || ''),
+        备注: String(r.备注 || ''),
+      };
+    });
+  }
+  return [{
+    对象: playerName.value,
+    关系: String(n.与玩家关系 || ''),
+    好感: clampFavor(n.好感度),
+    知姓名: n.姓名已公开 !== false,
+    正式称呼: String(toPlayer.正式 || ''),
+    私下称呼: String(toPlayer.私下 || ''),
+    备注: '',
+  }];
 };
 
-// 切换人物或切回这一栏时重新拉一份草稿，避免把上一个人的关系存到下一个人身上
+const relDraft = ref<RelationEntry[]>([]);
+const savingRelation = ref(false);
+const relQuery = ref('');
+// 手上还有没保存的改动时，不要被 AI 回合后的自动刷新冲掉
+const relDirty = ref(false);
+
+const resetRelationDraft = () => {
+  relDraft.value = selected.value ? relationDraftOf(selected.value) : [];
+  relDirty.value = false;
+};
+
+// 切换人物或切回这一栏时重拉草稿，免得把上一个人的关系存到下一个人身上
 watch([selected, tab], () => {
   if (tab.value === 'relation' && !playerDetailOpen.value) resetRelationDraft();
 }, { immediate: true });
 
+// AI 回合后档案里的关系与两层称呼会变，页面没在编辑就跟着刷新
+watch(
+  () => [
+    selected.value?.与玩家关系,
+    selected.value?.好感度,
+    selected.value?.对玩家称呼?.正式,
+    selected.value?.对玩家称呼?.私下,
+  ],
+  () => {
+    if (tab.value === 'relation' && !playerDetailOpen.value && !relDirty.value) resetRelationDraft();
+  },
+);
+
+const addRelation = () => {
+  relDraft.value.push({ 对象: '', 关系: '', 好感: 0, 知姓名: true, 正式称呼: '', 私下称呼: '', 备注: '' });
+  relDirty.value = true;
+};
+
+const removeRelation = (i: number) => {
+  relDraft.value.splice(i, 1);
+  relDirty.value = true;
+};
+
+const relFiltered = computed(() => {
+  const q = relQuery.value.trim();
+  if (!q) return relDraft.value.map((r, i) => ({ r, i }));
+  return relDraft.value.map((r, i) => ({ r, i })).filter(({ r }) => (r.对象 + r.关系 + r.备注).includes(q));
+});
+
 const saveRelation = async () => {
-  const n = selected.value as (NpcProfile & { 关系备注?: string }) | null;
+  const n = selected.value;
   if (!n) return;
+  const entries = relDraft.value
+    .map((r) => ({
+      对象: r.对象.trim(),
+      关系: r.关系.trim(),
+      好感: clampFavor(r.好感),
+      知姓名: r.知姓名 !== false,
+      正式称呼: r.正式称呼.trim(),
+      私下称呼: r.私下称呼.trim(),
+      备注: r.备注.trim(),
+    }))
+    .filter((r) => r.对象 || r.关系);
+
+  // 对象没填就不要存空条目，界面上提示一下比留一行空白干净
+  if (entries.some((r) => !r.对象)) {
+    toast.warning('有一条关系还没写对象，填上再保存');
+    return;
+  }
+
   savingRelation.value = true;
   try {
-    const relation = relDraft.value.relation.trim();
-    if (relation) n.与玩家关系 = relation;
-    else delete (n as Partial<NpcProfile>).与玩家关系;
+    n.关系录 = entries.map((r) => ({
+      对象: r.对象,
+      关系: r.关系,
+      好感: r.好感,
+      知姓名: r.知姓名,
+      ...(r.正式称呼 ? { 正式称呼: r.正式称呼 } : {}),
+      ...(r.私下称呼 ? { 私下称呼: r.私下称呼 } : {}),
+      ...(r.备注 ? { 备注: r.备注 } : {}),
+    }));
 
-    n.好感度 = Math.max(-100, Math.min(100, Math.round(Number(relDraft.value.favor) || 0)));
-    n.姓名已公开 = relDraft.value.knownName;
+    // 与玩家那条同步回老字段，名录排序、正文提示词、好感条都还是同一份数据
+    const mine = entries.find((r) => r.对象 === playerName.value);
+    if (mine) {
+      if (mine.关系) n.与玩家关系 = mine.关系;
+      else delete (n as Partial<NpcProfile>).与玩家关系;
+      n.好感度 = mine.好感;
+      n.姓名已公开 = mine.知姓名;
 
-    const call = relDraft.value.callThem.trim();
-    if (call) n.已知称呼 = call;
-    else delete n.已知称呼;
-
-    const note = relDraft.value.note.trim();
-    if (note) n.关系备注 = note;
-    else delete n.关系备注;
+      // 两层称呼写进 AI 会读的那份，正文才分得清人前叫人什么、私下叫人什么
+      if (mine.正式称呼 || mine.私下称呼) {
+        n.对玩家称呼 = {
+          ...(mine.正式称呼 ? { 正式: mine.正式称呼 } : {}),
+          ...(mine.私下称呼 ? { 私下: mine.私下称呼 } : {}),
+        };
+      }
+    }
 
     await useCharacterStore().saveCurrentGame();
+    relDraft.value = relationDraftOf(n);
+    relDirty.value = false;
     toast.success('关系与称呼已保存');
   } catch (e) {
     toast.error(`保存失败：${e instanceof Error ? e.message : String(e)}`);
@@ -1920,105 +2052,191 @@ const removeNpc = async () => {
 
 /* ============================================================
    关系与称呼
-   一张卡 = 一条关系。核对过参考稿：字段横排两列，关系与称呼各占一行，
-   备注留一块大的，按钮靠右。不画色块，只靠细边线与留白分区。
+   一张卡 = 一条关系。参照档案稿：对象/关系/好感/知姓名 挤在同一行，
+   称呼与备注各占一整行，卡底色比纸深一档，靠细线与留白分区。
    ============================================================ */
 .nd-relation {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.7rem;
 }
 
-.rel-head {
+.rel-bar {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.75rem;
+  align-items: center;
+  gap: 0.6rem;
   flex-wrap: wrap;
 }
 
-.rel-head .gm-muted {
-  font-size: 0.78rem;
+.rel-bar h4 {
+  margin: 0;
+}
+
+.rel-count {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--cc-text-3);
+}
+
+.rel-bar .spacer {
+  flex: 1 1 auto;
+}
+
+.rel-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0 0.5rem;
+  height: 30px;
+  border: 1px solid var(--cc-border);
+  border-radius: 6px;
+  background: var(--cc-input);
+  color: var(--cc-text-3);
+}
+
+.rel-search .cc-input {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  height: 26px;
+  width: 9rem;
+}
+
+.rel-note {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.7;
+  color: var(--cc-text-3);
 }
 
 .rel-card {
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
-  padding: 0.95rem 1rem;
+  gap: 0.6rem;
+  padding: 0.8rem 0.85rem;
   border: 1px solid var(--cc-border);
   border-radius: 8px;
-  background: var(--cc-surface);
+  background: var(--cc-bg-soft);
 }
 
-/* 两列：对象 / 关系 / 好感 / 知姓名 */
-.rel-grid {
+.rel-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.7rem 0.9rem;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 96px 58px 30px;
+  align-items: end;
+  gap: 0.55rem;
 }
 
 .rel-field {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 0.28rem;
   min-width: 0;
 }
 
 .rel-label {
-  font-size: 0.78rem;
-  letter-spacing: 0.04em;
+  font-size: 0.74rem;
+  letter-spacing: 0.03em;
   color: var(--cc-text-3);
 }
 
-.rel-field small {
-  font-size: 0.72rem;
-  color: var(--cc-text-3);
+.rel-favor .cc-input {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 知姓名：标签与开关同一行，和左边的输入框底边对齐 */
+.rel-know {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  padding-bottom: 5px;
+}
+
+/* 两层称呼并排：人前一套、私下另一套，别做成上下两行让人以为二选一 */
+.rel-call {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+  align-items: end;
 }
 
 .rel-wide {
   width: 100%;
 }
 
-/* 知姓名：一行勾选，别做成卡片那么重 */
-.rel-check {
-  flex-direction: row;
-  align-items: center;
-  gap: 0.45rem;
-  padding-top: 1.35rem;
+.rel-textarea {
+  resize: vertical;
+  min-height: 46px;
+  line-height: 1.6;
 }
 
-.rel-check input[type='checkbox'] {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--cc-gold);
+/* 知姓名开关：档案稿里是金色圆钮，关掉时退成灰色 */
+.rel-switch {
+  width: 38px;
+  height: 21px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cc-border-strong);
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+
+.rel-switch i {
+  display: block;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(40, 30, 12, 0.22);
+  transition: transform 0.16s ease;
+}
+
+.rel-switch.on {
+  background: var(--cc-gold);
+}
+
+.rel-switch.on i {
+  transform: translateX(17px);
+}
+
+.rel-del {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--cc-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cc-danger);
   cursor: pointer;
 }
 
-.rel-textarea {
-  resize: vertical;
-  min-height: 68px;
-  line-height: 1.65;
+.rel-del:hover {
+  background: color-mix(in srgb, var(--cc-danger) 9%, transparent);
+  border-color: color-mix(in srgb, var(--cc-danger) 35%, transparent);
 }
 
-.rel-hint {
-  opacity: 0.85;
+.rel-empty {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
 }
 
 .rel-actions {
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
-  padding-top: 0.15rem;
 }
 
-@media (max-width: 640px) {
-  .rel-grid {
-    grid-template-columns: minmax(0, 1fr);
+@media (max-width: 720px) {
+  .rel-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
-  .rel-check {
-    padding-top: 0;
+  .rel-know,
+  .rel-del {
+    justify-self: start;
   }
 }
 

@@ -658,7 +658,7 @@
 import { ref, reactive, onMounted, onBeforeUnmount, watch, computed, nextTick } from 'vue';
 import {
   Save, RotateCcw, Trash2, Download, Upload, FileText, X, Check,
-  Sun, Moon, Mountain, Replace,
+  Sun, Moon, Mountain, Replace, ScrollText,
 } from 'lucide-vue-next';
 import { toast } from '@/shared/utils/toast';
 import { debug } from '@/shared/utils/debug';
@@ -704,6 +704,7 @@ const themeOptions: { value: ThemePreference; label: string; icon: typeof Sun }[
   { value: 'light', label: '简洁', icon: Sun },
   { value: 'xianxia', label: '日常', icon: Mountain },
   { value: 'dark', label: '黑夜', icon: Moon },
+  { value: 'archive', label: '档案', icon: ScrollText },
 ];
 
 // [修订] 仅中文界面：语言切换选项与处理函数已移除

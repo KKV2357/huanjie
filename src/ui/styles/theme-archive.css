@@ -237,7 +237,20 @@
 }
 
 /* 页签选中项：下沿一道细金线（参考图里就是这条线，不是色块） */
+:root[data-theme='archive'] .page-tabs button {
+  color: var(--ui-fg-3);
+  /* 往下压 1px，让选中金线正好盖住页签条的底边线 */
+  margin-bottom: -1px;
+}
+
+:root[data-theme='archive'] .page-tabs button:hover {
+  color: var(--ui-fg);
+  background-color: rgba(163, 127, 44, 0.05);
+}
+
 :root[data-theme='archive'] .page-tabs button.active {
+  color: var(--ui-solid);
+  background-color: rgba(163, 127, 44, 0.07);
   background-image: linear-gradient(90deg, transparent, rgba(163, 127, 44, 0.75), transparent);
   background-repeat: no-repeat;
   background-size: 100% 2px;
