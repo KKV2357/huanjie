@@ -1,6 +1,6 @@
 {
   "name": "huanjie",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "幻界 · 本地单人修仙叙事引擎（Vue3 + Electron，SillyTavern 世界书/预设/正则兼容 + API 功能分配，可打包 Android APK）",
   "private": true,
   "type": "module",
