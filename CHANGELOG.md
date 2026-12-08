@@ -114,6 +114,12 @@
 - `tsc --noEmit` 0 错、`vue-tsc --noEmit` 0 错（模板引用不存在的 `removeApi` / `endpointOf` 只有它能抓到）、eslint 0 error、`test:all` 53/53、`npm run build` 成功。
 - 新增 `test:imagepersist`（32 项，含 bridge 通道 abort 的真实行为测试）；`test:imagetask` 扩到 81 项、`test:galleryui` 36 项、`test:streamretry` 源码切片兼容 CRLF。
 
+### 移动版 API 写入修复（开发端）
+
+- **「新增 API」弹窗只剩一个大图标、表单填不了也存不了**：`ApiEditorModal.vue` 经 `Teleport` 挂到 `body`，是独立组件，头部的服务商图标 `<img>` 拿不到 `ApiPage.vue` 里 scoped 的 `.p-icon` 尺寸样式，1024×1024 原图直接撑满弹窗，把下面的表单挤出可视区 —— 移动端尤其明显。现在弹窗内自带一份 `.p-icon / .p-icon.lg` 尺寸约束（36/48px，图标 24/32px，带 `max-*` 兜底），标题容器允许收缩，表单恢复可见可填可存。
+- 独立页外壳窄屏标题竖排：API 管理 / 生图管理 / 运行日志三个外壳页，窄屏下返回键、标题、按钮挤在一行把标题压成一字一列的竖排。现在标题与副标题 `white-space: nowrap`，≤640px 时标题独占一行、按钮另起一行。
+- 新增 `test:apieditormobile`（25 项静态断言，锁 Teleport 图标尺寸与三页窄屏布局）；`test:galleryui` 36/36；`vue-tsc` 0 错、eslint 0 error。仅改开发端源码，未打包更新产物。
+
 ## V2.1.0 (2026-12-05)
 
 2.0.0 发版之后的改动汇总：API 池清理、连接修复、三类生图与正文插图，以及一轮文案去 AI 腔。存档格式与玩法未动。

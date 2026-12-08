@@ -68,10 +68,16 @@ const goBack = () => {
 .header-emblem::before { content: ''; position: absolute; inset: -5px; border-radius: 50%; border: 1px dashed rgba(var(--cc-gold-rgb), 0.4); }
 .emblem-glyph { font-family: var(--cc-calligraphy); font-size: 1.2rem; line-height: 1; color: var(--cc-accent); }
 .av-title-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
-.av-title-text h1 { margin: 0; font-size: 1.1rem; font-weight: 600; letter-spacing: 0.16em; }
-.av-title-text span { font-size: 0.76rem; color: var(--cc-text-3); }
+.av-title-text h1 { margin: 0; font-size: 1.1rem; font-weight: 600; letter-spacing: 0.16em; white-space: nowrap; }
+.av-title-text span { font-size: 0.76rem; color: var(--cc-text-3); white-space: nowrap; }
 .av-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; }
 .av-body { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0.75rem 1.25rem 1rem; overflow: hidden; }
 .av-spin { animation: av-spin 1s linear infinite; }
 @keyframes av-spin { to { transform: rotate(360deg); } }
+/* 窄屏：返回键 / 标题 / 按钮分三行，标题不再被挤成竖排 */
+@media (max-width: 640px) {
+  .av-head { gap: 0.6rem; padding: 0.75rem 1rem; }
+  .av-title { flex: 1 1 100%; order: -1; }
+  .av-tools { flex: 1 1 100%; }
+}
 </style>

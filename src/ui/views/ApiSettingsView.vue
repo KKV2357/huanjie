@@ -148,11 +148,13 @@ const goBack = () => {
   font-size: 1.1rem;
   font-weight: 600;
   letter-spacing: 0.16em;
+  white-space: nowrap;
 }
 
 .av-title-text span {
   font-size: 0.76rem;
   color: var(--cc-text-3);
+  white-space: nowrap;
 }
 
 .av-tools {
@@ -180,6 +182,23 @@ const goBack = () => {
 @keyframes av-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* 窄屏：返回键 / 标题 / 按钮分三行，标题不再被挤成竖排 */
+@media (max-width: 640px) {
+  .av-head {
+    gap: 0.6rem;
+    padding: 0.75rem 1rem;
+  }
+
+  .av-title {
+    flex: 1 1 100%;
+    order: -1;
+  }
+
+  .av-tools {
+    flex: 1 1 100%;
   }
 }
 </style>

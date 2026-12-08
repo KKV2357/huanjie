@@ -388,8 +388,17 @@ const saveEditor = () => {
 <style scoped>
 .editor-layer { z-index: 2600; }
 .editor .cc-modal-head { justify-content: flex-start; }
-.e-title { flex: 1; }
+.e-title { flex: 1; min-width: 0; }
 .e-title small { font-size: 12px; color: var(--cc-text-2); }
+
+/* 本弹窗经 Teleport 挂到 body，而且是独立组件，拿不到 ApiPage.vue 里 scoped 的
+   .p-icon 尺寸样式。服务商图标原图是 1024×1024，不约束就会在弹窗头部被放大到
+   撑满整屏，把下面的表单全部挤出可视区 —— 移动端表现为「点新增 API 只见一个大图标，
+   填不了也不能保存」。这里在弹窗内自带一份尺寸约束，顺带 max-* 兜底防外部样式干扰。 */
+.p-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px var(--cc-border); overflow: hidden; }
+.p-icon img { width: 24px; height: 24px; max-width: 24px; max-height: 24px; object-fit: contain; }
+.p-icon.lg { width: 48px; height: 48px; }
+.p-icon.lg img { width: 32px; height: 32px; max-width: 32px; max-height: 32px; }
 .providers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.4rem; }
 .provider-groups { display: flex; flex-direction: column; gap: 0.75rem; }
 .pg-label { display: block; margin-bottom: 0.35rem; font-size: 12px; color: var(--cc-text-3); }
