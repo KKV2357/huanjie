@@ -70,5 +70,28 @@ contextBridge.exposeInMainWorld('huanJieBridge', {
    * 文件不存在时返回 null；返回的是原始 JSON 文本，由渲染侧校验后再写入。
    * @returns {Promise<string | null>}
    */
-  getApiSeed: () => ipcRenderer.invoke('get-api-seed')
+  getApiSeed: () => ipcRenderer.invoke('get-api-seed'),
+
+  /**
+   * 列出 data/logs 下按天生成的运行日志（app-YYYY-MM-DD.txt）。
+   * @returns {Promise<{ ok: boolean, files: Array<{name:string,size:number,mtime:number}>, dir?: string, error?: string }>}
+   */
+  listAppLogs: () => ipcRenderer.invoke('huanjie-log-list'),
+
+  /**
+   * 读取某份日志的尾部。maxBytes 默认 256KB，界面可「加载更多」调大。
+   * @param {{ file: string, maxBytes?: number }} payload
+   * @returns {Promise<{ ok: boolean, content: string, truncated: boolean, totalBytes: number, error?: string }>}
+   */
+  readAppLog: (payload) => ipcRenderer.invoke('huanjie-log-read', payload),
+
+  /**
+   * 导出日志：主进程弹「另存为」，不把全文过 IPC。
+   * @param {{ files?: string[] }} payload 不传则导出最近 3 份
+   * @returns {Promise<{ ok: boolean, path?: string, count?: number, canceled?: boolean, error?: string }>}
+   */
+  exportAppLogs: (payload) => ipcRenderer.invoke('huanjie-log-export', payload || {}),
+
+  /** 在系统文件管理器里打开日志目录 */
+  openAppLogDir: () => ipcRenderer.invoke('huanjie-log-dir')
 })

@@ -523,6 +523,107 @@ function attachConsoleLogging(win) {
   })
 }
 
+// ---------- 运行日志 IPC：给界面提供「查看 / 导出最近记录」 ----------
+// 日志本身由 writeLog 落在 LOG_DIR；渲染进程读不到 fs，统一走这里。
+const LOG_NAME_RE = /^app-\d{4}-\d{2}-\d{2}\.txt$/
+
+/** 只放行本应用按天生成的日志文件名，挡住 ../ 之类的路径穿越 */
+function resolveLogFile(name) {
+  const file = String(name || '')
+  if (!LOG_NAME_RE.test(file)) throw new Error('日志文件名不合法')
+  const root = path.resolve(LOG_DIR)
+  const full = path.resolve(root, file)
+  if (!full.startsWith(root + path.sep)) throw new Error('日志路径越界')
+  if (!fs.existsSync(full)) throw new Error('日志文件不存在')
+  return full
+}
+
+function listAppLogFiles() {
+  if (!fs.existsSync(LOG_DIR)) return []
+  return fs.readdirSync(LOG_DIR)
+    .filter((f) => LOG_NAME_RE.test(f))
+    .sort((a, b) => b.localeCompare(a))
+}
+
+/** 只读尾部：几十 MB 的日志全量过 IPC 会卡住界面，按需多读 */
+function readLogTail(full, maxBytes) {
+  const size = fs.statSync(full).size
+  const start = Math.max(0, size - maxBytes)
+  const fd = fs.openSync(full, 'r')
+  try {
+    const buf = Buffer.alloc(size - start)
+    fs.readSync(fd, buf, 0, buf.length, start)
+    let text = buf.toString('utf8')
+    // 起点多半切在半行/半个中文字上，丢掉第一段直到换行
+    if (start > 0) {
+      const nl = text.indexOf('\n')
+      text = nl >= 0 ? text.slice(nl + 1) : ''
+    }
+    return { content: text, truncated: start > 0, totalBytes: size }
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+function registerLogIpc() {
+  ipcMain.handle('huanjie-log-list', async () => {
+    try {
+      const files = listAppLogFiles().map((name) => {
+        const st = fs.statSync(path.join(LOG_DIR, name))
+        return { name, size: st.size, mtime: st.mtimeMs }
+      })
+      return { ok: true, files, dir: LOG_DIR }
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err), files: [], dir: LOG_DIR }
+    }
+  })
+
+  ipcMain.handle('huanjie-log-read', async (_evt, payload) => {
+    try {
+      const full = resolveLogFile(payload?.file)
+      const requested = Number(payload?.maxBytes)
+      const maxBytes = Number.isFinite(requested) && requested > 0
+        ? Math.min(Math.max(Math.round(requested), 4 * 1024), 8 * 1024 * 1024)
+        : 256 * 1024
+      return { ok: true, name: String(payload.file), ...readLogTail(full, maxBytes) }
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err), content: '', truncated: false, totalBytes: 0 }
+    }
+  })
+
+  ipcMain.handle('huanjie-log-export', async (_evt, payload) => {
+    try {
+      const requested = Array.isArray(payload?.files) ? payload.files.slice(0, 10) : []
+      const files = requested.length ? requested : listAppLogFiles().slice(0, 3)
+      if (!files.length) return { ok: false, error: '还没有日志文件' }
+      const content = files
+        .map((name) => `\n===== ${name} =====\n` + fs.readFileSync(resolveLogFile(name), 'utf8'))
+        .join('\n')
+      const { canceled, filePath } = await dialog.showSaveDialog({
+        title: '导出运行日志',
+        defaultPath: path.join(app.getPath('downloads'), `huanjie-log-${Date.now()}.txt`),
+        filters: [{ name: '文本', extensions: ['txt'] }]
+      })
+      if (canceled || !filePath) return { ok: false, canceled: true }
+      fs.writeFileSync(filePath, content, 'utf8')
+      writeLog('info', `[日志] 已导出 ${files.length} 份运行日志到 ${filePath}`)
+      return { ok: true, path: filePath, count: files.length }
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err) }
+    }
+  })
+
+  ipcMain.handle('huanjie-log-dir', async () => {
+    try {
+      fs.mkdirSync(LOG_DIR, { recursive: true })
+      await shell.openPath(LOG_DIR)
+      return { ok: true, dir: LOG_DIR }
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err) }
+    }
+  })
+}
+
 function buildMenu() {
   const template = [
     {
@@ -704,6 +805,7 @@ if (!gotLock) {
     registerApiStream()
     registerFileSaver()
     registerApiSeed()
+    registerLogIpc()
     buildMenu()
     createWindow()
 

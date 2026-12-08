@@ -57,6 +57,8 @@ import ApiPage from '@/ui/views/game/ApiPage.vue';
 import ImportPage from '@/ui/views/game/ImportPage.vue';
 import GalleryPage from '@/ui/views/game/GalleryPage.vue';
 import GallerySettingsView from '@/ui/views/GallerySettingsView.vue';
+import LogsPage from '@/ui/views/game/LogsPage.vue';
+import LogSettingsView from '@/ui/views/LogSettingsView.vue';
 
 const routes = [
   {
@@ -90,6 +92,13 @@ const routes = [
     component: GallerySettingsView,
   },
   {
+    // 运行日志 - 与游戏内 /game/logs 同一个页面（LogsPage），
+    // 顶级路由让首页在没有存档时也能直接进
+    path: '/logs',
+    name: 'LogsStandalone',
+    component: LogSettingsView,
+  },
+  {
     path: '/game',
     name: 'Game',
     component: GameView,
@@ -108,6 +117,11 @@ const routes = [
         path: 'gallery',
         name: 'Gallery',
         component: GalleryPage,
+      },
+      {
+        path: 'logs',
+        name: 'Logs',
+        component: LogsPage,
       },
       {
         path: 'character-details',

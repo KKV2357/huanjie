@@ -135,7 +135,7 @@ import { useCharacterStore } from '@/app/stores/characterStore';
 import { useGameStateStore } from '@/app/stores/gameStateStore';
 import { useUIStore } from '@/app/stores/uiStore';
 import { useRouter, useRoute } from 'vue-router';
-import { Package, User, Brain, Users, BookOpen, Zap, Settings, Save, Map, Bell, Home, Box, Database, FileText, Plug, ChevronLeft, ChevronRight, ArrowLeft, Check, Loader2, Images, FolderInput } from 'lucide-vue-next';
+import { Package, User, Brain, Users, BookOpen, Zap, Settings, Save, Map, Bell, Home, Box, Database, FileText, Plug, ChevronLeft, ChevronRight, ArrowLeft, Check, Loader2, Images, FolderInput, ScrollText } from 'lucide-vue-next';
 import { useCurrentPageActions } from '@/app/composables/usePageActions';
 import { applyUIScale } from '@/engine/prompt/readingPrefs';
 import { detectSectMigration } from '@/engine/rules/sect/sectMigration';
@@ -208,7 +208,7 @@ const maybePromptSectMigration = () => {
 
 // 面板状态管理
 const panelRoutes = new Set([
-  'Inventory', 'CharacterDetails', 'Memory', 'Gallery',
+  'Inventory', 'CharacterDetails', 'Memory', 'Gallery', 'Logs',
   'Cultivation', 'Techniques', 'Settings', 'Save', 'WorldMap',
   'Events', 'Sect', 'SectOverview', 'SectMembers', 'SectManagement', 'SectLibrary', 'SectTasks', 'SectContribution', 'GameVariables',
   'Npcs',
@@ -217,7 +217,7 @@ const panelRoutes = new Set([
 
 // 不需要角色数据就能访问的面板（设置类）
 const noDataRequiredRoutes = new Set([
-  'Settings', 'Prompts', 'APIManagement', 'PresetImport'
+  'Settings', 'Prompts', 'APIManagement', 'PresetImport', 'Logs'
 ]);
 
 // 右侧相关面板（应该影响右侧收缩按钮）
@@ -234,6 +234,7 @@ const panelTitles: Record<string, { title: string; desc?: string; icon: IconComp
   CharacterDetails: { title: '人物属性', desc: '修为境界状态', icon: User },
   Memory: { title: '记忆档案', desc: '重要事件回顾', icon: Brain },
   Gallery: { title: '生图管理', desc: '生图渠道、模板与图像库', icon: Images },
+  Logs: { title: '运行日志', desc: '查看并导出近期运行记录', icon: ScrollText },
   Cultivation: { title: '修炼系统', icon: BookOpen },
   Techniques: { title: '功法', desc: '修炼突破晋级', icon: Zap },
   Settings: { title: '系统设置', desc: '显示、阅读与游戏偏好', icon: Settings },

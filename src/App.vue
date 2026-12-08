@@ -40,6 +40,7 @@
         @open-settings="showSettingsModal = true"
         @open-import="openImport('prompt')"
         @open-gallery="openGallerySettings"
+        @open-logs="openLogsSettings"
       />
     </router-view>
 
@@ -314,6 +315,14 @@ const openApiSettings = () => {
  */
 const openGallerySettings = () => {
   router.push('/gallery');
+};
+
+/**
+ * 首页「运行日志」：与游戏内左侧栏共用 LogsPage。
+ * 走顶级路由，未加载存档也能查看与导出日志。
+ */
+const openLogsSettings = () => {
+  router.push('/logs');
 };
 
 const handleBack = () => {

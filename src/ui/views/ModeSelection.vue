@@ -50,6 +50,10 @@
           <Settings :size="15" />
           <span>{{ $t('系统设置') }}</span>
         </button>
+        <button type="button" class="home-tile wide" @click="emit('open-logs')">
+          <ScrollText :size="15" />
+          <span>{{ $t('运行日志') }}</span>
+        </button>
       </div>
     </main>
 
@@ -62,7 +66,7 @@
 </template>
 
 <script setup lang="ts">
-import { Sparkles, History, Plug, Settings, FolderInput, Images } from 'lucide-vue-next';
+import { Sparkles, History, Plug, Settings, FolderInput, Images, ScrollText } from 'lucide-vue-next';
 import { useTheme } from '@/app/composables/useTheme';
 import bgUrl from '@/ui/assets/start/start-bg-ink.png';
 
@@ -80,6 +84,8 @@ const emit = defineEmits<{
   (e: 'open-import'): void;
   /** 生图管理（独立页，无存档也能进） */
   (e: 'open-gallery'): void;
+  /** 运行日志（独立页，无存档也能进） */
+  (e: 'open-logs'): void;
 }>();
 
 const startNewGame = () => {

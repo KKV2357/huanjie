@@ -28,7 +28,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { Package, User, Users, BookOpen, Brain, Map, Save, Settings, Home, Bell, Database, Plug, Images, LogOut, FolderInput } from 'lucide-vue-next';
+import { Package, User, Users, BookOpen, Brain, Map, Save, Settings, Home, Bell, Database, Plug, Images, LogOut, FolderInput, ScrollText } from 'lucide-vue-next';
 import { useCharacterStore } from '@/app/stores/characterStore';
 import { toast } from '@/shared/utils/toast';
 import { useUIStore } from '@/app/stores/uiStore';
@@ -94,6 +94,8 @@ const navSections = computed<Array<{ title: string; short: string; items: NavIte
     { key: 'import', label: '预设导入', desc: '世界书 / 预设 / 地图导入', icon: FolderInput, path: '/game/import', onClick: () => router.push('/game/import') },
     { key: 'api', label: 'API管理', desc: '多API配置', icon: Plug, path: '/game/api-management', onClick: handleAPIManagement },
     { key: 'settings', label: '系统设置', desc: '偏好设置', icon: Settings, path: '/game/settings', onClick: handleSettings },
+    // 运行日志：查看并导出近期记录，排查问题时用（不需要角色数据）
+    { key: 'logs', label: '运行日志', desc: '查看并导出近期运行记录', icon: ScrollText, path: '/game/logs', onClick: () => router.push('/game/logs') },
     // [本地改造] 底栏已移除，退出入口并入系统功能组，避免无处返回主菜单
     { key: 'exit', label: '返回道途', desc: '保存并退出到主界面', icon: LogOut, onClick: handleBackToMenu },
   ];

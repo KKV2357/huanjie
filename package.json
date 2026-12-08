@@ -78,7 +78,8 @@
     "test:sceneimage": "node scripts/test-scene-image.mjs",
     "test:imagepersist": "node scripts/test-image-persist.mjs",
     "test:comfy": "node scripts/test-comfy-workflow.mjs",
-    "test:presetfix": "node scripts/test-preset-fixes.mjs"
+    "test:presetfix": "node scripts/test-preset-fixes.mjs",
+    "test:runtimelogs": "node scripts/test-runtime-logs.mjs"
   },
   "build": {
     "appId": "local.huanjie.portable",
