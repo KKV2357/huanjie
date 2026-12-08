@@ -5,6 +5,7 @@
         <p class="db-text">{{ part.content }}</p>
         <div v-if="part.speaker" class="db-foot"><span class="db-speaker">{{ part.speaker }}</span></div>
       </div>
+      <span v-else-if="part.type === 'paragraph-gap'" class="paragraph-gap" aria-hidden="true"></span>
       <span v-else-if="part.type !== 'judgement-card'" :class="getPartClass(part.type)">{{ part.content }}</span>
       <div
         v-else-if="isJudgementData(part.content)"
@@ -218,7 +219,7 @@ interface JudgementData {
 }
 
 interface TextPart {
-  type: 'environment' | 'psychology' | 'dialogue' | 'dialogue-box' | 'judgement-card' | 'normal' | 'quote' | 'bold' | 'italic'
+  type: 'environment' | 'psychology' | 'dialogue' | 'dialogue-box' | 'judgement-card' | 'normal' | 'quote' | 'bold' | 'italic' | 'paragraph-gap'
   content: string | JudgementData
   /** 仅 dialogue-box：框底部的说话人，认不出时留空（不渲染标签） */
   speaker?: string
@@ -780,7 +781,26 @@ const parsedText = computed<TextPart[]>(() => {
     }
   }
 
-  return parts.length > 0 ? parts : [{ type: 'normal', content: text } as TextPart]
+  // 段落间隔：\n\n 在 pre-wrap 里等于一整行空白（即一个行高），读起来偏远。
+  // 换成半高的块级间隔，分段还在，距离减半。对白框自带外边距，不参与切分。
+  const spaced: TextPart[] = []
+  for (const part of parts) {
+    if (
+      part.type !== 'dialogue-box' &&
+      part.type !== 'paragraph-gap' &&
+      typeof part.content === 'string' &&
+      part.content.includes('\n\n')
+    ) {
+      part.content.split('\n\n').forEach((chunk, i) => {
+        if (i > 0) spaced.push({ type: 'paragraph-gap', content: '' })
+        if (chunk) spaced.push({ ...part, content: chunk })
+      })
+    } else {
+      spaced.push(part)
+    }
+  }
+
+  return spaced.length > 0 ? spaced : [{ type: 'normal', content: text } as TextPart]
 })
 
 const getPartClass = (type: string) => {
@@ -859,6 +879,13 @@ const parseDetailSource = (detail: string) => {
   color: inherit;
 }
 
+/* 段落间隔：原先用 \n\n 顶出一整行空白（=一行高），这里只留半行 */
+.paragraph-gap {
+  display: block;
+  height: calc(0.5em * var(--narrative-leading, 2));
+  line-height: 0;
+}
+
 /* 环境描写【】 */
 .text-environment {
   color: var(--gm-text-env);
@@ -896,8 +923,8 @@ const parseDetailSource = (detail: string) => {
    底色刻意比正文只高一层（--gm-block-2），整段读下来不抢叙述。
    ============================================================ */
 .dialogue-box {
-  /* 框两侧的换行已被裁掉，外边距要顶出一个空行的高度，才和段落间距一致 */
-  margin: calc(1em * var(--narrative-leading, 2)) 0;
+  /* 与段落间隔一致：半行高，别把对白框和正文拉开一整行 */
+  margin: calc(0.5em * var(--narrative-leading, 2)) 0;
   padding: 0.7rem 0.95rem 0.55rem;
   border: 1px solid var(--cc-border);
   /* 左侧金线跟随对白字色，三套主题各自成立；直接写死金色在白瓷层里会糊成灰 */
