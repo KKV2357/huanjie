@@ -47,6 +47,7 @@ const {
   describeNaiBudget,
   parseArtistTags,
   estimateNaiBaseline,
+  naiNegativePrompt,
 } = m;
 
 const hasCjk = (text) => /[\u4e00-\u9fff]/.test(String(text || ''));
@@ -196,7 +197,7 @@ check('画师串三个都在', ['artist:wd', 'artist:ask', 'artist:ciloranko'].e
 // 位置断言：画质词之后、渲染域之前。玩家指定的画风权重必须压过内置渲染词。
 const idxQuality = withArtist.prompt.indexOf('masterpiece');
 const idxArtist = withArtist.prompt.indexOf('artist:wd');
-const idxRender = withArtist.prompt.indexOf('detailed skin');
+const idxRender = withArtist.prompt.indexOf('clean lineart');
 check('画师串在画质词之后', idxArtist > idxQuality, `${idxQuality} -> ${idxArtist}`);
 check('画师串在渲染词之前', idxArtist < idxRender, `${idxArtist} -> ${idxRender}`);
 check('不填画师串时无 artist: 标签', !buildNaiPortraitPrompt({ styleKey: 'xianxia', gender: '女' }).prompt.includes('artist:'));
@@ -221,6 +222,49 @@ check('基线大于 0', baseline > 0, `得到 ${baseline}`);
 check('基线本身不超 512', baseline <= NAI_T5_TOKEN_LIMIT, `得到 ${baseline}`);
 check('基线不含外观描述标签', !/silver hair|long hair|red eyes|pale skin/.test(buildNaiPortraitPrompt({ styleKey: 'xianxia' }).prompt));
 check('基线等于空角色肖像的占用', baseline === buildNaiPortraitPrompt({ styleKey: 'xianxia' }).tokens, `${baseline}`);
+
+console.log('\n[12] 漫画风锚点与防跑偏');
+// 用一个古风写实画师串做压力场景：旧版会被带成古风男性油画
+const comic = buildNaiPortraitPrompt({
+  styleKey: 'modern',
+  gender: '女',
+  appearance: '银白长发 红瞳 高挑 雪白肌肤 清冷',
+  anchorText: '泪痣 玉佩',
+  location: '落地窗',
+  artist: 'wlop',
+});
+for (const tag of ['manga style', 'clean lineart', 'cel shading', 'vibrant colors', 'bright lighting']) {
+  check(`含漫画锚点 ${tag}`, comic.prompt.includes(tag));
+}
+for (const bad of ['semi-realistic', 'subsurface scattering', 'rim light', 'depth of field', 'soft focus', 'detailed skin']) {
+  check(`不含写实摄影词 ${bad}`, !comic.prompt.includes(bad));
+}
+// 身份锚点必须站在画师串之前：这是防「1girl 被画师盖成男性」的关键
+const idxAnchor = comic.prompt.indexOf('1girl');
+const idxArtistTag = comic.prompt.indexOf('artist:wlop');
+const idxHairAnchor = comic.prompt.indexOf('silver hair');
+check('画师串存在', idxArtistTag > -1, comic.prompt.slice(0, 120));
+check('性别锚点在画师串之前', idxAnchor > -1 && idxAnchor < idxArtistTag, `${idxAnchor} -> ${idxArtistTag}`);
+check('发色锚点在画师串之前', idxHairAnchor > -1 && idxHairAnchor < idxArtistTag, `${idxHairAnchor} -> ${idxArtistTag}`);
+check('性别锚点仍在', comic.prompt.includes('1girl'));
+check('漫画风仍不超 512', comic.tokens <= NAI_T5_TOKEN_LIMIT, `得到 ${comic.tokens}`);
+
+const male = buildNaiPortraitPrompt({ styleKey: 'modern', gender: '男', appearance: '黑发 高挑' });
+check('男角色用 1boy', male.prompt.includes('1boy'));
+check('男角色不带 1girl', !male.prompt.includes('1girl'));
+
+console.log('\n[13] 负面提示词防跑偏');
+const ucFemale = naiNegativePrompt('low quality, blurry', '女');
+check('uc 保留玩家自定义', ucFemale.includes('low quality') && ucFemale.includes('blurry'));
+check('uc 保留默认画质词', ucFemale.includes('lowres') && ucFemale.includes('bad anatomy'));
+check('uc 有漫画风保护词', ucFemale.includes('oil painting') && ucFemale.includes('photorealistic'));
+check('uc 有 3d render 保护', ucFemale.includes('3d render'));
+check('女角色 uc 禁 1boy', ucFemale.includes('1boy') && !ucFemale.includes('1girl'));
+const ucMale = naiNegativePrompt('', '男');
+check('男角色 uc 禁 1girl', ucMale.includes('1girl') && !ucMale.includes('1boy'));
+check('uc 去重', (ucFemale.match(/low quality/g) || []).length === 1);
+check('空自定义 uc 仍可用', ucMale.length > 40);
+check('uc 是纯英文', !hasCjk(ucFemale));
 
 const total = pass + fails.length;
 console.log(`\nNAI 生图提示词：${pass}/${total} 通过`);

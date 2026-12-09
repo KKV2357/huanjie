@@ -25,7 +25,7 @@ import { generateImage } from '@/engine/rules/image/imageGenerationService'
 import { pickImageApi } from '@/platform/native/imageChannel'
 import { addLibraryImage, getLibraryImage, newImageId, type LibraryImage } from '@/engine/rules/image/imageLibrary'
 import { imageStylePrompt, loadPortraitTemplates, type PortraitStyleKey } from '@/engine/rules/image/imageTemplates'
-import { buildNaiPartPrompt, NAI_DEFAULT_NEGATIVE } from '@/engine/rules/image/naiPrompt'
+import { buildNaiPartPrompt, naiNegativePrompt } from '@/engine/rules/image/naiPrompt'
 import { buildCharacterAnchor } from '@/engine/rules/npc/imageAnchor'
 import { resolveAnchorForPrompt } from '@/engine/rules/npc/imageAnchorRecord'
 import { resolveHolder, type PortraitHolder, type PortraitTarget } from '@/engine/rules/image/portraitService'
@@ -476,7 +476,7 @@ export function preparePartPortraitRequest(
     styleKey,
     characterName,
     description,
-    negative: isNai ? (String(api.negativePrompt || '').trim() || NAI_DEFAULT_NEGATIVE) : undefined,
+    negative: isNai ? naiNegativePrompt(String(api.negativePrompt || ''), String(gender || '')) : undefined,
     promptKind: isNai ? 'nai' : 'gpt',
   }
 }

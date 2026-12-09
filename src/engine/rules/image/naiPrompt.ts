@@ -106,16 +106,26 @@ const NAI_QUALITY_TAGS = [
   'highly detailed',
 ]
 
-/** 渲染域：对应 GPT 版的「顶级 3D 动画电影剧照 / UE5 影视级 CG」 */
+/**
+ * 漫画风渲染域。
+ *
+ * 旧版用 `anime style + semi-realistic + subsurface scattering + rim light + DOF + soft focus`，
+ * 这串其实是「写实摄影」词：一个古风/油画方向的 artist: 标签顺着 semi-realistic 就把画面
+ * 带成厚涂油画，连 `1girl` 都盖不住。实拍反馈里同一角色只换画师串就变成古风男性油画。
+ *
+ * 现在锁死二次元漫画：clean lineart / cel shading 是硬锚点，
+ * 去掉所有「真实皮肤、影视布光、大光圈景深」这类会把画往写实拉的摄影词。
+ */
 const NAI_RENDER_TAGS = [
   'anime style',
-  'semi-realistic',
-  'detailed skin',
-  'subsurface scattering',
-  'cinematic lighting',
-  'rim light',
-  'depth of field',
-  'soft focus',
+  'manga style',
+  'clean lineart',
+  'cel shading',
+  'vibrant colors',
+  'bright lighting',
+  'detailed eyes',
+  'expressive eyes',
+  'sharp focus',
 ]
 
 /** 竖构图半身像：对应 GPT 版的「发髻顶端至腰部以上、面部为视觉中心」 */
@@ -169,15 +179,29 @@ const NAI_STYLE_TAGS: Record<PortraitStyleKey, { core: string[]; scenery: string
     ],
     scenery: ['courtyard', 'wooden building', 'paper lantern', 'market street'],
   },
+  // 去掉 realistic / natural lighting：这两个会把漫画风往写实生活照拉，
+  // 和上面的 clean lineart + cel shading 自相矛盾
   modern: {
-    core: ['modern', 'casual', 'realistic', 'natural lighting'],
+    core: ['modern', 'contemporary', 'modern clothing', 'casual', 'everyday scene'],
     scenery: ['city street', 'glass wall', 'indoor', 'window light'],
   },
 }
 
 /**
- * 默认负面提示词（uc）。
- * uc 不计入 512，但仍要是英文；玩家在渠道里填了自己的就以玩家的为准。
+ * 漫画风防跑偏词：不想要写实厚涂 / 油画 / 真人摄影感。
+ * 这些和画师串是同一层级的对抗——画师串往古风写实拉时，uc 要从反方向拽住。
+ */
+const NAI_STYLE_GUARD = [
+  'oil painting',
+  'watercolor painting',
+  'photorealistic',
+  '3d render',
+  'dark lighting',
+  'low contrast',
+]
+
+/**
+ * 默认负面提示词（uc）。uc 不计入 512 的正面预算，但仍要是英文。
  */
 export const NAI_DEFAULT_NEGATIVE = [
   'lowres',
@@ -423,6 +447,28 @@ const dedupe = (tags: string[]): string[] => {
 }
 
 /**
+ * 组装最终 uc：玩家自定义 + 默认画质词 + 漫画风防跑偏词 + 性别反向锚点。
+ *
+ * 以前玩家在渠道里填了 `low quality, blurry` 就把默认词整段替换掉，
+ * 防跑偏词根本没机会生效。现在改成「追加」而不是「覆盖」。
+ * 性别反向锚点按角色性别取反：女角色禁 1boy，男角色禁 1girl。
+ */
+export function naiNegativePrompt(custom: string, gender: string): string {
+  const parts = String(custom || '')
+    .split(/[,;，；\n]+/)
+    .map((piece) => piece.trim())
+    .filter(Boolean)
+  const isMale = /男|boy|male/.test(String(gender || ''))
+  const genderGuard = isMale ? ['1girl', 'female'] : ['1boy', 'male']
+  return dedupe([
+    ...parts,
+    ...NAI_DEFAULT_NEGATIVE.split(', '),
+    ...NAI_STYLE_GUARD,
+    ...genderGuard,
+  ]).join(', ')
+}
+
+/**
  * 把一段中英混排的描述转成英文标签。
  * - 已经是英文：按逗号 / 分号 / 换行切开原样保留（玩家自己写的英文提示词优先级最高）；
  * - 是中文：只按词表命中，没命中的部分丢弃——中文留在 NAI 提示词里既占 token 又不起作用。
@@ -455,6 +501,26 @@ function genderTags(gender: string): string[] {
   if (text.includes('女')) return ['1girl']
   if (text.includes('男')) return ['1boy']
   return ['1girl']
+}
+
+/** 辨识度标签：性别 / 种族 / 发色 / 发型 / 瞳色，必须站到画师串前面 */
+const CORE_IDENTITY_RE = /^(1girl|1boy|human|youkai|elf|demon|immortal|futanari)$|hair|bangs|eyes|twintails|ponytail|updo|braid/
+
+/**
+ * 把身份标签拆成「核心锚点」与「其余特征」。
+ *
+ * NAI 的 artist: 标签权重极高，实测能把 `1girl` 直接盖成古风男性。
+ * 所以性别、发色、瞳色这类一眼可辨的信息必须在画师串之前出现，
+ * 气质、器物、服饰这类次要特征仍留在角色段。
+ */
+function splitIdentityAnchor(tags: string[]): { anchor: string[]; rest: string[] } {
+  const anchor: string[] = []
+  const rest: string[] = []
+  for (const tag of tags) {
+    if (CORE_IDENTITY_RE.test(tag)) anchor.push(tag)
+    else rest.push(tag)
+  }
+  return { anchor, rest }
 }
 
 // ---------- 三类生图的组装 ----------
@@ -513,21 +579,22 @@ export function parseArtistTags(text: string): string[] {
 
 /**
  * 肖像提示词。
- * 顺序 = 优先级：画质 → 画师串 → 渲染域 → 画风 → 构图 → 主体 → 角色特征 → 场景 → 额外描述。
+ * 顺序 = 优先级：画质 → 身份锚点 → 画师串 → 漫画渲染 → 画风 → 构图 → 角色特征 → 场景 → 额外描述。
  *
- * 画师串排在画质之后、渲染之前：它是玩家明确指定的画风来源，权重必须压过内置渲染词，
- * 否则「semi-realistic / anime style」会把画师风格拉回默认观感。
+ * 身份锚点必须在画师串之前：artist: 标签在 NAI 里权重极高，
+ * 放它后面会被盖掉（实测同一角色换画师串能变成古风男性）。
+ * 画师串仍排在内置渲染词之前，让玩家的画风选择压过默认漫画风。
  */
 export function buildNaiPortraitPrompt(input: NaiPortraitInput): NaiFittedPrompt {
   const styleKey: PortraitStyleKey = input.styleKey || 'xianxia'
   const style = NAI_STYLE_TAGS[styleKey] || NAI_STYLE_TAGS.xianxia
 
-  const identity = dedupe([
+  const { anchor, rest: identityRest } = splitIdentityAnchor(dedupe([
     ...genderTags(String(input.gender || '')),
     ...extractTags(String(input.race || '')),
     ...extractTags(String(input.anchorText || '')),
     ...extractTags(String(input.appearance || '')),
-  ])
+  ]))
 
   // 当前状态只取「换了什么」这类可见变化，避免把剧情里的临时伤势反复写进去
   const stateTags = extractTags(String(input.currentLook || ''))
@@ -536,11 +603,12 @@ export function buildNaiPortraitPrompt(input: NaiPortraitInput): NaiFittedPrompt
 
   return fitNaiBudget([
     { label: '画质', tags: NAI_QUALITY_TAGS },
+    { label: '身份锚点', tags: anchor },
     { label: '画师串', tags: parseArtistTags(String(input.artist || '')) },
     { label: '渲染', tags: NAI_RENDER_TAGS },
     { label: '画风', tags: style.core },
     { label: '构图', tags: NAI_PORTRAIT_FRAME_TAGS },
-    { label: '角色', tags: identity },
+    { label: '角色', tags: identityRest },
     { label: '当前状态', tags: stateTags },
     { label: '场景', tags: sceneTags },
     { label: '额外描述', tags: extraTags },
@@ -570,10 +638,10 @@ export function buildNaiScenePrompt(input: NaiSceneInput): NaiFittedPrompt {
   const styleKey: PortraitStyleKey = input.styleKey || 'xianxia'
   const style = NAI_STYLE_TAGS[styleKey] || NAI_STYLE_TAGS.xianxia
 
-  const identity = dedupe([
+  const { anchor, rest: identityRest } = splitIdentityAnchor(dedupe([
     ...genderTags(String(input.gender || '')),
     ...extractTags(String(input.anchorText || '')),
-  ])
+  ]))
 
   const narrativeTags = extractTags(String(input.narrative || ''))
   // 正文里常常已经写了场景（山门、街市、客栈），优先用正文与地点，没有才回落到画风默认舞台
@@ -582,11 +650,12 @@ export function buildNaiScenePrompt(input: NaiSceneInput): NaiFittedPrompt {
 
   return fitNaiBudget([
     { label: '画质', tags: NAI_QUALITY_TAGS },
+    { label: '身份锚点', tags: anchor },
     { label: '画师串', tags: parseArtistTags(String(input.artist || '')) },
     { label: '渲染', tags: NAI_RENDER_TAGS },
     { label: '画风', tags: style.core },
     { label: '构图', tags: NAI_SCENE_FRAME_TAGS },
-    { label: '角色', tags: identity },
+    { label: '角色', tags: identityRest },
     { label: '场景', tags: sceneTags },
     { label: '正文要素', tags: narrativeTags },
     { label: '额外描述', tags: extraTags },
@@ -633,21 +702,22 @@ export function buildNaiPartPrompt(input: NaiPartInput): NaiFittedPrompt {
   const style = NAI_STYLE_TAGS[styleKey] || NAI_STYLE_TAGS.xianxia
   const part = NAI_PART_TAGS[String(input.part || '')] || NAI_PART_TAGS['胸部']
 
-  const identity = dedupe([
+  const { anchor, rest: identityRest } = splitIdentityAnchor(dedupe([
     ...genderTags(String(input.gender || '')),
     ...extractTags(String(input.anchorText || '')),
     ...extractTags(String(input.appearance || '')),
-  ])
+  ]))
   const detailTags = extractTags(String(input.description || ''))
 
   return fitNaiBudget([
     { label: '画质', tags: NAI_QUALITY_TAGS },
+    { label: '身份锚点', tags: anchor },
     { label: '画师串', tags: parseArtistTags(String(input.artist || '')) },
     { label: '渲染', tags: NAI_RENDER_TAGS },
     { label: '画风', tags: style.core },
     { label: '构图', tags: part.frame },
     { label: '部位', tags: part.organ },
-    { label: '角色', tags: identity },
+    { label: '角色', tags: identityRest },
     { label: '细节', tags: detailTags },
   ])
 }

@@ -17,7 +17,7 @@ import { PLAYER_TARGET, resolveHolder } from '@/engine/rules/image/portraitServi
 import { resolveAnchorForPrompt } from '@/engine/rules/npc/imageAnchorRecord'
 import { pickImageApi } from '@/platform/native/imageChannel'
 import { buildScenePrompt, sceneSize } from '@/engine/rules/image/sceneImagePrompt'
-import { buildNaiScenePrompt, NAI_DEFAULT_NEGATIVE } from '@/engine/rules/image/naiPrompt'
+import { buildNaiScenePrompt, naiNegativePrompt } from '@/engine/rules/image/naiPrompt'
 
 export interface ScenePreparedRequest {
   api: APIConfig
@@ -80,7 +80,7 @@ export function prepareSceneRequest(options: {
     styleKey,
     characterName,
     narrativeIndex: options.narrativeIndex,
-    negative: isNai ? (String(api.negativePrompt || '').trim() || NAI_DEFAULT_NEGATIVE) : undefined,
+    negative: isNai ? naiNegativePrompt(String(api.negativePrompt || ''), String(holder?.性别 || '')) : undefined,
     promptKind: isNai ? 'nai' : 'gpt',
   }
 }

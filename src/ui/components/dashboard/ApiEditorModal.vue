@@ -150,19 +150,21 @@
             <label class="cc-field">
               <span class="cc-field-label">
                 画师串
-                <small>可选，例如 wd, ask, ciloranko；不用写 artist: 前缀，程序会补</small>
+                <small>可选，只填 1 个日系漫画画师（如 ask）；不用写 artist: 前缀，程序会补</small>
               </span>
               <textarea
                 v-model="draft.artistPrompt"
                 class="cc-input artist-area"
                 rows="3"
                 spellcheck="false"
-                placeholder="artist:wd, artist:ask, artist:ciloranko"
+                placeholder="artist:ask"
               ></textarea>
               <em class="tip artist-tip">
-                NAI 的画风主要由画师标签决定。这一串会拼在提示词前部（画质词之后），
-                并计入 NAI 的 512 个 T5 token 上限。当前画师串占用
-                <b>{{ artistTokenState.tokens }}</b> token，固定的画质 / 画风 / 构图词约占
+                <b class="warn-line">画师串会改变题材，不只是笔触。</b>
+                实测同一个角色换画师串能变成古风男性油画：填多个画师互相拉扯，或选古风 / 写实厚涂方向的画师，都会把角色带偏。
+                建议只填 1 个日系漫画画师；程序已把身份锚点放在画师串之前、负面词里加了防跑偏保护。
+                这一串计入 NAI 的 512 个 T5 token 上限：当前占用
+                <b>{{ artistTokenState.tokens }}</b> token，固定词约占
                 <b>{{ artistTokenState.baseline }}</b>，留给角色描述与场景的额度还有
                 <b :class="{ over: artistTokenState.over }">{{ artistTokenState.remaining }}</b> token。
                 <template v-if="artistTokenState.over">
@@ -557,6 +559,7 @@ const saveEditor = () => {
 .artist-tip { display: block; margin-top: 0.35rem; font-size: 11px; font-style: normal; line-height: 1.6; color: var(--cc-text-3); }
 .artist-tip b { font-weight: 600; color: var(--cc-text-2); }
 .artist-tip b.over { color: var(--cc-warning); }
+.artist-tip b.warn-line { color: var(--cc-warning); font-weight: 600; }
 .local-tip { display: block; margin-top: 0.35rem; font-size: 11px; font-style: normal; line-height: 1.6; color: var(--cc-text-3); }
 @media (max-width: 768px) {
   .providers { grid-template-columns: repeat(2, minmax(0, 1fr)); }

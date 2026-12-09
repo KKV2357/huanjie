@@ -2,6 +2,17 @@
 
 ## 未发布（2.2.2 之后开发中）
 
+### NAI 提示词改漫画风锚点，修复画师串把角色带偏
+
+实拍反馈：同一角色只换画师串，能出「古风男性深色油画」和「室内二次元少女」两种完全不同的图，而 GPT 出的才是想要的效果。
+
+- **根因**：旧渲染域是 `anime style + semi-realistic + subsurface scattering + rim light + depth of field + soft focus`，本质是写实摄影词串；画师串往古风/油画方向拉时，这些词不但拦不住反而帮忙。同时 `1girl` 和发色/瞳色排在画师串之后，被高权重的 `artist:` 直接盖掉。
+- **渲染域锁死漫画风**：换成 `manga style / clean lineart / cel shading / vibrant colors / bright lighting / detailed eyes / expressive eyes / sharp focus`，清掉全部写实摄影词；modern 画风段也去掉 `realistic / natural lighting`，避免自相矛盾。
+- **身份锚点前置**：性别、种族、发色、发型、瞳色拆出来放到画师串之前，气质/器物/服饰留在角色段。实测 `1girl, silver hair, long hair, red eyes` 现在排在 `artist:wlop` 前面。
+- **uc 加防跑偏词**：新增 `naiNegativePrompt()`，把玩家自定义 uc、默认画质词、`oil painting / photorealistic / 3d render / dark lighting` 等漫画风保护词、以及按角色性别取反的 `1boy` / `1girl` 合并——以前玩家填了自定义 uc 就把默认词整段替换，保护词根本没机会生效。
+- **画师串输入框提示改写**：明确「画师串会改变题材，不只是笔触」，建议只填 1 个日系漫画画师，不要叠多个或选古风写实方向。
+- `test:naiprompt` 从 84 项扩到 111 项（新增漫画锚点、写实词清零、身份锚点位置、uc 合并与性别反转断言）。
+
 ### Android 适配本地 / 内网 API 地址
 
 填 `http://192.168.2.13:8080/v1` 这类自建模型服务时，获取模型列表报 `Cleartext HTTP traffic to 192.168.2.13 not permitted`。

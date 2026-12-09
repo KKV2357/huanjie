@@ -23,7 +23,7 @@ import {
   type PortraitVariables,
 } from '@/engine/rules/image/imageTemplates'
 import { addLibraryImage, getLibraryImage, newImageId, type LibraryImage } from '@/engine/rules/image/imageLibrary'
-import { buildNaiPortraitPrompt, NAI_DEFAULT_NEGATIVE } from '@/engine/rules/image/naiPrompt'
+import { buildNaiPortraitPrompt, naiNegativePrompt } from '@/engine/rules/image/naiPrompt'
 
 /** 带肖像字段的角色对象（主角 / NPC 通用） */
 export interface PortraitHolder {
@@ -238,8 +238,8 @@ export function preparePortraitRequest(
     size,
     styleKey,
     characterName: String(holder?.名字 || ''),
-    // NAI 的 uc 也要英文；玩家填了自己的就尊重玩家
-    negative: isNai ? (String(api.negativePrompt || '').trim() || NAI_DEFAULT_NEGATIVE) : undefined,
+    // NAI 的 uc 也要英文；玩家填的和漫画风防跑偏词合并，不是二选一
+    negative: isNai ? naiNegativePrompt(String(api.negativePrompt || ''), String(holder?.性别 || '')) : undefined,
     promptKind: isNai ? 'nai' : 'gpt',
   }
 }
