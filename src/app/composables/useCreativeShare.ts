@@ -204,34 +204,50 @@ async function uploadType(type: ShareType, payload: unknown): Promise<void> {
 /**
  * 扫一遍三类内容：与上次上传的 hash 对比，有变化才上传。
  * 任何一类失败不影响其他类；失败后 5 分钟内不重试同一类。
+ *
+ * 注意这里只是「省请求」的第一层：hash 存在本机 localStorage，
+ * 换设备 / 清缓存 / 双开都会漏。真正防重复的是服务端按内容指纹查重，
+ * 重复上传会直接返回原 id。加锁与 30 秒节流只为避免同一次进入连发两轮。
  */
+let syncing = false;
+let lastSyncAt = 0;
+const SYNC_THROTTLE_MS = 30 * 1000;
+
 async function syncNow(): Promise<void> {
   if (consent.value !== 'agreed') return;
   // 账号即身份：未登录不上报（同意门在页面上会先引导去登录）
   if (!getAccountToken()) return;
-  for (const type of SHARE_TYPES) {
-    if ((failUntil[type] ?? 0) > Date.now()) continue;
-    let payload: unknown;
-    try {
-      payload = SERIALIZERS[type]();
-    } catch (e) {
-      console.warn(`[创意共享] ${type} 序列化失败:`, e);
-      continue;
+  if (syncing) return;
+  if (Date.now() - lastSyncAt < SYNC_THROTTLE_MS) return;
+  syncing = true;
+  lastSyncAt = Date.now();
+  try {
+    for (const type of SHARE_TYPES) {
+      if ((failUntil[type] ?? 0) > Date.now()) continue;
+      let payload: unknown;
+      try {
+        payload = SERIALIZERS[type]();
+      } catch (e) {
+        console.warn(`[创意共享] ${type} 序列化失败:`, e);
+        continue;
+      }
+      const hash = fnv1a(JSON.stringify(payload));
+      if (hash === lastHashes[type]) continue;
+      if (!Array.isArray(payload) || payload.length === 0) {
+        // 没有自定义内容（或已删空）：记住 hash，避免空包反复发
+        lastHashes[type] = hash;
+        writeJson(KEY_HASHES, lastHashes);
+        continue;
+      }
+      try {
+        await uploadType(type, payload);
+      } catch (e) {
+        console.warn(`[创意共享] ${type} 上传失败:`, e);
+        failUntil[type] = Date.now() + RETRY_COOLDOWN_MS;
+      }
     }
-    const hash = fnv1a(JSON.stringify(payload));
-    if (hash === lastHashes[type]) continue;
-    if (!Array.isArray(payload) || payload.length === 0) {
-      // 没有自定义内容（或已删空）：记住 hash，避免空包反复发
-      lastHashes[type] = hash;
-      writeJson(KEY_HASHES, lastHashes);
-      continue;
-    }
-    try {
-      await uploadType(type, payload);
-    } catch (e) {
-      console.warn(`[创意共享] ${type} 上传失败:`, e);
-      failUntil[type] = Date.now() + RETRY_COOLDOWN_MS;
-    }
+  } finally {
+    syncing = false;
   }
 }
 

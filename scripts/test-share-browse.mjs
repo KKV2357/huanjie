@@ -132,6 +132,8 @@ console.log('\n[五] 页面接线');
 
   const comp = read('src/app/composables/useCreativeShare.ts');
   check('composable 转发摘要函数', /export \{ summarizeShare, previewRows \}/.test(comp));
+  check('同步有并发锁（双开 / 重入不会连发两轮）', /let syncing = false/.test(comp) && /if \(syncing\) return/.test(comp));
+  check('同步有 30 秒节流', comp.includes('SYNC_THROTTLE_MS'));
   check('页面从 composable 取摘要', /summarizeShare,\s*\n\s*previewRows,/.test(page));
   const shared = read('src/shared/utils/shareSummary.ts');
   check('摘要模块不依赖浏览器 / 别名', !/@\//.test(shared) && !/localStorage|document\./.test(shared));
