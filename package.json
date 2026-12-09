@@ -71,6 +71,7 @@
     "test:assistant": "node scripts/test-assistant-ops.mjs",
     "test:imageendpoint": "node scripts/test-image-endpoint.mjs",
     "test:npcall": "node scripts/test-npc-call.mjs",
+    "test:sharebrowse": "node scripts/test-share-browse.mjs",
     "probe:theme": "node scripts/probe-theme.mjs",
     "shot:theme": "node scripts/shot-theme.mjs",
     "dist:portable": "npm run build && electron-builder --win portable --x64",

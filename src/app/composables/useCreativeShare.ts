@@ -283,6 +283,12 @@ export async function fetchShareItem(id: string): Promise<ShareItemData> {
   return parsed.data;
 }
 
+// =======================================================================
+// 卡片摘要 / 预览行：实现在 shared/utils/shareSummary.ts（纯函数，可测）
+// =======================================================================
+
+export { summarizeShare, previewRows } from '@/shared/utils/shareSummary';
+export type { ShareSummary, PreviewRow } from '@/shared/utils/shareSummary';
 export function useCreativeShare() {
   return {
     consent,
