@@ -77,7 +77,7 @@
       </div>
 
       <p class="howto">
-        选分类 → 点「预览」看内容 → 「导入」进本地自建库。列表只显示经管理员审核通过的公开内容；自定义伙伴是开局文案，只能下载参考。
+        选分类 → 点「预览」看内容 → 「导入」进本地自建库。一条内容一张卡；列表只显示经管理员审核通过的公开内容，自定义伙伴是开局文案，只能下载参考。
       </p>
 
       <p v-if="libError" class="lib-error">{{ libError }}</p>
@@ -89,20 +89,20 @@
         {{ scope === 'mine' ? '你还没有作品通过审核；上传后等管理员批准就会出现在这里。' : '这个分类下没有匹配的内容，换个分类或清空搜索看看。' }}
       </p>
 
-      <!-- 卡片网格 -->
+      <!-- 卡片网格：一条内容一张卡 -->
       <div v-else class="card-grid">
-        <article v-for="it in visibleItems" :key="it.id" class="share-card">
+        <article v-for="it in visibleItems" :key="it.key" class="share-card">
           <div class="card-top">
             <span class="type-badge" :class="`tb-${it.type}`">{{ typeLabel(it.type) }}</span>
-            <span class="card-size">{{ fmtSize(it.size) }}</span>
+            <span class="card-size">{{ it.entry && it.total > 1 ? `${it.index + 1}/${it.total} · ` : '' }}{{ fmtSize(it.size) }}</span>
           </div>
-          <h3 class="card-name" :title="cardOf(it).title">{{ cardOf(it).title }}</h3>
+          <h3 class="card-name" :title="it.summary.title">{{ it.summary.title }}</h3>
           <p class="card-sub">
             {{ it.account ? `@${it.account}` : '@匿名' }}{{ it.nickname ? ` · ${it.nickname}` : '' }} · {{ fmtTime(it.id) }}
           </p>
-          <p class="card-desc">{{ cardOf(it).summary || (isPending(it.id) ? '正在读取摘要…' : '点击预览查看内容') }}</p>
-          <div v-if="cardOf(it).tags.length" class="tag-row">
-            <span v-for="tg in cardOf(it).tags" :key="tg" class="tag">{{ tg }}</span>
+          <p class="card-desc">{{ it.summary.summary || (isPending(it.id) ? '正在读取内容…' : '点击预览查看内容') }}</p>
+          <div v-if="it.summary.tags.length" class="tag-row">
+            <span v-for="tg in it.summary.tags" :key="tg" class="tag">{{ tg }}</span>
           </div>
           <div class="card-foot">
             <button type="button" class="btn btn-ghost btn-sm" @click="openPreview(it)">预览</button>
@@ -110,12 +110,12 @@
               v-if="it.type !== 'companion'"
               type="button"
               class="btn btn-yes btn-sm"
-              :disabled="importingId === it.id"
+              :disabled="importingId === it.key || !it.entry"
               @click="onImport(it)"
             >
-              {{ importingId === it.id ? '导入中…' : '导入' }}
+              {{ importingId === it.key ? '导入中…' : '导入' }}
             </button>
-            <button v-else type="button" class="btn btn-yes btn-sm" @click="onDownload(it)">下载</button>
+            <button v-else type="button" class="btn btn-yes btn-sm" @click="onDownload(it.pkg)">下载</button>
           </div>
         </article>
       </div>
@@ -132,16 +132,17 @@
       </details>
     </div>
 
-    <!-- ============ 预览弹窗 ============ -->
-    <div v-if="preview" class="pv-mask" @click.self="closePreview">
+    <!-- ============ 预览弹窗（只看这一条） ============ -->
+    <div v-if="previewCard" class="pv-mask" @click.self="closePreview">
       <div class="pv-panel">
         <header class="pv-head">
           <div class="pv-head-main">
-            <span class="type-badge" :class="`tb-${preview.type}`">{{ typeLabel(preview.type) }}</span>
+            <span class="type-badge" :class="`tb-${previewCard.type}`">{{ typeLabel(previewCard.type) }}</span>
             <h3 class="pv-title">{{ previewSummary.title }}</h3>
             <p class="card-sub">
-              {{ preview.account ? `@${preview.account}` : '@匿名' }}{{ preview.nickname ? ` · ${preview.nickname}` : '' }} ·
-              {{ fmtSize(preview.size) }} · {{ fmtTime(preview.id) }} · {{ previewSummary.count }} 条
+              {{ previewCard.account ? `@${previewCard.account}` : '@匿名' }}{{ previewCard.nickname ? ` · ${previewCard.nickname}` : '' }} ·
+              {{ fmtSize(previewCard.size) }} · {{ fmtTime(previewCard.id) }}
+              <template v-if="previewCard.total > 1"> · 来自 {{ previewCard.total }} 条的作品，第 {{ previewCard.index + 1 }} 条</template>
             </p>
           </div>
           <button type="button" class="pv-x" @click="closePreview">×</button>
@@ -168,15 +169,15 @@
         <footer class="pv-foot">
           <button type="button" class="btn btn-ghost" @click="closePreview">关闭</button>
           <button
-            v-if="preview.type !== 'companion'"
+            v-if="previewCard.type !== 'companion'"
             type="button"
             class="btn btn-yes"
-            :disabled="!previewData || importingId === preview.id"
-            @click="onImport(preview)"
+            :disabled="!previewCard.entry || importingId === previewCard.key"
+            @click="onImport(previewCard)"
           >
-            {{ importingId === preview.id ? '导入中…' : '导入到本地' }}
+            {{ importingId === previewCard.key ? '导入中…' : '导入到本地' }}
           </button>
-          <button v-else type="button" class="btn btn-yes" :disabled="!previewData" @click="onDownload(preview)">下载 JSON</button>
+          <button v-else type="button" class="btn btn-yes" @click="onDownload(previewCard.pkg)">下载 JSON</button>
         </footer>
       </div>
     </div>
@@ -197,6 +198,7 @@ import {
   fetchShareList,
   fetchShareItem,
   summarizeShare,
+  summarizeEntry,
   previewRows,
   type ShareItemData,
   type ShareListItem,
@@ -232,10 +234,27 @@ const LIB_TYPES = Object.keys(TYPE_NAMES) as ShareType[];
 
 type LibItem = ShareListItem & { type: ShareType };
 
+/** 一张卡 = 一条内容。一次上传可能带好几个世界 / 词条，玩家端不该挤成一张卡 */
+interface EntryCard {
+  key: string;
+  pkg: LibItem;
+  index: number;
+  total: number;
+  /** null = 详情还没拉回来，先用包级摘要占位 */
+  entry: Record<string, unknown> | null;
+  type: ShareType;
+  account: string;
+  nickname: string;
+  size: number;
+  id: string;
+  summary: ShareSummary;
+}
+
 const libItems = ref<LibItem[]>([]);
 const libLoaded = ref(false);
 const libError = ref('');
 const loadingLib = ref(false);
+/** 正在导入的卡片 key（包 id#下标） */
 const importingId = ref('');
 
 /** 社区浏览 / 我的作品（我的 = 上传账号与当前登录账号一致） */
@@ -247,14 +266,14 @@ const sort = ref<'new' | 'old'>('new');
 
 /** 卡片摘要缓存：列表接口只有 id/作者/大小，标题与简介从详情里推一次就记住 */
 const summaries = ref<Record<string, ShareSummary>>({});
-/** 详情缓存：预览直接命中，不再重复请求 */
+/** 详情缓存：拆条、预览都靠它，拉过一次不再请求 */
 const details = ref<Record<string, ShareItemData>>({});
 const pendingIds = ref<Record<string, true>>({});
 
-const preview = ref<LibItem | null>(null);
+/** 预览哪一张卡（存 key，详情回来后自动换成拆好的那一条） */
+const previewKey = ref<string | null>(null);
 const previewLoading = ref(false);
 const previewError = ref('');
-const previewData = ref<ShareItemData | null>(null);
 
 const typeLabel = (type: ShareType) => TYPE_NAMES[type] ?? type;
 const fmtSize = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
@@ -267,33 +286,72 @@ const fmtTime = (id: string) => {
 };
 
 /** 摘要缺省值：详情还没回来时卡片先站住位，不闪空白 */
-const EMPTY_SUMMARY: ShareSummary = { title: '未命名内容包', summary: '', count: 0, tags: [] };
-const cardOf = (it: LibItem): ShareSummary => summaries.value[it.id] ?? EMPTY_SUMMARY;
+const EMPTY_SUMMARY: ShareSummary = { title: '读取中…', summary: '', count: 0, tags: [] };
 const isPending = (id: string) => pendingIds.value[id] === true;
 
 const myAccount = computed(() => (acct.account.value ?? '').trim().toLowerCase());
-const matchesMine = (it: LibItem) => !!myAccount.value && (it.account ?? '').trim().toLowerCase() === myAccount.value;
+const matchesMine = (pkg: LibItem) => !!myAccount.value && (pkg.account ?? '').trim().toLowerCase() === myAccount.value;
 
-/** 当前 tab 下的条目（分类计数、搜索都基于它） */
-const scopeItems = computed<LibItem[]>(() =>
-  scope.value === 'mine' ? libItems.value.filter(matchesMine) : libItems.value,
+/** 把每个包摊成条目卡：一条内容一张卡 */
+const entryCards = computed<EntryCard[]>(() => {
+  const out: EntryCard[] = [];
+  for (const pkg of libItems.value) {
+    const detail = details.value[pkg.id];
+    const rows = detail && Array.isArray(detail.data) ? (detail.data as Array<Record<string, unknown>>) : null;
+    if (!rows || !rows.length) {
+      out.push({
+        key: pkg.id,
+        pkg,
+        index: 0,
+        total: 0,
+        entry: null,
+        type: pkg.type,
+        account: pkg.account,
+        nickname: pkg.nickname,
+        size: pkg.size,
+        id: pkg.id,
+        summary: summaries.value[pkg.id] ?? EMPTY_SUMMARY,
+      });
+      continue;
+    }
+    rows.forEach((entry, i) => {
+      out.push({
+        key: `${pkg.id}#${i}`,
+        pkg,
+        index: i,
+        total: rows.length,
+        entry,
+        type: pkg.type,
+        account: pkg.account,
+        nickname: pkg.nickname,
+        size: pkg.size,
+        id: pkg.id,
+        summary: summarizeEntry(pkg.type, entry),
+      });
+    });
+  }
+  return out;
+});
+
+const scopeCards = computed<EntryCard[]>(() =>
+  scope.value === 'mine' ? entryCards.value.filter((c) => matchesMine(c.pkg)) : entryCards.value,
 );
-const communityCount = computed(() => libItems.value.length);
-const mineCount = computed(() => libItems.value.filter(matchesMine).length);
+const communityCount = computed(() => entryCards.value.length);
+const mineCount = computed(() => entryCards.value.filter((c) => matchesMine(c.pkg)).length);
 
 function countOf(type: 'all' | ShareType): number {
-  if (type === 'all') return scopeItems.value.length;
-  return scopeItems.value.filter((it) => it.type === type).length;
+  if (type === 'all') return scopeCards.value.length;
+  return scopeCards.value.filter((c) => c.type === type).length;
 }
 
-const visibleItems = computed<LibItem[]>(() => {
+const visibleItems = computed<EntryCard[]>(() => {
   const kw = query.value.trim().toLowerCase();
-  let list = scopeItems.value;
-  if (activeType.value !== 'all') list = list.filter((it) => it.type === activeType.value);
+  let list = scopeCards.value;
+  if (activeType.value !== 'all') list = list.filter((c) => c.type === activeType.value);
   if (kw) {
-    list = list.filter((it) => {
-      const s = summaries.value[it.id];
-      const hay = [it.nickname, it.account, typeLabel(it.type), s?.title, s?.summary, ...(s?.tags ?? [])]
+    list = list.filter((c) => {
+      const s = c.summary;
+      const hay = [c.nickname, c.account, typeLabel(c.type), s.title, s.summary, ...s.tags]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
@@ -303,15 +361,14 @@ const visibleItems = computed<LibItem[]>(() => {
   return [...list].sort((a, b) => (sort.value === 'new' ? b.id.localeCompare(a.id) : a.id.localeCompare(b.id)));
 });
 
-const previewSummary = computed<ShareSummary>(() => {
-  const p = preview.value;
-  if (!p) return EMPTY_SUMMARY;
-  return summaries.value[p.id] ?? EMPTY_SUMMARY;
-});
+const previewCard = computed<EntryCard | null>(
+  () => entryCards.value.find((c) => c.key === previewKey.value) ?? null,
+);
+const previewSummary = computed<ShareSummary>(() => previewCard.value?.summary ?? EMPTY_SUMMARY);
 const previewRowsData = computed(() => {
-  const p = preview.value;
-  if (!p || !previewData.value) return [];
-  return previewRows(p.type, previewData.value.data);
+  const c = previewCard.value;
+  if (!c || !c.entry) return [];
+  return previewRows(c.type, [c.entry]);
 });
 
 async function loadLibrary() {
@@ -363,17 +420,15 @@ function setScope(next: 'community' | 'mine') {
   activeType.value = 'all';
 }
 
-async function openPreview(it: LibItem) {
-  preview.value = it;
+async function openPreview(card: EntryCard) {
+  previewKey.value = card.key;
   previewError.value = '';
-  previewData.value = details.value[it.id] ?? null;
-  if (previewData.value) return;
+  if (card.entry) return; // 详情已缓存，直接看
   previewLoading.value = true;
   try {
-    const data = await fetchShareItem(it.id);
-    previewData.value = data;
-    details.value = { ...details.value, [it.id]: data };
-    summaries.value = { ...summaries.value, [it.id]: summarizeShare(it.type, data.data) };
+    const data = await fetchShareItem(card.id);
+    details.value = { ...details.value, [card.id]: data };
+    summaries.value = { ...summaries.value, [card.id]: summarizeShare(card.type, data.data) };
   } catch (e) {
     previewError.value = '内容读取失败：可能已下架，或网络连不上共享服务。';
     console.warn('[创意共享] 预览失败:', e);
@@ -383,8 +438,7 @@ async function openPreview(it: LibItem) {
 }
 
 function closePreview() {
-  preview.value = null;
-  previewData.value = null;
+  previewKey.value = null;
   previewError.value = '';
   previewLoading.value = false;
 }
@@ -404,12 +458,20 @@ async function onDownload(it: LibItem) {
   }
 }
 
-/** 把共享内容导入本地自建库；返回导入条数（同名自动跳过） */
-async function onImport(it: LibItem) {
-  importingId.value = it.id;
+/** 导入这一条（不是整包）：共享库里同名条目自动跳过 */
+async function onImport(card: EntryCard) {
+  if (!card.entry) return;
+  importingId.value = card.key;
   try {
-    const item = details.value[it.id] ?? await fetchShareItem(it.id);
-    const rows = Array.isArray(item.data) ? (item.data as Array<Record<string, unknown>>) : [];
+    await importEntries(card.pkg, [card.entry]);
+  } finally {
+    importingId.value = '';
+  }
+}
+
+/** 把共享内容导入本地自建库；返回导入条数（同名自动跳过） */
+async function importEntries(it: LibItem, rows: Array<Record<string, unknown>>) {
+  try {
     let imported = 0;
 
     if (it.type === 'worldPack') {
@@ -468,8 +530,6 @@ async function onImport(it: LibItem) {
   } catch (e) {
     toast.error(t('导入失败：内容可能已下架'));
     console.warn('[创意共享] 导入失败:', e);
-  } finally {
-    importingId.value = '';
   }
 }
 

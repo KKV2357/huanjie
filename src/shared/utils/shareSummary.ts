@@ -99,6 +99,14 @@ export function summarizeShare(kind: SummaryKind, data: unknown): ShareSummary {
   };
 }
 
+/** 一条内容（不管原来在哪张卡里）自己的摘要：标题就是它的名字 */
+export function summarizeEntry(kind: SummaryKind, entry: unknown): ShareSummary {
+  const row = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : {}
+  const base = summarizeShare(kind, [entry])
+  const name = String(row.name ?? '').trim()
+  return { ...base, title: name || base.title, count: 1 }
+}
+
 /** 把一条内容摊成「字段 → 值」的预览行，预览弹窗按这个顺序渲染 */
 export function previewRows(kind: SummaryKind, data: unknown): PreviewRow[] {
   return asRows(data).map((r) => {

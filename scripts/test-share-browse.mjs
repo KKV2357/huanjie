@@ -24,7 +24,7 @@ if (!process.env.HJ_STRIP_TYPES) {
 
 const root = path.resolve(path.dirname(self), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
-const { summarizeShare, previewRows } = await import(
+const { summarizeShare, summarizeEntry, previewRows } = await import(
   new URL('../src/shared/utils/shareSummary.ts', import.meta.url).href
 );
 
@@ -96,7 +96,17 @@ console.log('\n[三] 摘要：容错');
   eq('缺名字给占位', noName.title, '未命名世界');
 }
 
-console.log('\n[四] 预览行');
+console.log('\n[四] 单条摘要（一条内容一张卡）');
+{
+  eq('世界单条标题取名字', summarizeEntry('worldPack', { name: '苍梧界', description: '云海' }).title, '苍梧界');
+  eq('出身单条标题取名字', summarizeEntry('originSet', { name: '剑冢弃徒', description: '被逐出师门' }).title, '剑冢弃徒');
+  eq('词条单条标题取名字', summarizeEntry('entrySet', { name: '剑心通明', tier: '天阶' }).title, '剑心通明');
+  eq('伙伴单条标题取名字', summarizeEntry('companion', { name: '陆清羽' }).title, '陆清羽');
+  eq('单条计数固定为 1', summarizeEntry('worldPack', { name: '苍梧界' }).count, 1);
+  eq('缺名字仍给占位', summarizeEntry('worldPack', { description: 'x' }).title, '未命名世界');
+}
+
+console.log('\n[五] 预览行');
 {
   const world = previewRows('worldPack', [{ name: '苍梧界', era: '上古', genre: '修仙', description: '云海之上' }]);
   eq('世界一行一条', world.length, 1);
@@ -116,25 +126,27 @@ console.log('\n[四] 预览行');
   eq('空包无行', previewRows('worldPack', []).length, 0);
 }
 
-console.log('\n[五] 页面接线');
+console.log('\n[六] 页面接线');
 {
   const page = read('src/ui/views/game/SharePage.vue');
   check('有主 tab（社区浏览 / 我的作品）', page.includes('社区浏览') && page.includes('我的作品'));
   check('有分类胶囊 + 计数', page.includes('cat-chip') && page.includes('countOf('));
   check('有搜索与排序', page.includes('search-input') && page.includes('sort-btn'));
   check('有卡片网格', page.includes('card-grid') && page.includes('share-card'));
-  check('卡片显示摘要与标签', page.includes('cardOf(it)') && page.includes('tag-row'));
+  check('一条内容一张卡（整包在页面里拆开）', page.includes('entryCards') && page.includes('interface EntryCard'));
+  check('卡片显示摘要与标签', page.includes('it.summary.title') && page.includes('tag-row'));
   check('有预览弹窗', page.includes('pv-mask') && page.includes('pv-panel'));
-  check('预览按类型摊字段', page.includes('previewRows(p.type, previewData.value.data)'));
-  check('预览命中详情缓存不重复请求', page.includes('details.value[it.id]'));
+  check('预览只摊这一条', page.includes('previewRows(c.type, [c.entry])'));
+  check('详情缓存命中就不重复请求', page.includes('if (card.entry) return') && page.includes('details.value'));
+  check('导入只导这一条', page.includes('importEntries(card.pkg, [card.entry])'));
   check('摘要按并发补全', page.includes('hydrateSummaries') && page.includes('workers = 4'));
   check('保留导入与下载', page.includes('onImport') && page.includes('onDownload'));
 
   const comp = read('src/app/composables/useCreativeShare.ts');
-  check('composable 转发摘要函数', /export \{ summarizeShare, previewRows \}/.test(comp));
+  check('composable 转发摘要函数', /export \{ summarizeShare, summarizeEntry, previewRows \}/.test(comp));
   check('同步有并发锁（双开 / 重入不会连发两轮）', /let syncing = false/.test(comp) && /if \(syncing\) return/.test(comp));
   check('同步有 30 秒节流', comp.includes('SYNC_THROTTLE_MS'));
-  check('页面从 composable 取摘要', /summarizeShare,\s*\n\s*previewRows,/.test(page));
+  check('页面从 composable 取摘要', /summarizeEntry,\s*\n\s*previewRows,/.test(page));
   const shared = read('src/shared/utils/shareSummary.ts');
   check('摘要模块不依赖浏览器 / 别名', !/@\//.test(shared) && !/localStorage|document\./.test(shared));
 }
