@@ -263,6 +263,7 @@ export async function renderPortraitImage(request: PortraitPreparedRequest): Pro
     characterName: request.characterName,
     source: 'generated',
     adopted: true,
+    kind: 'portrait',
   }
   await addLibraryImage(record)
   return record
@@ -307,6 +308,8 @@ export async function bindPortraitFromLibrary(target: PortraitTarget, imageId: s
     source: 'library',
     createdAt: Date.now(),
     adopted: true,
+    // 从图库复用后这条记录本身就是「肖像」，别继承原图的分类
+    kind: 'portrait',
   }
   await addLibraryImage(copy)
   await persistPortrait(target, copy.id)
@@ -326,6 +329,7 @@ export async function importPortraitFor(target: PortraitTarget, file: File): Pro
     characterName: String(holder?.名字 || ''),
     source: 'imported',
     adopted: true,
+    kind: 'portrait',
   }
   await addLibraryImage(record)
   await persistPortrait(target, record.id)

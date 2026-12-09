@@ -7,6 +7,15 @@
  * 数据库：huanjie_image_library v1，store：images（keyPath id，索引 createdAt）
  */
 
+/** 图片类别：与三类生图用途一一对应 */
+export type ImageKind = 'portrait' | 'scene' | 'private'
+
+export const IMAGE_KIND_LABEL: Record<ImageKind, string> = {
+  portrait: '肖像',
+  scene: '正文',
+  private: '隐私',
+}
+
 export interface LibraryImage {
   id: string
   /** base64 data URL，图片本体 */
@@ -24,6 +33,29 @@ export interface LibraryImage {
   source: 'generated' | 'imported' | 'library'
   /** 该图是否已被角色采用 */
   adopted?: boolean
+  /**
+   * 图片类别：肖像 / 正文插图 / 隐私特写。
+   * 老数据没有这个字段，读取时按提示词特征兜底推断（见 inferImageKind）。
+   */
+  kind?: ImageKind
+}
+
+/**
+ * 老数据兜底：kind 缺失时从提示词特征猜类别。
+ *
+ * 三类提示词各有强特征：
+ *   隐私 —— close-up / no head / 部位词（NAI 英文）或「私密 / 特写」（GPT 中文）
+ *   正文 —— scenery / wide shot / environment，或「正文插图 / 场景」
+ *   其余 —— 肖像（导入图标注「本地上传」也归这里）
+ *
+ * 打标功能上线前生成的图会走这条路，尽量让它们在图库里各归各位。
+ */
+export function inferImageKind(image: Pick<LibraryImage, 'kind' | 'prompt'>): ImageKind {
+  if (image.kind === 'portrait' || image.kind === 'scene' || image.kind === 'private') return image.kind
+  const prompt = String(image.prompt || '')
+  if (/\bclose-up\b|\bno head\b|\bcleavage\b|\bbreasts\b|\bpussy\b|\bpenis\b|\banus\b|私密|隐私|特写/i.test(prompt)) return 'private'
+  if (/\bscenery\b|\bwide shot\b|\benvironment\b|正文插图|场景插图|场景图/i.test(prompt)) return 'scene'
+  return 'portrait'
 }
 
 const DB_NAME = 'huanjie_image_library'

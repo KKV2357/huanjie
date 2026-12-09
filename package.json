@@ -90,7 +90,8 @@
     "test:proxyguard": "node scripts/test-proxy-guard.mjs",
     "test:naiprompt": "node scripts/test-nai-prompt.mjs",
     "test:regressions": "node scripts/test-regressions-1208.mjs",
-    "test:localapi": "node scripts/test-local-api.mjs"
+    "test:localapi": "node scripts/test-local-api.mjs",
+    "test:gallerykind": "node scripts/test-gallery-kind.mjs"
   },
   "build": {
     "appId": "local.huanjie.portable",

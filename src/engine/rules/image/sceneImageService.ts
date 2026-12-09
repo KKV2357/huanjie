@@ -101,6 +101,7 @@ export async function renderSceneImage(request: ScenePreparedRequest): Promise<L
     characterName: request.characterName,
     source: 'generated',
     adopted: true,
+    kind: 'scene',
   }
   await addLibraryImage(record)
   return record

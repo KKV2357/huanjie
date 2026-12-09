@@ -497,6 +497,7 @@ export async function renderPartImage(request: PartPreparedRequest): Promise<Lib
     characterName: [request.characterName, request.part].filter(Boolean).join(' · '),
     source: 'generated',
     adopted: true,
+    kind: 'private',
   }
   await addLibraryImage(record)
   return record

@@ -1,7 +1,7 @@
 <template>
   <div class="image-hub">
     <PageTabs v-model="tab" :tabs="tabs" label="生图管理分类">
-      <span class="hub-summary">共 {{ libraryCount }} 张肖像 · {{ imageApis.filter(a => a.enabled).length }} 条生图渠道已启用</span>
+      <span class="hub-summary">肖像 {{ kindCounts.portrait }} · 正文 {{ kindCounts.scene }} · 隐私 {{ kindCounts.private }} 张 · {{ imageApis.filter(a => a.enabled).length }} 条生图渠道已启用</span>
     </PageTabs>
 
     <!-- ================= 一、生图 API ================= -->
@@ -157,15 +157,31 @@
     <!-- ================= 三、图像库 ================= -->
     <section v-else class="pane">
       <p class="hint">
-        所有存档生成过的人物肖像都留在这里，采用的与废弃的都在。
-        图片本体保存在本地图像库，不写进存档。
+        三类生图分开存放：肖像来自人物名录，正文插图在每回合正文落库后自动留档，隐私特写只在人物名录的「私密」页触发。
+        采用的与废弃的都留在这里，图片本体保存在本地图像库，不写进存档。
       </p>
 
-      <EmptyState v-if="!libraryRows.length" glyph="图" title="图像库还没有图片" desc="到人物名录里给主角或 NPC 生成一张肖像吧" compact />
+      <div class="kind-tabs" role="tablist" aria-label="图像类别">
+        <button
+          v-for="k in kindFilters"
+          :key="k.key"
+          type="button"
+          role="tab"
+          class="kind-tab"
+          :class="{ active: kindFilter === k.key }"
+          :aria-selected="kindFilter === k.key"
+          @click="kindFilter = k.key"
+        >
+          {{ k.label }} <small>{{ k.count }}</small>
+        </button>
+      </div>
+
+      <EmptyState v-if="!filteredRows.length" glyph="图" :title="emptyTitle" :desc="emptyDesc" compact />
       <ul v-else class="grid">
-        <li v-for="row in libraryRows" :key="row.id" class="card">
+        <li v-for="row in filteredRows" :key="row.id" class="card">
           <div class="frame">
             <img :src="row.dataUrl" :alt="row.prompt" loading="lazy" decoding="async" />
+            <span class="badge kind">{{ IMAGE_KIND_LABEL[inferImageKind(row)] }}</span>
             <span v-if="row.style" class="badge">{{ styleLabel(row.style) }}</span>
             <button type="button" class="trash" title="删除这张图片" @click="removeImage(row)">
               <Trash2 :size="14" />
@@ -211,8 +227,11 @@ import {
 } from '@/engine/rules/image/imageTemplates'
 import {
   clearLibraryImages,
+  IMAGE_KIND_LABEL,
+  inferImageKind,
   listLibraryImages,
   removeLibraryImage,
+  type ImageKind,
   type LibraryImage,
 } from '@/engine/rules/image/imageLibrary'
 import { confirmDialog } from '@/app/composables/useDialog'
@@ -344,6 +363,35 @@ const resetAllTemplates = () => {
 
 // ---------- 三、图像库 ----------
 const libraryRows = ref<LibraryImage[]>([])
+/** 图像库内二级筛选：三类分开显示，默认看全部 */
+const kindFilter = ref<ImageKind | 'all'>('all')
+
+const kindCounts = computed(() => {
+  const counts: Record<ImageKind, number> = { portrait: 0, scene: 0, private: 0 }
+  for (const row of libraryRows.value) counts[inferImageKind(row)] += 1
+  return counts
+})
+
+const kindFilters = computed(() => [
+  { key: 'all' as const, label: '全部', count: libraryRows.value.length },
+  { key: 'portrait' as const, label: '肖像', count: kindCounts.value.portrait },
+  { key: 'scene' as const, label: '正文', count: kindCounts.value.scene },
+  { key: 'private' as const, label: '隐私', count: kindCounts.value.private },
+])
+
+const filteredRows = computed(() => kindFilter.value === 'all'
+  ? libraryRows.value
+  : libraryRows.value.filter((row) => inferImageKind(row) === kindFilter.value))
+
+const emptyTitle = computed(() => kindFilter.value === 'all'
+  ? '图像库还没有图片'
+  : `${IMAGE_KIND_LABEL[kindFilter.value as ImageKind]}图像还没有图片`)
+const emptyDesc = computed(() => {
+  if (kindFilter.value === 'portrait') return '到人物名录里给主角或 NPC 生成一张肖像吧'
+  if (kindFilter.value === 'scene') return '开启正文生图后，每回合正文落库会自动留一张插图'
+  if (kindFilter.value === 'private') return '在人物名录的「私密」页触发，且需开启成人向开关'
+  return '到人物名录或正文回合里生成一张图吧'
+})
 
 const styleLabel = (key: string) =>
   PORTRAIT_STYLE_OPTIONS.find((option) => option.key === key)?.label || '肖像'
@@ -360,7 +408,7 @@ const refreshLibrary = async () => {
 const removeImage = async (row: LibraryImage) => {
   const ok = await confirmDialog({
     title: '删除图片',
-    message: '这张图片会从本地图像库中永久删除，绑定它作为肖像的角色将回到无肖像状态。确定删除？',
+    message: '这张图片会从本地图像库中永久删除；若它正作为某角色的肖像，该角色会回到无肖像状态。确定删除？',
     confirmText: '删除',
     danger: true,
   })
@@ -391,6 +439,7 @@ const downloadOne = (row: LibraryImage) => {
 
 const exportLibrary = () => {
   const data = libraryRows.value.map((row) => ({
+    kind: inferImageKind(row),
     characterName: row.characterName,
     style: row.style,
     prompt: row.prompt,
@@ -403,7 +452,7 @@ const exportLibrary = () => {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `肖像图像库-${data.length}张.json`
+  link.download = `图像库-${data.length}张.json`
   document.body.appendChild(link)
   link.click()
   link.remove()
@@ -430,7 +479,7 @@ usePageActions(
       onClick: async () => {
         const ok = await confirmDialog({
           title: '清空图像库',
-          message: `将删除全部 ${libraryRows.value.length} 张肖像图片，此操作不可撤销。确定清空？`,
+          message: `将删除全部 ${libraryRows.value.length} 张生图图片（肖像 / 正文 / 隐私），此操作不可撤销。确定清空？`,
           confirmText: '清空',
           danger: true,
         })
@@ -483,6 +532,36 @@ watch(tab, (value) => {
 .hub-summary {
   color: var(--cc-text-3);
   font-size: 0.78rem;
+}
+
+.kind-tabs {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.kind-tab {
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--cc-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cc-text-2);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.kind-tab small {
+  margin-left: 0.25rem;
+  color: var(--cc-text-3);
+}
+
+.kind-tab.active {
+  border-color: var(--cc-gold);
+  color: var(--cc-gold);
+}
+
+.kind-tab.active small {
+  color: var(--cc-gold);
 }
 
 .pane {
@@ -883,6 +962,13 @@ watch(tab, (value) => {
   color: #fff;
   font-size: 0.7rem;
   letter-spacing: 0.04em;
+}
+
+/* 类别角标放左上，避开左下画风角标与右上删除按钮 */
+.badge.kind {
+  top: 6px;
+  bottom: auto;
+  background: rgba(0, 0, 0, 0.72);
 }
 
 /* 右上角悬浮删除按钮：默认隐藏，悬停卡片时浮现 */
