@@ -54,11 +54,11 @@ check('生图管理页不再自己拼 payload', !/addAPI\(payload/.test(galleryP
 check('保存前补默认渠道名', /\|\| '生图渠道'/.test(galleryPage))
 check('生图管理页测试走生图连接', /testImageConnection\(\{/.test(galleryPage))
 
-// ── 3. 三类用途选择搬到生图管理 ──────────────────────────────────
+// ── 3. 两类用途选择搬到生图管理 ──────────────────────────────────
 check('API 页不再有 imageFunctions', !/imageFunctions/.test(apiPage))
 check('API 页不再有 setImageEnabled', !/setImageEnabled/.test(apiPage))
 check('API 页不再导入 enableImageChannel', !/enableImageChannel/.test(apiPage))
-check('生图管理页有三类用途定义', /'image_portrait'[\s\S]*'image_scene'[\s\S]*'image_private'/.test(galleryPage))
+check('生图管理页有两类用途定义', /'image_portrait'[\s\S]*'image_scene'/.test(galleryPage) && !/image_private/.test(galleryPage))
 check('生图管理页有用途分配界面', /class="usage-board"/.test(galleryPage) && /class="usage-row"/.test(galleryPage))
 check('用途开关走 setImageEnabled', /@change="setImageEnabled\(f\.type/.test(galleryPage))
 check('用途指派走 m.assign', /m\.assign\(f\.type/.test(galleryPage))

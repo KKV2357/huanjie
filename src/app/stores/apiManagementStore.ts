@@ -102,9 +102,7 @@ export type APIUsageType =
   /** 肖像生图（NAI / GPT 图片，不走对话） */
   | 'image_portrait'
   /** 正文生图：每回合正文落库后后台出插图 */
-  | 'image_scene'
-  /** 隐私生图：私密部位特写，受成人向开关约束 */
-  | 'image_private';
+  | 'image_scene';
 
 /**
  * 辅助功能的生成模式（仅酒馆端可选）
@@ -191,8 +189,7 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
     { type: 'image_anchor', apiId: 'default' },
     { type: 'assistant', apiId: 'default' },
     { type: 'image_portrait', apiId: 'default' },
-    { type: 'image_scene', apiId: 'default' },
-    { type: 'image_private', apiId: 'default' }
+    { type: 'image_scene', apiId: 'default' }
   ];
 
   const DEFAULT_FUNCTION_MODES: FunctionModeConfig[] = [
@@ -216,11 +213,10 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
     { type: 'location_lookup', enabled: true },
     { type: 'variable_review', enabled: false },  // 回合后审查默认关闭：多一次调用，玩家自己开
     { type: 'image_anchor', enabled: false },  // 锚点抽取默认走规则版，交给模型要额外调用
-    // 三类生图都能各自选渠道。肖像/隐私是玩家主动点按钮，默认开；
+    // 两类生图都能各自选渠道。肖像是玩家主动点按钮，默认开；
     // 正文是每回合自动出图，默认关，避免一上来就烧额度。
     { type: 'image_portrait', enabled: true },
     { type: 'image_scene', enabled: false },
-    { type: 'image_private', enabled: true },
     // 数据助手：玩家主动发消息才调用，默认开着（不配 API 时页面会引导去配）
     { type: 'assistant', enabled: true }
   ];
@@ -335,8 +331,8 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
 
         const savedAssignments = Array.isArray(data.apiAssignments) ? data.apiAssignments : [];
         for (const a of savedAssignments) {
-          // 2.0.0 只有一个笼统的 'image' 指派；现在按肖像 / 正文 / 隐私拆开，
-          // 老的指派原样继承给肖像生图，其余两类落回「未指定」各自挑渠道。
+          // 2.0.0 只有一个笼统的 'image' 指派；现在按肖像 / 正文拆开，
+          // 老的指派原样继承给肖像生图，正文落回「未指定」自己挑渠道。
           const type = (a?.type === 'image' ? 'image_portrait' : a?.type) as APIUsageType;
           const apiId = typeof a?.apiId === 'string' ? a.apiId : 'default';
           if (!type || !knownTypes.has(type)) continue;
@@ -446,13 +442,13 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
 
     apiConfigs.value = apiConfigs.value.filter(api => api.id !== id);
 
-    // 删掉最后一条可用生图渠道后，三类生图开关一并关掉：
+    // 删掉最后一条可用生图渠道后，两类生图开关一并关掉：
     // 否则正文生图会每回合派发一个必然失败的任务，一直刷错误提示。
     const hasImageChannel = apiConfigs.value.some(
       api => api.enabled && isImageProvider(api.provider),
     );
     if (!hasImageChannel) {
-      for (const type of ['image_portrait', 'image_scene', 'image_private'] as APIUsageType[]) {
+      for (const type of ['image_portrait', 'image_scene'] as APIUsageType[]) {
         const config = functionEnabled.value.find(c => c.type === type);
         if (config) config.enabled = false;
       }
@@ -601,14 +597,17 @@ export const useAPIManagementStore = defineStore('apiManagement', () => {
               ? { ...a, apiId: importedLegacyId }
               : a,
           )
-          // 老配置里的 'image' 归到肖像生图；已知类型之外的脏数据在 saveToStorage 时会被清掉。
-          .map((a: APIAssignment) => String(a?.type) === 'image' ? { ...a, type: 'image_portrait' as APIUsageType } : a);
+          // 老配置里的 'image' 归到肖像生图；隐私生图已下线，历史配置一并丢弃。
+          .map((a: APIAssignment) => String(a?.type) === 'image' ? { ...a, type: 'image_portrait' as APIUsageType } : a)
+          .filter((a: APIAssignment) => String(a?.type) !== 'image_private');
       }
       if (data.functionModes && Array.isArray(data.functionModes)) {
         functionModes.value = data.functionModes;
       }
       if (data.functionEnabled && Array.isArray(data.functionEnabled)) {
-        functionEnabled.value = data.functionEnabled;
+        functionEnabled.value = data.functionEnabled.filter(
+          (e: FunctionEnabledConfig) => String(e?.type) !== 'image_private',
+        );
       }
       if (data.aiGenerationSettings) {
         aiGenerationSettings.value = {

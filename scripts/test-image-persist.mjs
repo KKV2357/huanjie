@@ -32,7 +32,6 @@ const read = (rel) => {
 const sys = read('src/engine/ai/AIBidirectionalSystem.ts')
 const center = read('src/engine/rules/image/imageTaskCenter.ts')
 const portraitService = read('src/engine/rules/image/portraitService.ts')
-const intimate = read('src/engine/rules/image/intimatePortraitService.ts')
 const sceneService = read('src/engine/rules/image/sceneImageService.ts')
 const apiStore = read('src/app/stores/apiManagementStore.ts')
 const channel = read('src/platform/http/channel.ts')
@@ -58,10 +57,6 @@ check(
   /return await useCharacterStore\(\)\.saveCurrentGame\(\{ notifyIfNoActive: false \}\)/.test(portraitService),
 )
 check(
-  '部位图落盘同样返回结果',
-  /return await useCharacterStore\(\)\.saveCurrentGame\(\{ notifyIfNoActive: false \}\)/.test(intimate),
-)
-check(
   '正文插图落盘同样返回结果',
   /return await useCharacterStore\(\)\.saveCurrentGame\(\{ notifyIfNoActive: false \}\)/.test(sceneService),
 )
@@ -70,21 +65,17 @@ check(
   /return await persistPortrait\(target, imageId\)/.test(portraitService),
 )
 check(
-  '部位回挂把落盘结果当返回值',
-  /return await persistPartPortraitMap\(target, map\)/.test(intimate),
-)
-check(
   '落盘调用带 return，结果不会被 catch 吞成成功',
-  [portraitService, intimate, sceneService].every((src) =>
+  [portraitService, sceneService].every((src) =>
     /return await useCharacterStore\(\)\.saveCurrentGame\(\{ notifyIfNoActive: false \}\)/.test(src),
   ),
 )
 
 console.log('\n[二] 任务记住派发时的存档')
 check('任务带 saveId 字段', /saveId\?: string/.test(center))
-check('派发时记录当前存档', countOf(center, 'saveId: currentSaveId(),') === 3, `实际 ${countOf(center, 'saveId: currentSaveId(),')} 处`)
-check('三个回挂入口都过存档校验', countOf(center, 'if (!belongsToCurrentSave(task)) return false') === 3)
-check('完成回挂也过存档校验', countOf(center, '!belongsToCurrentSave(live) ||') === 3)
+check('派发时记录当前存档', countOf(center, 'saveId: currentSaveId(),') === 2, `实际 ${countOf(center, 'saveId: currentSaveId(),')} 处`)
+check('两个回挂入口都过存档校验', countOf(center, 'if (!belongsToCurrentSave(task)) return false') === 2)
+check('完成回挂也过存档校验', countOf(center, '!belongsToCurrentSave(live) ||') === 2)
 check('老存档缺 存档ID 时不拦截', /if \(!mine \|\| !now\) return true/.test(center))
 check('换档后任务留在待补绑，不丢图', /attachPending[\s\S]{0,200}acknowledged = true/.test(center))
 
@@ -94,12 +85,11 @@ check('合并正文插图 id', /snapshotHistory\[i\]\.imageId = imageId/.test(sy
 // 主角档案在存档里的路径是「角色.身份」，不是「角色.肖像」——
 // 后者全项目没有任何读取方，写进去等于没合并，结算后肖像照样被旧快照抹掉。
 check('合并玩家肖像写到角色.身份', /identity\.肖像 = liveCharacter\.肖像/.test(sys))
-// 部位图同样以 store 为准：有内容就覆盖，空值/空对象视为「已清空」并删掉快照上的旧图，
-// 否则玩家删光部位图后，回合末会被旧快照复活成指向已删除图片的 id。
-check('主角部位图仍写角色.身体', /snapshotCharacter\.身体\.部位生图 = cloneDeep\(partMap\)/.test(sys))
-check('部位图为空时清掉快照', /delete snapshotCharacter\.身体\.部位生图/.test(sys))
+// 旧存档里可能还有部位图字段：结算时同样以 store 为准，避免被回合开始的快照复活。
+check('旧存档部位图字段仍写角色.身体', /snapshotCharacter\.身体\.部位生图 = cloneDeep\(partMap\)/.test(sys))
+check('旧部位图字段为空时清掉快照', /delete snapshotCharacter\.身体\.部位生图/.test(sys))
 check('不再写没人读的「角色.肖像」', !/snapshotCharacter\.肖像\s*=/.test(sys))
-check('合并 NPC 肖像与部位图', /target\.肖像 = portrait/.test(sys) && /target\.部位生图 = cloneDeep\(partMap\)/.test(sys))
+check('合并 NPC 肖像与旧部位图字段', /target\.肖像 = portrait/.test(sys) && /target\.部位生图 = cloneDeep\(partMap\)/.test(sys))
 
 const loadPositions = []
 for (let i = sys.indexOf('loadFromSaveData(saveData);'); i >= 0; i = sys.indexOf('loadFromSaveData(saveData);', i + 1)) {

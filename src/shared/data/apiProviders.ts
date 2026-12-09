@@ -134,7 +134,6 @@ export const FUNCTION_NAMES: Record<APIUsageType, string> = {
   image_anchor: '生图锚点抽取',
   image_portrait: '肖像生图',
   image_scene: '正文生图',
-  image_private: '隐私生图',
   assistant: '数据助手',
 };
 
@@ -150,9 +149,8 @@ export const FUNCTION_DESCS: Record<APIUsageType, string> = {
   location_lookup: '结合正文推断玩家在世界地图上的落点，用于地图显示',
   variable_review: '回合后核对正文与存档的缺口，只出建议指令，不直接改档（每回合多一次调用）',
   image_anchor: '从角色档案反解稳定视觉特征，供肖像出图复用；不开则用内置规则抽取',
-  image_portrait: '给人物名录里的主角与 NPC 生成肖像；三类生图共用同一套画风模板',
+  image_portrait: '给人物名录里的主角与 NPC 生成肖像；与正文生图共用同一套画风模板',
   image_scene: '每回合正文落库后在后台生成场景插图，可单独指定渠道；默认关闭，开启后按回合计费',
-  image_private: '私密部位特写；仍受成人向开关约束，三类生图共用同一套画风模板',
   assistant: '数据助手：用自然语言改存档的角色、功法、记忆、属性等；玩家点发送才调用，可单独指定便宜模型',
 };
 

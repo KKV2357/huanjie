@@ -73,7 +73,7 @@ check('先出图入库，再回绑角色', renderIdx > 0 && attachIdx > renderId
 check('回绑失败只记 attachPending', /live\.attachPending = !belongsToCurrentSave\(live\) \|\| !\(await attachPortraitRecord\(target, record\.id\)\)/.test(center))
 check('任务记住派发时的存档', /saveId: currentSaveId\(\)/.test(center))
 check('别的存档的图不往当前档里挂', /function belongsToCurrentSave\(/.test(center))
-check('补绑前也要校验存档归属', (center.match(/if \(!belongsToCurrentSave\(task\)\) return false/g) || []).length >= 3)
+check('补绑前也要校验存档归属', (center.match(/if \(!belongsToCurrentSave\(task\)\) return false/g) || []).length >= 2)
 check('老存档没有存档ID 时不拦截', /if \(!mine \|\| !now\) return true/.test(center))
 check('attachPending 不会把任务置为 error', !/attachPending[\s\S]{0,120}live\.status = 'error'/.test(center))
 check('出图失败才置 error', /catch \(error\) \{[\s\S]{0,160}live\.status = 'error'/.test(center))
@@ -102,8 +102,7 @@ console.log('\n[七]「查看」能落到正确位置')
 // 肖像页签已并入「风华」，跳转参数跟着改成 splendor；名录页仍保留 portrait→splendor 的兼容映射
 check(
   '提示组件按角色类型拼跳转参数',
-  // 肖像 → splendor，戏份 → private；两种都由同一个三元决定，别只认字面量
-  /tab: task\.kind === 'part' \? 'private' : 'splendor'/.test(notice) && /portrait: 'player'/.test(notice)
+  /tab: 'splendor'/.test(notice) && /portrait: 'player'/.test(notice)
 )
 check('名录页把旧 portrait 参数映射到 splendor', /rawTab === 'portrait' \? 'splendor'/.test(npcs))
 
@@ -162,7 +161,13 @@ export const PORTRAIT_STYLE_OPTIONS = [
   { key: 'modern' as PortraitStyleKey, label: '现代', hint: '' },
 ]
 export function loadPortraitTemplates() {
-  return { template: { name: 'stub', prompt: '' }, styles: {} as any, active: 'xianxia' as PortraitStyleKey }
+  return {
+    templates: [{ id: 'xianxia', name: '仙侠', genre: 'xianxia' as PortraitStyleKey, style: '', body: '' }],
+    activeId: 'xianxia',
+  }
+}
+export function templateOf(idOrGenre?: string) {
+  return { id: 'xianxia', name: '仙侠', genre: (idOrGenre || 'xianxia') as PortraitStyleKey, style: '', body: '' }
 }
 `)
 
@@ -183,34 +188,6 @@ export type LibraryImage = {
 
 fs.copyFileSync(path.join(root, 'src/engine/rules/image/imageTaskCenter.ts'), path.join(outDir, 'imageTaskCenter.ts'))
 
-// 编排专场：戏份任务另有依赖（intimatePortraitService、@/schema/game 别名），
-// 这里把它们也换成桩与本地类型文件，否则单文件 tsc 会因为找不到模块而直接失败。
-fs.writeFileSync(path.join(outDir, 'intimateStub.ts'), `
-export type IntimateTarget = { kind: 'player' } | { kind: 'npc'; name: string }
-export function preparePartPortraitRequest(target: any, part: any, options: any = {}) {
-  return {
-    target,
-    part,
-    api: {},
-    prompt: 'stub-part-prompt',
-    size: '832x1216',
-    styleKey: options.style || 'xianxia',
-    characterName: '陆清羽',
-    description: 'stub',
-  }
-}
-export async function renderPartImage(_prepared: any) {
-  return { id: 'img_part', dataUrl: 'data:image/png;base64,img_part', prompt: 'stub-part-prompt' }
-}
-export async function attachPartImage(..._args: any[]) {
-  return true
-}
-`)
-
-fs.writeFileSync(path.join(outDir, 'typesGame.ts'), `
-export type IntimatePartKey = 'face' | 'chest' | 'waist' | 'legs'
-`)
-
 // 存档标识桩：跨存档保护要读 store.saveMeta.存档ID
 fs.writeFileSync(path.join(outDir, 'gameStateStore.ts'), `
 export const __gameState = { saveId: 'save-A' }
@@ -227,6 +204,15 @@ export function useAPIManagementStore() {
 `)
 
 fs.writeFileSync(path.join(outDir, 'sceneImageService.ts'), `
+export function isSceneRefPortraitEnabled() {
+  return true
+}
+export function collectSceneCandidates(_narrative: string) {
+  return []
+}
+export async function loadCastReferences(_cast: any[]) {
+  return { cast: [], names: [], images: [] }
+}
 export function prepareSceneRequest(options: any) {
   return { api: {}, prompt: 'stub-scene-prompt', size: '1216x832',
     styleKey: options.style || 'xianxia', characterName: '陆清羽', narrativeIndex: options.narrativeIndex }
@@ -240,14 +226,11 @@ export async function attachSceneImage(_index: number, _imageId: string) {
 `)
 
 // 只改临时副本里的导入说明符，源文件不动
-// 重构后源码统一走 @/ 别名，这里按「扁平化后只保留末段文件名」的规则统一换算，
-// 再单独把需要换桩的两处挑出来替换。
+// 重构后源码统一走 @/ 别名，这里按「扁平化后只保留末段文件名」的规则统一换算。
 const centerSource = fs
   .readFileSync(path.join(outDir, 'imageTaskCenter.ts'), 'utf8')
   .replace(/from '@\/[^']*\/imageTemplates'/g, "from './imageTemplates'")
   .replace(/from '@\/[^']*\/imageLibrary'/g, "from './imageLibrary'")
-  .replace(/from '@\/[^']*\/intimatePortraitService'/g, "from './intimateStub'")
-  .replace(/from '@\/schema\/game'/g, "from './typesGame'")
   // 其余别名（如 portraitService）同目录桩已就位，只留末段即可
   .replace(/from '@\/[^']*\/([^/'"]+)'/g, "from './$1'")
 fs.writeFileSync(path.join(outDir, 'imageTaskCenter.ts'), centerSource)
@@ -388,24 +371,23 @@ console.log('\n[九] 正文生图复用同一套后台任务与画风')
 const imageChannel = read('src/platform/native/imageChannel.ts')
 const scenePrompt = read('src/engine/rules/image/sceneImagePrompt.ts')
 const sceneService = read('src/engine/rules/image/sceneImageService.ts')
-const intimate = read('src/engine/rules/image/intimatePortraitService.ts')
-check('三类生图各有独立用途类型', /'image_portrait' \| 'image_scene' \| 'image_private'/.test(imageChannel))
-check('肖像 / 正文 / 隐私分别挑渠道',
+check('两类生图各有独立用途类型', /'image_portrait' \| 'image_scene'/.test(imageChannel) && !/image_private/.test(imageChannel))
+check('肖像 / 正文分别挑渠道',
   /pickImageApi\('image_portrait'\)/.test(portraitService) &&
-  /pickImageApi\('image_scene'\)/.test(sceneService) &&
-  /pickImageApi\('image_private'\)/.test(intimate))
+  /pickImageApi\('image_scene'\)/.test(sceneService))
 check('导出正文生图任务入口', /export function startSceneImageTask\(/.test(center))
-check('任务类型包含 scene', /kind: 'portrait' \| 'part' \| 'scene'/.test(center))
+check('任务类型包含 scene', /kind: 'portrait' \| 'scene'/.test(center))
 check('正文任务按回合编号去重', /sceneTargetKey/.test(center))
 check('正文插图完成后回挂叙事消息', /attachSceneImage\(narrativeIndex/.test(center))
 check('正文任务默认关，开着才派发', /isFunctionEnabled\('image_scene'\)/.test(center))
 check('完成提示认识正文插图', /task\.kind === 'scene'/.test(notice))
-check('正文提示词与肖像共用子画风文字',
+check('正文提示词与肖像共用同一套模板的风格段',
   /imageStylePrompt/.test(scenePrompt) &&
-  /imageStylePrompt\(styleKey\)/.test(sceneService) &&
-  /imageStylePrompt\(styleKey\)/.test(intimate))
+  /imageStylePrompt\(tpl\.id\)/.test(sceneService) &&
+  /templateOf\(options\.styleKey/.test(sceneService))
 
 fs.rmSync(outDir, { recursive: true, force: true })
 
 console.log(`\n后台肖像生图回归：${pass} 通过 / ${fail} 失败\n`)
 process.exit(fail ? 1 : 0)
+

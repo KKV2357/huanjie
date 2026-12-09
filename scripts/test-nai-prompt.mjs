@@ -43,7 +43,6 @@ const {
   extractTags,
   buildNaiPortraitPrompt,
   buildNaiScenePrompt,
-  buildNaiPartPrompt,
   describeNaiBudget,
   parseArtistTags,
   estimateNaiBaseline,
@@ -135,21 +134,7 @@ check('从正文抽到长剑', scene.prompt.includes('holding sword'));
 check('从正文抽到云海', scene.prompt.includes('sea of clouds'));
 check('不含肖像构图', !scene.prompt.includes('upper body'));
 
-console.log('\n[8] 部位特写');
-const part = buildNaiPartPrompt({
-  part: '胸部',
-  gender: '女',
-  styleKey: 'xianxia',
-  appearance: '雪白肌肤',
-  description: '柔软饱满',
-});
-check('输出纯英文', !hasCjk(part.prompt), part.prompt.slice(0, 80));
-check('不超 512 token', part.tokens <= NAI_T5_TOKEN_LIMIT, `得到 ${part.tokens}`);
-check('含近景构图', part.prompt.includes('close-up'));
-check('含部位标签', part.prompt.includes('breasts'));
-check('不含头部', part.prompt.includes('no head'));
-
-console.log('\n[9] 超长输入的压力测试');
+console.log('\n[8] 超长输入的压力测试');
 // 必须用英文长串：中文词典没命中时不会产生标签，等于没压力
 const longInput = Array.from({ length: 400 }, (_, i) => `extra detail number ${i}`).join(', ');
 const stressed = buildNaiPortraitPrompt({
@@ -167,13 +152,13 @@ check('压力测试保住画质段', stressed.prompt.includes('masterpiece'));
 check('压力测试保住画风段', stressed.prompt.includes('modern'));
 check('压力测试触发裁剪标记', stressed.truncated === true);
 
-console.log('\n[10] 负面提示词');
+console.log('\n[9] 负面提示词');
 check('负面词是英文', !hasCjk(NAI_DEFAULT_NEGATIVE));
 check('负面词含 lowres', NAI_DEFAULT_NEGATIVE.includes('lowres'));
 check('负面词含 watermark', NAI_DEFAULT_NEGATIVE.includes('watermark'));
 check('负面词长度合理（<200 token）', estimateT5Tokens(NAI_DEFAULT_NEGATIVE) < 200, `得到 ${estimateT5Tokens(NAI_DEFAULT_NEGATIVE)}`);
 
-console.log('\n[11] 画师串');
+console.log('\n[10] 画师串');
 check('空串解析为空数组', parseArtistTags('').length === 0);
 check('空白串解析为空数组', parseArtistTags('   \n  ').length === 0);
 check('裸词自动补前缀', parseArtistTags('wd').join() === 'artist:wd', parseArtistTags('wd').join());
@@ -209,12 +194,10 @@ check('超长画师串仍不超 512', fatFitted.tokens <= NAI_T5_TOKEN_LIMIT, `�
 check('超长画师串被截断', fatFitted.truncated === true);
 check('超长画师串仍保住画质段', fatFitted.prompt.includes('masterpiece'));
 
-// 正文插图与隐私特写也要带画师串，否则同一个渠道出来的画风会不一致
+// 正文插图也要带画师串，否则同一个渠道出来的画风会不一致
 const sceneWithArtist = buildNaiScenePrompt({ styleKey: 'xianxia', gender: '女', action: '行走', artist: artistPrompt });
 check('正文插图带画师串', sceneWithArtist.prompt.includes('artist:wd'), sceneWithArtist.prompt.slice(0, 120));
-const partWithArtist = buildNaiPartPrompt({ styleKey: 'xianxia', gender: '女', appearance: '雪白肌肤', artist: artistPrompt });
-check('隐私特写带画师串', partWithArtist.prompt.includes('artist:wd'), partWithArtist.prompt.slice(0, 120));
-check('三类提示词都算上画师串预算', partWithArtist.tokens <= NAI_T5_TOKEN_LIMIT, `得到 ${partWithArtist.tokens}`);
+check('正文提示词也算上画师串预算', sceneWithArtist.tokens <= NAI_T5_TOKEN_LIMIT, `得到 ${sceneWithArtist.tokens}`);
 
 // 面板显示的基线必须来自 builder 现算，不能是面板里另抄的一份（两份字符串一定会漂移）
 const baseline = estimateNaiBaseline();
@@ -223,7 +206,7 @@ check('基线本身不超 512', baseline <= NAI_T5_TOKEN_LIMIT, `得到 ${baseli
 check('基线不含外观描述标签', !/silver hair|long hair|red eyes|pale skin/.test(buildNaiPortraitPrompt({ styleKey: 'xianxia' }).prompt));
 check('基线等于空角色肖像的占用', baseline === buildNaiPortraitPrompt({ styleKey: 'xianxia' }).tokens, `${baseline}`);
 
-console.log('\n[12] 漫画风锚点与防跑偏');
+console.log('\n[11] 漫画风锚点与防跑偏');
 // 用一个古风写实画师串做压力场景：旧版会被带成古风男性油画
 const comic = buildNaiPortraitPrompt({
   styleKey: 'modern',

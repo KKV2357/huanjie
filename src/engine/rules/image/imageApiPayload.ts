@@ -231,6 +231,11 @@ export function buildNaiBody(input: {
   steps?: number;
   scale?: number;
   negative?: string;
+  /**
+   * 角色参考图（base64，不带 data: 前缀）。NAI 的 Character Reference：
+   * 一张图 = 一个角色的脸，模型会尽量沿用图里的五官，用来做「同脸」。
+   */
+  referenceImages?: string[];
 }): Record<string, unknown> {
   const parsed = parseSize(input.size);
   const { width, height } = snapNaiSize(parsed.width, parsed.height);
@@ -238,18 +243,29 @@ export function buildNaiBody(input: {
   const steps = Math.min(28, Math.max(1, Math.round(Number(input.steps) || 23)));
   const scaleNum = Number(input.scale);
   const scale = Number.isFinite(scaleNum) && scaleNum > 0 ? scaleNum : 5;
+  const parameters: Record<string, unknown> = {
+    width,
+    height,
+    steps,
+    scale,
+    n_samples: 1,
+    uc: input.negative || '',
+  };
+  const refs = (input.referenceImages || [])
+    .map((item) => String(item || '').trim().replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, ''))
+    .filter(Boolean)
+    .slice(0, 4);
+  if (refs.length) {
+    // 三个数组必须一一对应；information_extracted=1 表示尽量提取面部信息
+    parameters.reference_image_multiple = refs;
+    parameters.reference_information_extracted_multiple = refs.map(() => 1);
+    parameters.reference_strength_multiple = refs.map(() => 0.7);
+  }
   return {
     input: input.prompt,
     model: input.model || 'nai-diffusion-4-5-full',
     action: 'generate',
-    parameters: {
-      width,
-      height,
-      steps,
-      scale,
-      n_samples: 1,
-      uc: input.negative || '',
-    },
+    parameters,
   };
 }
 

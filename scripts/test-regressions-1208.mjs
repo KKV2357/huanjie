@@ -108,15 +108,13 @@ check('更新渠道写入 artistPrompt', /updateAPI\(id, \{[\s\S]{0,600}artistPr
 check('非 NAI 渠道清掉画师串', /p === 'nai' \? .*artistPrompt/.test(apiManager));
 check('切服务商时删除草稿画师串', /delete draft\.value\.artistPrompt/.test(editorModal));
 check('naiPrompt 导出 parseArtistTags', /export function parseArtistTags/.test(naiPrompt));
-check('三类 builder 都收 artist 入参', (naiPrompt.match(/artist\?: string/g) || []).length >= 3);
-check('三类 builder 都拼画师串段', (naiPrompt.match(/label: '画师串'/g) || []).length === 3);
+check('两类 builder 都收 artist 入参', (naiPrompt.match(/artist\?: string/g) || []).length === 2);
+check('两类 builder 都拼画师串段', (naiPrompt.match(/label: '画师串'/g) || []).length === 2);
 
 const portraitSvc = read('src/engine/rules/image/portraitService.ts');
 const sceneSvc = read('src/engine/rules/image/sceneImageService.ts');
-const partSvc = read('src/engine/rules/image/intimatePortraitService.ts');
 check('肖像传 api.artistPrompt', /artist: String\(api\.artistPrompt \|\| ''\)/.test(portraitSvc));
 check('正文插图传 api.artistPrompt', /artist: String\(api\.artistPrompt \|\| ''\)/.test(sceneSvc));
-check('隐私特写传 api.artistPrompt', /artist: String\(api\.artistPrompt \|\| ''\)/.test(partSvc));
 
 const total = pass + fails.length;
 console.log(`\n2026-12-08 回归锁：${pass}/${total} 通过`);

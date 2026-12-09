@@ -196,6 +196,8 @@ export async function generateNaiImage(
   idempotencyKey: string,
   /** 覆盖渠道里的负面提示词：调用方在玩家没填时补英文默认词，NAI 的 uc 只认英文 */
   negativeOverride?: string,
+  /** 角色参考图（base64），一张一个角色的脸 */
+  referenceImages?: string[],
 ): Promise<GeneratedImage> {
   const body = buildNaiBody({
     prompt,
@@ -204,6 +206,7 @@ export async function generateNaiImage(
     steps: api.imageSteps,
     scale: api.imageScale,
     negative: String(negativeOverride || '').trim() || api.negativePrompt,
+    referenceImages,
   });
   const url = naiGenerateUrl(api.url, api.generatePath);
   const headers = { ...bearer(api.apiKey), 'Idempotency-Key': idempotencyKey };
@@ -344,15 +347,22 @@ export async function generateComfyImage(api: APIConfig, prompt: string, size: s
   return { dataUrl: await bufferToDataUrl(view.buffer, view.contentType) };
 }
 
-/** 统一入口：按渠道类型调用对应的生图接口。提示词由调用方（肖像服务）拼好，这里不再改写。 */
+/**
+ * 统一入口：按渠道类型调用对应的生图接口。提示词由调用方（肖像服务）拼好，这里不再改写。
+ *
+ * referenceImages：角色参考图（base64）。目前只有 NAI 支持沿用 referral 的脸，
+ * 其它渠道会忽略这批图——宁可少一张参考，也不要因为不支持字段把整次生成打挂。
+ */
 export async function generateImage(
   api: APIConfig,
   prompt: string,
   size: string,
   idempotencyKey: string,
-  options?: { negative?: string },
+  options?: { negative?: string; referenceImages?: string[] },
 ): Promise<GeneratedImage> {
-  if (api.provider === 'nai') return generateNaiImage(api, prompt, size, idempotencyKey, options?.negative);
+  if (api.provider === 'nai') {
+    return generateNaiImage(api, prompt, size, idempotencyKey, options?.negative, options?.referenceImages)
+  }
   if (api.provider === 'gpt-image') return generateGptImage(api, prompt, size);
   if (api.provider === 'comfyui') return generateComfyImage(api, prompt, size);
   throw new Error('当前渠道不是生图类型');

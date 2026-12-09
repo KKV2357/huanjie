@@ -7,13 +7,12 @@
  * 数据库：huanjie_image_library v1，store：images（keyPath id，索引 createdAt）
  */
 
-/** 图片类别：与三类生图用途一一对应 */
-export type ImageKind = 'portrait' | 'scene' | 'private'
+/** 图片类别：只保留肖像 / 正文两类（历史隐私图并入正文） */
+export type ImageKind = 'portrait' | 'scene'
 
 export const IMAGE_KIND_LABEL: Record<ImageKind, string> = {
   portrait: '肖像',
   scene: '正文',
-  private: '隐私',
 }
 
 export interface LibraryImage {
@@ -34,28 +33,35 @@ export interface LibraryImage {
   /** 该图是否已被角色采用 */
   adopted?: boolean
   /**
-   * 图片类别：肖像 / 正文插图 / 隐私特写。
-   * 老数据没有这个字段，读取时按提示词特征兜底推断（见 inferImageKind）。
+   * 图片类别：肖像 / 正文插图。
+   * 老数据里可能出现已废弃的 'private'，读取时统一归到正文并回写（见 normalizeLibraryImageKind）。
    */
-  kind?: ImageKind
+  kind?: ImageKind | 'private'
 }
 
 /**
  * 老数据兜底：kind 缺失时从提示词特征猜类别。
  *
- * 三类提示词各有强特征：
- *   隐私 —— close-up / no head / 部位词（NAI 英文）或「私密 / 特写」（GPT 中文）
- *   正文 —— scenery / wide shot / environment，或「正文插图 / 场景」
+ * 提示词强特征：
+ *   正文 —— scenery / wide shot / environment，或「正文插图 / 场景」；
+ *           旧隐私图的 close-up / no head / 部位词 / 「私密 / 特写」也归入正文
  *   其余 —— 肖像（导入图标注「本地上传」也归这里）
- *
- * 打标功能上线前生成的图会走这条路，尽量让它们在图库里各归各位。
  */
 export function inferImageKind(image: Pick<LibraryImage, 'kind' | 'prompt'>): ImageKind {
-  if (image.kind === 'portrait' || image.kind === 'scene' || image.kind === 'private') return image.kind
+  if (image.kind === 'portrait' || image.kind === 'scene') return image.kind
+  // 已废弃的 private 标记：历史隐私图统一并入正文
+  if (image.kind === 'private') return 'scene'
   const prompt = String(image.prompt || '')
-  if (/\bclose-up\b|\bno head\b|\bcleavage\b|\bbreasts\b|\bpussy\b|\bpenis\b|\banus\b|私密|隐私|特写/i.test(prompt)) return 'private'
-  if (/\bscenery\b|\bwide shot\b|\benvironment\b|正文插图|场景插图|场景图/i.test(prompt)) return 'scene'
+  // 旧隐私提示词的强组合：close-up + no head，或直接出现部位词 / 中文「私密 / 特写」
+  if (/\bscenery\b|\bwide shot\b|\benvironment\b|正文插图|场景插图|场景图|(\bclose-up\b[\s\S]*\bno head\b)|(\bno head\b[\s\S]*\bclose-up\b)|\bpussy\b|\bpenis\b|\banus\b|私密|隐私|特写/i.test(prompt)) return 'scene'
   return 'portrait'
+}
+
+/** 把旧记录里的 private 类别归一成正文，返回是否需要回写 */
+export function normalizeLibraryImageKind(image: LibraryImage): { image: LibraryImage; changed: boolean } {
+  const kind = inferImageKind(image)
+  if (image.kind === kind) return { image, changed: false }
+  return { image: { ...image, kind }, changed: true }
 }
 
 const DB_NAME = 'huanjie_image_library'
@@ -105,17 +111,27 @@ function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequ
   )
 }
 
-/** 列出全部图片，按时间倒序（最新在前） */
+/** 列出全部图片，按时间倒序（最新在前）；旧隐私图顺手归一成正文并回写 */
 export async function listLibraryImages(): Promise<LibraryImage[]> {
   const all = await tx<LibraryImage[]>('readonly', (store) => store.getAll() as IDBRequest<LibraryImage[]>)
   const rows = Array.isArray(all) ? all : []
-  return rows.sort((a, b) => b.createdAt - a.createdAt)
+  const normalized = rows.map((row) => normalizeLibraryImageKind(row))
+  const changed = normalized.filter((entry) => entry.changed).map((entry) => entry.image)
+  if (changed.length) {
+    // 迁移失败不能挡住整个图像库；下次打开会重试
+    await Promise.all(changed.map((row) => addLibraryImage(row).catch(() => undefined)))
+  }
+  return normalized.map((entry) => entry.image).sort((a, b) => b.createdAt - a.createdAt)
 }
 
 export async function getLibraryImage(id: string): Promise<LibraryImage | undefined> {
   if (!id) return undefined
   try {
-    return await tx<LibraryImage | undefined>('readonly', (store) => store.get(id) as IDBRequest<LibraryImage | undefined>)
+    const row = await tx<LibraryImage | undefined>('readonly', (store) => store.get(id) as IDBRequest<LibraryImage | undefined>)
+    if (!row) return undefined
+    const normalized = normalizeLibraryImageKind(row)
+    if (normalized.changed) await addLibraryImage(normalized.image).catch(() => undefined)
+    return normalized.image
   } catch {
     return undefined
   }

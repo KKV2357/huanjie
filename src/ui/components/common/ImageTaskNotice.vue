@@ -22,10 +22,10 @@
 
           <!-- 完成 -->
           <template v-else-if="task.status === 'done'">
-            <img v-if="task.dataUrl" class="itask-thumb" :class="{ 'is-part': task.kind === 'part', 'is-scene': task.kind === 'scene' }" :src="task.dataUrl" alt="" />
+            <img v-if="task.dataUrl" class="itask-thumb" :class="{ 'is-scene': task.kind === 'scene' }" :src="task.dataUrl" alt="" />
             <div class="itask-body">
               <p class="itask-title">{{ taskLabel(task) }}生成完成</p>
-              <p class="itask-sub">{{ task.displayName }}{{ task.kind === 'part' ? ` · ${task.part}` : ` · ${task.styleLabel}` }}</p>
+              <p class="itask-sub">{{ task.displayName }} · {{ task.styleLabel }}</p>
               <p v-if="task.attachPending" class="itask-warn">图片已存入图像库，角色下次打开时自动挂上</p>
               <div class="itask-actions">
                 <button type="button" class="itask-link" @click="locate(task)">查看</button>
@@ -70,14 +70,13 @@ import {
   acknowledgeImageTask,
   dismissImageTask,
   pendingImageNotices,
-  retryAttachPartTask,
   retryAttachSceneTask,
   runningImageTasks,
   type ImageTask,
 } from '@/engine/rules/image/imageTaskCenter';
 
 const taskLabel = (task: ImageTask) =>
-  task.kind === 'scene' ? '正文插图' : task.kind === 'part' ? `${task.part || '部位'}` : '肖像';
+  task.kind === 'scene' ? '正文插图' : '肖像';
 
 const router = useRouter();
 const route = useRoute();
@@ -125,14 +124,6 @@ const close = (id: string) => {
 
 /** 点「查看」跳回生图面板；不在游戏里就只收起提示 */
 const locate = async (task: ImageTask) => {
-  // 部位图可能因为当时角色不在存档而没回绑；跳转前先补一次，别把任务删了导致再也挂不上
-  if (task.kind === 'part' && task.attachPending) {
-    const attached = await retryAttachPartTask(task.id);
-    if (!attached) {
-      toast.info('图片已存入图像库；进入对应存档后打开生图面板会自动挂上');
-      return;
-    }
-  }
   if (task.kind === 'scene' && task.attachPending) {
     const attached = await retryAttachSceneTask(task.id);
     if (!attached) {
@@ -147,11 +138,11 @@ const locate = async (task: ImageTask) => {
   }
   close(task.id);
   if (!route.path.startsWith('/game')) {
-    toast.info(task.kind === 'part' ? '图片已存进图像库，进入存档后即可看到' : '肖像已存进图像库，进入存档后即可看到');
+    toast.info('肖像已存进图像库，进入存档后即可看到');
     return;
   }
   const query = task.target.kind === 'npc'
-    ? { npc: task.target.name, tab: task.kind === 'part' ? 'private' : 'splendor' }
+    ? { npc: task.target.name, tab: 'splendor' }
     : { portrait: 'player' };
   void router.push({ name: 'Npcs', query });
 };
@@ -225,11 +216,6 @@ const locate = async (task: ImageTask) => {
   border: 1px solid var(--cc-border);
   border-radius: 6px;
   background: var(--cc-inset);
-}
-
-.itask-thumb.is-part {
-  width: 52px;
-  height: 52px;
 }
 
 .itask-thumb.is-scene {

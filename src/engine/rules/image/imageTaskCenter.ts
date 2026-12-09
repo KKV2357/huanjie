@@ -1,5 +1,5 @@
 /**
- * 后台生图任务中心（肖像 / 私密部位 / 正文插图）
+ * 后台生图任务中心（肖像 / 正文插图）
  *
  * 为什么要有这一层：
  *   生图动辄几十秒到几分钟，原先整条流程绑在 PortraitPanel 的点击事件里。
@@ -15,7 +15,7 @@
 import { computed, readonly, ref } from 'vue'
 import { useAPIManagementStore } from '@/app/stores/apiManagementStore'
 import { useGameStateStore } from '@/app/stores/gameStateStore'
-import { PORTRAIT_STYLE_OPTIONS, loadPortraitTemplates, type PortraitStyleKey } from '@/engine/rules/image/imageTemplates'
+import { PORTRAIT_STYLE_OPTIONS, templateOf, type PortraitStyleKey } from '@/engine/rules/image/imageTemplates'
 import type { LibraryImage } from '@/engine/rules/image/imageLibrary'
 import {
   attachPortraitRecord,
@@ -25,24 +25,19 @@ import {
   type PortraitTarget,
 } from '@/engine/rules/image/portraitService'
 import {
-  attachPartImage,
-  preparePartPortraitRequest,
-  renderPartImage,
-} from '@/engine/rules/image/intimatePortraitService'
-import {
   attachSceneImage,
+  collectSceneCandidates,
+  isSceneRefPortraitEnabled,
+  loadCastReferences,
   prepareSceneRequest,
   renderSceneImage,
 } from '@/engine/rules/image/sceneImageService'
-import type { IntimatePartKey } from '@/schema/game'
 
 export type ImageTaskStatus = 'running' | 'done' | 'error'
 
 export interface ImageTask {
   id: string
-  kind: 'portrait' | 'part' | 'scene'
-  /** 部位任务才有：胸部 / 小穴 / 肉棒 / 菊花 */
-  part?: IntimatePartKey
+  kind: 'portrait' | 'scene'
   /** 正文插图才有：这一张挂在叙事历史的第几条 */
   narrativeIndex?: number
   /** 同一角色的任务键：player / npc:名字；正文按回合编号 */
@@ -68,7 +63,8 @@ export interface ImageTask {
 }
 
 export interface StartPortraitOptions {
-  style?: PortraitStyleKey
+  /** 模板 id 或风格类别；空则用当前启用的模板 */
+  style?: string
   detail?: string
   size?: string
 }
@@ -94,11 +90,6 @@ export const pendingImageNotices = computed(() =>
 
 export function portraitTargetKey(target: PortraitTarget): string {
   return target.kind === 'player' ? 'player' : `npc:${target.name}`
-}
-
-/** 部位任务键：同一角色的不同部位各自独立，避免互相顶掉 */
-export function partTargetKey(target: PortraitTarget, part: IntimatePartKey): string {
-  return `${portraitTargetKey(target)}::${part}`
 }
 
 /** 正文插图按回合编号去重：同一回合连点/重试不会烧两张图 */
@@ -139,11 +130,6 @@ function belongsToCurrentSave(task: ImageTask): boolean {
 /** 某个角色最近一条任务（可能是正在跑，也可能是上一次的结果） */
 export function findPortraitTask(target: PortraitTarget): ImageTask | undefined {
   return latestOf(portraitTargetKey(target))
-}
-
-/** 某个角色某个部位最近一条任务 */
-export function findPartTask(target: PortraitTarget, part: IntimatePartKey): ImageTask | undefined {
-  return latestOf(partTargetKey(target, part))
 }
 
 /** 某个角色的肖像是否正在后台生成 */
@@ -189,20 +175,6 @@ export async function retryAttachPortraitTask(id: string): Promise<boolean> {
   return attached
 }
 
-/** 补绑部位图：任务结束时角色不在，下次打开面板再挂 */
-export async function retryAttachPartTask(id: string): Promise<boolean> {
-  const task = tasks.value.find((t) => t.id === id)
-  if (!task || task.kind !== 'part' || !task.part || task.status !== 'done' || !task.imageId) return false
-  if (!task.attachPending) return true
-  if (!belongsToCurrentSave(task)) return false
-  if (Date.now() - (task.finishedAt || task.startedAt) > ATTACH_TTL) return false
-  const attached = await attachPartImage(task.target, task.part, task.imageId, {
-    styleKey: task.styleKey,
-  })
-  if (attached) task.attachPending = false
-  return attached
-}
-
 /** 补绑正文插图：任务结束时那条正文已经不在（换了存档），下次有机会再挂 */
 export async function retryAttachSceneTask(id: string): Promise<boolean> {
   const task = tasks.value.find((t) => t.id === id)
@@ -244,7 +216,7 @@ export function startPortraitTask(
     if (pending) return { task: active, promise: pending }
   }
 
-  const styleKey = options.style || loadPortraitTemplates().active
+  const styleKey = templateOf(options.style).genre
   serial += 1
   tasks.value.push({
     id: `img_${Date.now()}_${serial}`,
@@ -297,75 +269,6 @@ export function startPortraitTask(
 }
 
 /**
- * 启动一次部位生成。
- * 同一个角色 + 同一个部位已经在跑时复用请求，避免连点烧两张图。
- */
-export function startPartPortraitTask(
-  target: PortraitTarget,
-  displayName: string,
-  part: IntimatePartKey,
-  options: StartPortraitOptions = {},
-): { task: ImageTask; promise: Promise<LibraryImage> } {
-  const key = partTargetKey(target, part)
-  const active = tasks.value.find((t) => t.targetKey === key && t.status === 'running')
-  if (active) {
-    const pending = inFlight.get(active.id)
-    if (pending) return { task: active, promise: pending }
-  }
-
-  const styleKey = options.style || loadPortraitTemplates().active
-  serial += 1
-  tasks.value.push({
-    id: `img_${Date.now()}_${serial}`,
-    kind: 'part',
-    part,
-    targetKey: key,
-    saveId: currentSaveId(),
-    target,
-    displayName: displayName || '角色',
-    styleKey,
-    styleLabel: styleLabelOf(styleKey),
-    status: 'running',
-    startedAt: Date.now(),
-    acknowledged: false,
-  })
-
-  const live = tasks.value[tasks.value.length - 1]
-  trimHistory()
-
-  // 放进微任务：让函数体在 inFlight.set 之后才开始跑。
-  // 否则 prepare 同步抛错时 finally 的 delete 是空操作，随后又塞进一个永不删除的 rejected promise。
-  const promise = Promise.resolve().then(async () => {
-    try {
-      const prepared = preparePartPortraitRequest(target, part, options)
-      live.styleKey = prepared.styleKey
-      live.styleLabel = styleLabelOf(prepared.styleKey)
-      if (prepared.characterName) live.displayName = prepared.characterName
-
-      const record = await renderPartImage(prepared)
-      live.imageId = record.id
-      live.dataUrl = record.dataUrl
-      live.attachPending = !belongsToCurrentSave(live) || !(await attachPartImage(target, part, record.id, {
-        styleKey: prepared.styleKey,
-      }))
-      live.status = 'done'
-      live.finishedAt = Date.now()
-      return record
-    } catch (error) {
-      live.status = 'error'
-      live.error = error instanceof Error ? error.message : String(error)
-      live.finishedAt = Date.now()
-      throw error
-    } finally {
-      inFlight.delete(live.id)
-    }
-  })
-
-  inFlight.set(live.id, promise)
-  return { task: live, promise }
-}
-
-/**
  * 启动一次正文插图生成。
  *
  * 和肖像一样是 fire-and-forget：正文先落库、玩家继续操作，图好了右下角提示。
@@ -374,7 +277,7 @@ export function startPartPortraitTask(
 export function startSceneImageTask(
   narrativeIndex: number,
   narrativeText: string,
-  options: { style?: PortraitStyleKey } = {},
+  options: { style?: string } = {},
 ): { task: ImageTask; promise: Promise<LibraryImage> } | null {
   if (!useAPIManagementStore().isFunctionEnabled('image_scene')) return null
 
@@ -385,7 +288,7 @@ export function startSceneImageTask(
     if (pending) return { task: active, promise: pending }
   }
 
-  const styleKey = options.style || loadPortraitTemplates().active
+  const styleKey = templateOf(options.style).genre
   serial += 1
   tasks.value.push({
     id: `img_${Date.now()}_${serial}`,
@@ -409,7 +312,17 @@ export function startSceneImageTask(
   // 否则 prepare 同步抛错时 finally 的 delete 是空操作，随后又塞进一个永不删除的 rejected promise。
   const promise = Promise.resolve().then(async () => {
     try {
-      const prepared = prepareSceneRequest({ narrative: narrativeText, narrativeIndex, styleKey: options.style })
+      // 先选角再拼提示词：提示词里要写明这一回合画面上有谁、参考了谁的肖像
+      const cast = isSceneRefPortraitEnabled() ? collectSceneCandidates(narrativeText) : []
+      const refs = cast.length ? await loadCastReferences(cast) : { cast: [], names: [], images: [] }
+      const prepared = prepareSceneRequest({
+        narrative: narrativeText,
+        narrativeIndex,
+        styleKey: options.style,
+        cast: refs.cast,
+        referenceNames: refs.names,
+        referenceImages: refs.images,
+      })
       live.styleKey = prepared.styleKey
       live.styleLabel = styleLabelOf(prepared.styleKey)
       if (prepared.characterName) live.displayName = `第 ${narrativeIndex + 1} 回合 · ${prepared.characterName}`
@@ -436,3 +349,4 @@ export function startSceneImageTask(
   void promise.catch(() => {})
   return { task: live, promise }
 }
+

@@ -1094,10 +1094,10 @@ export interface SplendorProfile {
   瞳色?: string;
 }
 
-/** 额外生图支持的私密部位 */
+/** 旧存档兼容类型：隐私生图已下线，字段只用于读取历史存档 */
 export type IntimatePartKey = '胸部' | '小穴' | '肉棒' | '菊花';
 
-/** 单个私密部位的出图记录：两层文字 + 图像库编号 */
+/** 旧存档兼容类型：单个私密部位的出图记录：两层文字 + 图像库编号 */
 export interface IntimatePartPortrait {
   /** 常规形态：尺寸、形状、颜色、质地等稳定特征 */
   常规描述?: string;
@@ -1142,7 +1142,7 @@ export interface BodyStats {
   敏感点?: string[];
   开发度?: Record<string, number>; // 部位 -> 0-100
 
-  /** [本地增强] 私密部位额外生图（图片本体在图像库） */
+  /** [本地增强][已停用] 旧存档里的私密部位出图记录，新版不再生成 */
   部位生图?: IntimatePortraitMap;
 
   // 其他
@@ -1290,7 +1290,7 @@ export interface NpcProfile {
 
   // === 可选模块 ===
 
-  /** [本地增强] 私密部位额外生图 */
+  /** [本地增强][已停用] 旧存档里的私密部位出图记录，新版不再生成 */
   部位生图?: IntimatePortraitMap;
   仪容?: SplendorProfile; // 酒馆端风华，与私密信息分开
   私密信息?: PrivacyProfile; // 仅NSFW模式下存在

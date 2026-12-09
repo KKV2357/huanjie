@@ -297,7 +297,7 @@ export const FUNCTION_NEEDS: Record<APIUsageType, FunctionNeed> = {
     needsJson: false,
     minContext: 0,
     weight: { quality: 0.7, cost: 0.2, speed: 0.1 },
-    why: '必须是生图渠道，不沿用对话模型；和正文 / 隐私生图共用渠道池但可分别指派。',
+    why: '必须是生图渠道，不沿用对话模型；和正文生图共用渠道池但可分别指派。',
   },
   image_scene: {
     type: 'image_scene',
@@ -307,15 +307,6 @@ export const FUNCTION_NEEDS: Record<APIUsageType, FunctionNeed> = {
     minContext: 0,
     weight: { quality: 0.6, cost: 0.3, speed: 0.1 },
     why: '每回合后台出插图，量比肖像大得多；便宜稳定优先，画风由生图模板统一。',
-  },
-  image_private: {
-    type: 'image_private',
-    label: FUNCTION_NAMES.image_private,
-    kind: 'image',
-    needsJson: false,
-    minContext: 0,
-    weight: { quality: 0.7, cost: 0.2, speed: 0.1 },
-    why: '必须是生图渠道；仍受成人向开关约束，画风跟肖像保持一致。',
   },
 };
 

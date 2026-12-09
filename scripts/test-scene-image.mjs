@@ -57,9 +57,10 @@ check(
 check('默认上限 600', sceneNarrativeExcerpt('乙'.repeat(700)).length, 601);
 
 // ── 2. 画风文字与肖像共用同一份
+const xianxiaTemplate = DEFAULT_PORTRAIT_TEMPLATES.templates.find((t) => t.genre === 'xianxia');
 const xianxia = imageStylePrompt('xianxia');
-check('默认仙侠画风取自肖像模板', xianxia, DEFAULT_PORTRAIT_TEMPLATES.styles.xianxia.prompt);
-check('未知画风回落到默认画风', imageStylePrompt('unknown'), DEFAULT_PORTRAIT_TEMPLATES.styles.xianxia.prompt);
+check('默认仙侠画风取自肖像模板', xianxia, xianxiaTemplate.style);
+check('未知画风回落到当前启用的模板', imageStylePrompt('unknown'), xianxiaTemplate.style);
 
 const prompt = buildScenePrompt({
   narrative: '【仙道三年五月】  【环境：山门夜雨】石阶尽头亮起一盏灯。',

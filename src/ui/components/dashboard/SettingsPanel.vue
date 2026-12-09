@@ -65,7 +65,7 @@
             <div class="row">
               <div class="row-info">
                 <label class="row-name" for="setting-ui-scale">{{ t('界面缩放') }}</label>
-                <span class="row-desc">{{ t('按钮、菜单、面板与文字同步缩放；若仅需调整正文，请使用「阅读 → 正文字号」') }}</span>
+                <span class="row-desc">{{ t('按钮、菜单、面板与文字同步缩放；若仅需调整正文，请使用「显示 → 正文字号」') }}</span>
               </div>
               <div class="range">
                 <RangeSlider

@@ -662,66 +662,6 @@ export function buildNaiScenePrompt(input: NaiSceneInput): NaiFittedPrompt {
   ])
 }
 
-/** 部位特写的英文标签 */
-const NAI_PART_TAGS: Record<string, { frame: string[]; organ: string[] }> = {
-  胸部: {
-    frame: ['close-up', 'breasts', 'cleavage', 'no head', 'upper body'],
-    organ: ['large breasts', 'nipples', 'areolae', 'nude'],
-  },
-  小穴: {
-    frame: ['close-up', 'lower body', 'pussy', 'no head', 'spread legs'],
-    organ: ['pussy', 'labia', 'clitoris', 'wet'],
-  },
-  肉棒: {
-    frame: ['close-up', 'lower body', 'penis', 'no head'],
-    organ: ['penis', 'glans', 'testicles', 'erection'],
-  },
-  菊花: {
-    frame: ['close-up', 'from behind', 'ass', 'no head'],
-    organ: ['anus', 'anal', 'ass', 'spread ass'],
-  },
-}
-
-export interface NaiPartInput {
-  part: string
-  gender?: string
-  styleKey: PortraitStyleKey
-  appearance?: string
-  anchorText?: string
-  description?: string
-  /** 渠道里配置的画师串 */
-  artist?: string
-}
-
-/**
- * 部位特写提示词。
- * 成人向内容在 NAI 上靠标签最稳；中文描述同样只做词表抽取。
- */
-export function buildNaiPartPrompt(input: NaiPartInput): NaiFittedPrompt {
-  const styleKey: PortraitStyleKey = input.styleKey || 'xianxia'
-  const style = NAI_STYLE_TAGS[styleKey] || NAI_STYLE_TAGS.xianxia
-  const part = NAI_PART_TAGS[String(input.part || '')] || NAI_PART_TAGS['胸部']
-
-  const { anchor, rest: identityRest } = splitIdentityAnchor(dedupe([
-    ...genderTags(String(input.gender || '')),
-    ...extractTags(String(input.anchorText || '')),
-    ...extractTags(String(input.appearance || '')),
-  ]))
-  const detailTags = extractTags(String(input.description || ''))
-
-  return fitNaiBudget([
-    { label: '画质', tags: NAI_QUALITY_TAGS },
-    { label: '身份锚点', tags: anchor },
-    { label: '画师串', tags: parseArtistTags(String(input.artist || '')) },
-    { label: '渲染', tags: NAI_RENDER_TAGS },
-    { label: '画风', tags: style.core },
-    { label: '构图', tags: part.frame },
-    { label: '部位', tags: part.organ },
-    { label: '角色', tags: identityRest },
-    { label: '细节', tags: detailTags },
-  ])
-}
-
 /** 面板与日志用：一句话说明这套提示词的预算占用 */
 export function describeNaiBudget(fitted: NaiFittedPrompt): string {
   const tail = fitted.truncated ? '，已按优先级裁剪' : ''

@@ -19,6 +19,7 @@ import { pickImageApi } from '@/platform/native/imageChannel'
 import {
   composePortraitPrompt,
   loadPortraitTemplates,
+  templateOf,
   type PortraitStyleKey,
   type PortraitVariables,
 } from '@/engine/rules/image/imageTemplates'
@@ -198,14 +199,15 @@ export interface PortraitPreparedRequest {
  */
 export function preparePortraitRequest(
   target: PortraitTarget,
-  options?: { style?: PortraitStyleKey; detail?: string; size?: string },
+  options?: { style?: string; detail?: string; size?: string },
 ): PortraitPreparedRequest {
   const api = pickImageApi('image_portrait')
   if (!api) throw new Error('尚未启用生图渠道，请到「生图管理 → 生图 API」配置并启用一条渠道')
 
   const holder = resolveHolder(target)
   const templates = loadPortraitTemplates()
-  const styleKey: PortraitStyleKey = options?.style || templates.active
+  const tpl = templateOf(options?.style, templates)
+  const styleKey: PortraitStyleKey = tpl.genre
   const vars = buildPortraitVars(holder, { detail: options?.detail })
   if (!vars.appearance && !vars.portrait_prompt) {
     throw new Error('这个角色还没有外貌描述，先填写「生图描述」再生成')
@@ -227,7 +229,7 @@ export function preparePortraitRequest(
       artist: String(api.artistPrompt || ''),
     }).prompt
   } else {
-    prompt = composePortraitPrompt(vars, styleKey, templates)
+    prompt = composePortraitPrompt(vars, tpl.id, templates)
   }
 
   const size = options?.size || portraitSize(api)
@@ -288,7 +290,7 @@ export async function attachPortraitRecord(target: PortraitTarget, imageId: stri
 /** AI 生成肖像：拼模板 → 调用生图接口 → 存库 → 绑定到角色 */
 export async function generatePortraitFor(
   target: PortraitTarget,
-  options?: { style?: PortraitStyleKey; detail?: string; size?: string },
+  options?: { style?: string; detail?: string; size?: string },
 ): Promise<LibraryImage> {
   const prepared = preparePortraitRequest(target, options)
   const record = await renderPortraitImage(prepared)
@@ -416,3 +418,4 @@ export async function resolvePortraitMap(
   for (const [key, url] of entries) if (url) map[key] = url
   return map
 }
+

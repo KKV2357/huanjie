@@ -64,7 +64,6 @@ check('用途 embedding → 向量', apiKindOfUsage('embedding'), 'embedding');
 check('用途 image → 生图（老配置）', apiKindOfUsage('image'), 'image');
 check('用途 image_portrait → 生图', apiKindOfUsage('image_portrait'), 'image');
 check('用途 image_scene → 生图', apiKindOfUsage('image_scene'), 'image');
-check('用途 image_private → 生图', apiKindOfUsage('image_private'), 'image');
 check('指令生成按对话处理', apiKindOfUsage('instruction_generation'), 'chat');
 
 // ── 2. 未指定：挑第一条可用对话渠道

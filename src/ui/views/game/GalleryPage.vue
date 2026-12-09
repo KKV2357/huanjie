@@ -1,13 +1,13 @@
 <template>
   <div class="image-hub">
     <PageTabs v-model="tab" :tabs="tabs" label="生图管理分类">
-      <span class="hub-summary">肖像 {{ kindCounts.portrait }} · 正文 {{ kindCounts.scene }} · 隐私 {{ kindCounts.private }} 张 · {{ imageApis.filter(a => a.enabled).length }} 条生图渠道已启用</span>
+      <span class="hub-summary">肖像 {{ kindCounts.portrait }} · 正文 {{ kindCounts.scene }} 张 · {{ imageApis.filter(a => a.enabled).length }} 条生图渠道已启用</span>
     </PageTabs>
 
     <!-- ================= 一、生图 API ================= -->
     <section v-if="tab === 'api'" class="pane">
       <p class="hint">
-        在这里新增生图渠道，并为肖像 / 正文 / 隐私三类分别指派。三类共用同一套画风（见「生图模板」）；对话模型仍到「API 管理」配置。
+        在这里新增生图渠道，并为肖像 / 正文两类分别指派。两类共用同一套模板（见「生图模板」，可存多套并切换）；对话模型仍到「API 管理」配置。
         未启用任何渠道时，人物肖像无法生成。
       </p>
 
@@ -75,28 +75,97 @@
     <!-- ================= 二、生图模板 ================= -->
     <section v-else-if="tab === 'template'" class="pane">
       <p class="hint">
-        肖像、正文插图与隐私生图共用「主模板 + 子画风」：主模板负责画质与构图规范，子画风决定服装、发型与背景；改一次三处一起变。
-        主模板里的 <code>${变量}</code> 会在出图时自动替换成角色资料，留空则整句跳过。
+        生图模板可以存任意多套。一套 = 名称 + 风格类别 + 两段提示词：<b>风格段</b>决定世界观、服饰与场景，<b>主体段</b>决定画质、面容、构图与光影。
+        肖像、隐私特写、正文插图都跟随「当前启用」的那套，也可以在生成面板上临时换一套。
+        正文插图只取风格段，所以同一个人在同一套模板下，正文图与肖像的衣饰、城市场景是一套东西，不会各画各的。
+        主体段里的 <code>${变量}</code> 会在出图时自动替换成角色资料，留空则整句跳过。
       </p>
 
-      <article class="tpl-card">
+      <div class="tpl-toolbar">
+        <div class="tpl-picks">
+          <button
+            v-for="t in templateList"
+            :key="t.id"
+            type="button"
+            class="tpl-pick"
+            :class="{ active: t.id === editingId }"
+            @click="selectTemplate(t.id)"
+          >
+            <span class="tpl-pick-name">{{ t.name }}</span>
+            <span class="tpl-pick-meta">
+              {{ t.genreLabel }}
+              <span v-if="t.id === templates.activeId" class="chip-active">启用</span>
+              <span v-else-if="t.builtin" class="chip-builtin">出厂</span>
+            </span>
+          </button>
+        </div>
+        <div class="tpl-toolbar-actions">
+          <button type="button" class="cc-btn small" @click="addTemplate">
+            <Plus :size="13" />
+            新增
+          </button>
+          <button type="button" class="cc-btn small" :disabled="!editing" @click="copyTemplate">
+            <Copy :size="13" />
+            复制
+          </button>
+          <button
+            type="button"
+            class="cc-btn small danger"
+            :disabled="!editing || templateList.length <= 1"
+            @click="removeTemplate"
+          >
+            <Trash2 :size="13" />
+            删除
+          </button>
+        </div>
+      </div>
+
+      <article v-if="editing" class="tpl-card">
         <header class="tpl-head">
           <div>
-            <h4>肖像主模板</h4>
-            <p class="tpl-desc">所有肖像共用的规范：半身构图、皮肤、发丝、渲染要求与禁止项</p>
+            <h4>编辑「{{ editing.name }}」</h4>
+            <p class="tpl-desc">风格类别只影响 NAI 渠道的英文标签族；GPT 渠道直接用下面两段中文</p>
           </div>
-          <button type="button" class="cc-btn small" @click="resetMainTemplate">
-            <RotateCcw :size="13" />
-            恢复默认
-          </button>
+          <div class="tpl-head-actions">
+            <button
+              type="button"
+              class="cc-btn small"
+              :disabled="editing.id === templates.activeId"
+              @click="setActive(editing.id)"
+            >
+              {{ editing.id === templates.activeId ? '当前启用' : '设为当前启用' }}
+            </button>
+            <button type="button" class="cc-btn small" @click="resetTemplate(editing.id)">
+              <RotateCcw :size="13" />
+              恢复此模板默认
+            </button>
+          </div>
         </header>
+
+        <div class="tpl-row">
+          <label class="field">
+            <span class="lab">模板名称</span>
+            <input v-model="editing.name" class="cc-input" placeholder="例如：仙侠 · 我的清冷风" />
+          </label>
+          <label class="field">
+            <span class="lab">风格类别</span>
+            <select v-model="editing.genre" class="cc-input">
+              <option v-for="option in PORTRAIT_STYLE_OPTIONS" :key="option.key" :value="option.key">
+                {{ option.label }}
+              </option>
+            </select>
+            <em class="tip">{{ styleHintOf(editing.genre) }}</em>
+          </label>
+        </div>
+
         <label class="field">
-          <span class="lab">模板名称</span>
-          <input v-model="templates.template.name" class="cc-input" placeholder="例如：半身肖像 · 干净拟真动画CG风" />
+          <span class="lab">风格段（世界观 / 服饰 / 场景；正文插图只用这一段）</span>
+          <textarea v-model="editing.style" class="cc-input area" rows="10"></textarea>
         </label>
+
         <label class="field">
-          <span class="lab">提示词</span>
-          <textarea v-model="templates.template.prompt" class="cc-input area tall" rows="16"></textarea>
+          <span class="lab">主体段（画质 / 面容 / 材质 / 构图 / 光影）</span>
+          <textarea v-model="editing.body" class="cc-input area tall" rows="16"></textarea>
           <em class="tip vars">
             可用变量：
             <code v-for="v in PORTRAIT_VARIABLES" :key="v.key" :title="v.desc">{{ v.key }}</code>
@@ -104,60 +173,29 @@
         </label>
       </article>
 
-      <h4 class="sub-title">子画风 · 三选一（生成肖像时可临时切换）</h4>
-      <div class="style-grid">
-        <article
-          v-for="s in PORTRAIT_STYLE_OPTIONS"
-          :key="s.key"
-          class="tpl-card style"
-          :class="{ active: s.key === templates.active }"
-        >
-          <header class="tpl-head">
-            <div>
-              <h4>
-                {{ s.label }}
-                <span v-if="s.key === templates.active" class="chip-active">默认</span>
-              </h4>
-              <p class="tpl-desc">{{ s.hint }}</p>
-            </div>
-            <button type="button" class="cc-btn small" @click="resetStyle(s.key)">
-              <RotateCcw :size="13" />
-              默认
-            </button>
-          </header>
-          <label class="field">
-            <span class="lab">模板名称</span>
-            <input v-model="templates.styles[s.key].name" class="cc-input" />
-          </label>
-          <label class="field">
-            <span class="lab">提示词</span>
-            <textarea v-model="templates.styles[s.key].prompt" class="cc-input area" rows="8"></textarea>
-          </label>
-          <footer class="style-foot">
-            <button
-              type="button"
-              class="cc-btn small"
-              :disabled="s.key === templates.active"
-              @click="templates.active = s.key"
-            >
-              {{ s.key === templates.active ? '当前默认画风' : '设为默认画风' }}
-            </button>
-          </footer>
-        </article>
-      </div>
+      <p v-else class="hint">还没有模板，点上面的「新增」建一套。</p>
+
+      <label class="ref-portrait">
+        <input v-model="sceneRefPortrait" type="checkbox" />
+        <span class="ref-portrait-main">正文插图参考角色肖像（同脸）</span>
+        <em class="tip">
+          开启后，生成插图时会按名字找出这一回合出场的角色，把他们的肖像当参考图发出去。
+          目前只有 NAI 渠道会真的照图保脸（一张图一张脸，最多 4 人）；GPT / ComfyUI 渠道只保留文字锚点。
+        </em>
+      </label>
 
       <div class="tpl-foot">
         <button type="button" class="cc-btn primary" :disabled="!templateDirty" @click="saveTemplates">
           保存模板{{ templateDirty ? '（有未保存改动）' : '' }}
         </button>
-        <button type="button" class="cc-btn" @click="resetAllTemplates">全部恢复默认</button>
+        <button type="button" class="cc-btn" @click="resetAllTemplates">恢复出厂三套</button>
       </div>
     </section>
 
     <!-- ================= 三、图像库 ================= -->
     <section v-else class="pane">
       <p class="hint">
-        三类生图分开存放：肖像来自人物名录，正文插图在每回合正文落库后自动留档，隐私特写只在人物名录的「私密」页触发。
+        肖像来自人物名录，正文插图在每回合正文落库后自动留档；历史隐私生图已并入正文，不再单独分类。
         采用的与废弃的都留在这里，图片本体保存在本地图像库，不写进存档。
       </p>
 
@@ -204,7 +242,7 @@
 
 <script setup lang="ts">
 import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
-import { Download, Images, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-vue-next'
+import { Copy, Download, Images, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-vue-next'
 import PageTabs from '@/ui/components/game/PageTabs.vue'
 import EmptyState from '@/ui/components/game/EmptyState.vue'
 import ApiEditorModal from '@/ui/components/dashboard/ApiEditorModal.vue'
@@ -214,14 +252,20 @@ import { FUNCTION_NAMES, isImageProvider } from '@/shared/data/apiProviders'
 import { providerName, useApiManager } from '@/app/composables/useApiManager'
 import { enableImageChannel, type ImageUsageType } from '@/platform/native/imageChannel'
 import { testImageConnection } from '@/engine/rules/image/imageGenerationService'
+import {
+  isSceneRefPortraitEnabled,
+  setSceneRefPortraitEnabled,
+} from '@/engine/rules/image/sceneImageService'
 import type { APIProvider } from '@/engine/ai/aiService'
 import {
+  DEFAULT_PORTRAIT_TEMPLATES,
   PORTRAIT_STYLE_OPTIONS,
   PORTRAIT_VARIABLES,
-  defaultPortraitStyle,
-  defaultPortraitTemplate,
+  defaultTemplateFor,
   loadPortraitTemplates,
   savePortraitTemplates,
+  templateOptions,
+  type ImagePromptTemplate,
   type PortraitStyleKey,
   type PortraitTemplateSet,
 } from '@/engine/rules/image/imageTemplates'
@@ -308,7 +352,6 @@ const removeApi = async (api: APIConfig) => {
 const imageFunctions: Array<{ type: ImageUsageType; title: string; hint: string; desc: string }> = [
   { type: 'image_portrait', title: '肖像生图', hint: '主角与 NPC 的人物肖像', desc: '在「人物名录」里点角色右侧的肖像按钮出图；可以离开页面，完成后右下角提示。' },
   { type: 'image_scene', title: '正文生图', hint: '每回合正文的后台插图', desc: '正文落库后在后台出一张场景插图，完成后自动挂回那一回合；默认关闭，按回合计费。' },
-  { type: 'image_private', title: '隐私生图', hint: '私密部位特写', desc: '仍受成人向开关约束，在人物名录的「私密」页触发；可单独指定一条生图渠道。' },
 ]
 const imageChoices = computed(() => imageApis.value)
 const setImageEnabled = (type: ImageUsageType, on: boolean, ev?: Event) => {
@@ -329,10 +372,94 @@ const setImageEnabled = (type: ImageUsageType, on: boolean, ev?: Event) => {
 }
 
 // ---------- 二、生图模板 ----------
+// 模板簿：任意多套，一套 = 名称 + 风格类别 + 风格段 + 主体段
 const templates = reactive<PortraitTemplateSet>(loadPortraitTemplates())
 const templateSnapshot = ref(JSON.stringify(templates))
 
 const templateDirty = computed(() => JSON.stringify(templates) !== templateSnapshot.value)
+
+// 正文插图「同脸」开关：默认开，关掉就回到纯文字锚点
+const sceneRefPortrait = ref(isSceneRefPortraitEnabled())
+watch(sceneRefPortrait, (on) => {
+  setSceneRefPortraitEnabled(on)
+  toast.info(on ? '正文插图会参考出场角色的肖像' : '正文插图改用纯文字锚点')
+})
+const templateList = computed(() => templateOptions(templates))
+/** 正在编辑哪一套（与「当前启用」分开：可以先改别的模板再启用） */
+const editingId = ref<string>(templates.activeId)
+const editing = computed(
+  () => templates.templates.find((t) => t.id === editingId.value) || templates.templates[0] || null,
+)
+
+const styleHintOf = (key: PortraitStyleKey) =>
+  PORTRAIT_STYLE_OPTIONS.find((option) => option.key === key)?.hint || ''
+
+const selectTemplate = (id: string) => {
+  editingId.value = id
+}
+
+const nextTemplateId = () => `tpl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+
+const addTemplate = () => {
+  const seed = editing.value
+  const tpl: ImagePromptTemplate = {
+    id: nextTemplateId(),
+    name: `新模板 ${templates.templates.length + 1}`,
+    genre: seed?.genre || 'xianxia',
+    style: seed?.style || '',
+    body: seed?.body || '',
+    builtin: false,
+  }
+  templates.templates.push(tpl)
+  editingId.value = tpl.id
+  toast.info('已新增一套模板，改好记得点保存')
+}
+
+const copyTemplate = () => {
+  const seed = editing.value
+  if (!seed) return
+  const copy: ImagePromptTemplate = {
+    ...(JSON.parse(JSON.stringify(seed)) as ImagePromptTemplate),
+    id: nextTemplateId(),
+    name: `${seed.name} 副本`,
+    builtin: false,
+  }
+  templates.templates.push(copy)
+  editingId.value = copy.id
+  toast.info('已复制一套模板')
+}
+
+const removeTemplate = async () => {
+  const target = editing.value
+  if (!target || templates.templates.length <= 1) return
+  const ok = await confirmDialog({
+    title: '删除生图模板',
+    message: `确定删除「${target.name}」吗？删除后不能撤回，想找回只能「恢复出厂三套」。`,
+    confirmText: '删除',
+    danger: true,
+  })
+  if (!ok) return
+  const index = templates.templates.findIndex((t) => t.id === target.id)
+  templates.templates.splice(index, 1)
+  if (templates.activeId === target.id) templates.activeId = templates.templates[0]?.id || ''
+  editingId.value = templates.templates[Math.min(index, templates.templates.length - 1)]?.id || ''
+}
+
+const setActive = (id: string) => {
+  templates.activeId = id
+  toast.info('已切换当前启用的模板，记得点保存')
+}
+
+const resetTemplate = (id: string) => {
+  const tpl = templates.templates.find((t) => t.id === id)
+  if (!tpl) return
+  const def = defaultTemplateFor(tpl)
+  tpl.style = def.style
+  tpl.body = def.body
+  // 出厂模板连名字一起还原；自定义模板保留玩家起的名字
+  if (tpl.builtin) tpl.name = def.name
+  toast.info(`已恢复「${tpl.name}」的出厂提示词`)
+}
 
 const saveTemplates = () => {
   savePortraitTemplates(JSON.parse(JSON.stringify(templates)) as PortraitTemplateSet)
@@ -340,34 +467,21 @@ const saveTemplates = () => {
   toast.success('生图模板已保存')
 }
 
-const resetMainTemplate = () => {
-  const def = defaultPortraitTemplate()
-  templates.template = def
-  toast.info(`已恢复默认：${def.name}`)
-}
-
-const resetStyle = (key: PortraitStyleKey) => {
-  const def = defaultPortraitStyle(key)
-  templates.styles[key] = def
-  toast.info(`已恢复默认画风：${def.name}`)
-}
-
 const resetAllTemplates = () => {
-  templates.template = defaultPortraitTemplate()
-  PORTRAIT_STYLE_OPTIONS.forEach((option) => {
-    templates.styles[option.key] = defaultPortraitStyle(option.key)
-  })
-  templates.active = 'xianxia'
-  toast.info('主模板与三种画风都已恢复默认，记得点保存')
+  const fresh = JSON.parse(JSON.stringify(DEFAULT_PORTRAIT_TEMPLATES)) as PortraitTemplateSet
+  templates.templates.splice(0, templates.templates.length, ...fresh.templates)
+  templates.activeId = fresh.activeId
+  editingId.value = fresh.activeId
+  toast.info('已恢复出厂三套模板（仙侠 / 古代 / 现代），记得点保存')
 }
 
 // ---------- 三、图像库 ----------
 const libraryRows = ref<LibraryImage[]>([])
-/** 图像库内二级筛选：三类分开显示，默认看全部 */
+/** 图像库内二级筛选：只分肖像 / 正文两类，默认看全部 */
 const kindFilter = ref<ImageKind | 'all'>('all')
 
 const kindCounts = computed(() => {
-  const counts: Record<ImageKind, number> = { portrait: 0, scene: 0, private: 0 }
+  const counts: Record<ImageKind, number> = { portrait: 0, scene: 0 }
   for (const row of libraryRows.value) counts[inferImageKind(row)] += 1
   return counts
 })
@@ -376,7 +490,6 @@ const kindFilters = computed(() => [
   { key: 'all' as const, label: '全部', count: libraryRows.value.length },
   { key: 'portrait' as const, label: '肖像', count: kindCounts.value.portrait },
   { key: 'scene' as const, label: '正文', count: kindCounts.value.scene },
-  { key: 'private' as const, label: '隐私', count: kindCounts.value.private },
 ])
 
 const filteredRows = computed(() => kindFilter.value === 'all'
@@ -388,8 +501,7 @@ const emptyTitle = computed(() => kindFilter.value === 'all'
   : `${IMAGE_KIND_LABEL[kindFilter.value as ImageKind]}图像还没有图片`)
 const emptyDesc = computed(() => {
   if (kindFilter.value === 'portrait') return '到人物名录里给主角或 NPC 生成一张肖像吧'
-  if (kindFilter.value === 'scene') return '开启正文生图后，每回合正文落库会自动留一张插图'
-  if (kindFilter.value === 'private') return '在人物名录的「私密」页触发，且需开启成人向开关'
+  if (kindFilter.value === 'scene') return '开启正文生图后，每回合正文落库会自动留一张插图；历史隐私图也已归入这里'
   return '到人物名录或正文回合里生成一张图吧'
 })
 
@@ -479,7 +591,7 @@ usePageActions(
       onClick: async () => {
         const ok = await confirmDialog({
           title: '清空图像库',
-          message: `将删除全部 ${libraryRows.value.length} 张生图图片（肖像 / 正文 / 隐私），此操作不可撤销。确定清空？`,
+          message: `将删除全部 ${libraryRows.value.length} 张图片（肖像 / 正文），此操作不可撤销。确定清空？`,
           confirmText: '清空',
           danger: true,
         })
@@ -815,6 +927,81 @@ watch(tab, (value) => {
 }
 
 /* ---------- 生图模板 ---------- */
+.tpl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.tpl-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  flex: 1 1 320px;
+}
+
+.tpl-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  min-width: 148px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--cc-border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--cc-text-2);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+}
+
+.tpl-pick:hover {
+  border-color: color-mix(in srgb, var(--cc-gold) 45%, transparent);
+  color: var(--cc-gold);
+}
+
+.tpl-pick.active {
+  border-color: var(--cc-gold);
+  color: var(--cc-gold);
+  background: color-mix(in srgb, var(--cc-gold) 10%, transparent);
+}
+
+.tpl-pick-name {
+  font-size: 0.86rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.tpl-pick-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.72rem;
+  color: var(--cc-text-3);
+}
+
+.tpl-toolbar-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.tpl-head-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.tpl-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.7rem;
+}
+
 .tpl-card {
   display: flex;
   flex-direction: column;
@@ -870,30 +1057,6 @@ watch(tab, (value) => {
   font-size: 0.72rem;
 }
 
-.sub-title {
-  margin: 0.4rem 0 0;
-  font-size: 0.9rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--cc-text-2);
-}
-
-.style-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 0.8rem;
-  align-items: start;
-}
-
-.tpl-card.style {
-  gap: 0.55rem;
-}
-
-.tpl-card.style.active {
-  border-color: var(--cc-gold);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--cc-gold) 35%, transparent);
-}
-
 .chip-active {
   margin-left: 0.35rem;
   padding: 1px 6px;
@@ -905,9 +1068,15 @@ watch(tab, (value) => {
   vertical-align: 1px;
 }
 
-.style-foot {
-  display: flex;
-  justify-content: flex-end;
+.chip-builtin {
+  margin-left: 0.35rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cc-text-3) 16%, transparent);
+  color: var(--cc-text-3);
+  font-size: 0.68rem;
+  font-weight: 500;
+  vertical-align: 1px;
 }
 
 .tpl-foot {
@@ -915,6 +1084,33 @@ watch(tab, (value) => {
   gap: 0.6rem;
   flex-wrap: wrap;
   padding-bottom: 0.4rem;
+}
+
+.ref-portrait {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.55rem;
+  align-items: center;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--cc-border);
+  border-radius: 10px;
+  background: var(--cc-surface);
+  cursor: pointer;
+}
+
+.ref-portrait input {
+  margin: 0;
+  accent-color: var(--cc-gold);
+}
+
+.ref-portrait-main {
+  color: var(--cc-text-2);
+  font-size: 0.86rem;
+}
+
+.ref-portrait .tip {
+  grid-column: 2;
+  line-height: 1.6;
 }
 
 .grid {

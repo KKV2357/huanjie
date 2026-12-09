@@ -293,7 +293,13 @@ onBeforeUnmount(() => {
    表现就是「日志文件框只有一小条」。 */
 @media (max-width: 900px) { .log-body { grid-template-columns: 200px minmax(0, 1fr); } }
 @media (max-width: 600px) {
-  .log-body { grid-template-columns: minmax(0, 1fr); }
-  .log-files { max-height: 32vh; }
+  /* 单列时给两行明确高度：上排固定 32vh，下排占满剩余。
+     只写 max-height 会让 grid 的 auto 行继续拉伸，日志面板上方出现一大块空白。 */
+  .log-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 32vh minmax(0, 1fr);
+  }
+  .log-files { max-height: none; }
+  .view-toolbar, .view-meta { flex-shrink: 0; }
 }
 </style>

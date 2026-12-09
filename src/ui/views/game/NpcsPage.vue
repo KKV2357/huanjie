@@ -528,13 +528,6 @@
                   <dt>{{ row.label }}</dt><dd>{{ row.value }}</dd>
                 </template>
               </dl>
-              <section v-if="adultAllowed && nsfw.nsfwMode" class="gm-section nd-intimate">
-                <IntimatePortraitPanel
-                  :key="`intimate-${selected.名字}`"
-                  :target="npcTarget(selected.名字)"
-                  :display-name="selected.名字"
-                />
-              </section>
             </template>
           </div>
 
@@ -563,11 +556,6 @@
           </header>
           <div class="pt-modal-body">
             <PortraitPanel :target="PLAYER_TARGET" :display-name="playerRow?.name || '主角'" @change="onPortraitChange" />
-            <IntimatePortraitPanel
-              v-if="adultAllowed && nsfw.nsfwMode"
-              :target="PLAYER_TARGET"
-              :display-name="playerRow?.name || '主角'"
-            />
           </div>
         </div>
       </div>
@@ -610,7 +598,6 @@ import QualityText from '@/ui/components/game/QualityText.vue';
 import EquipSlots, { type EquipCellView } from '@/ui/components/game/EquipSlots.vue';
 import SplendorProfile from '@/ui/components/game/SplendorProfile.vue';
 import PortraitPanel from '@/ui/components/game/PortraitPanel.vue';
-import IntimatePortraitPanel from '@/ui/components/game/IntimatePortraitPanel.vue';
 import { splendorFromNpc } from '@/engine/rules/character/splendor';
 import { npcStatsOf } from '@/engine/rules/character/characterStats';
 import { fateEffectSummary } from '@/engine/rules/character/fateDerived';
@@ -729,7 +716,7 @@ const editPlayerAppearance = async () => {
   if (!c) return;
   const v = await askText({
     title: '外貌描写',
-    message: '这段会存进角色档案：之后的正文描写、肖像与私密生图都照着它来。',
+    message: '这段会存进角色档案：之后的正文描写与肖像生图都照着它来。',
     label: '外貌',
     defaultValue: playerLook.value,
     placeholder: '例：身量清瘦，眉骨略高，左眉尾一道旧疤，常穿洗得发白的青衫。',
@@ -1230,11 +1217,10 @@ const privateRows = computed(() => {
     if (value) rows.push({ label, value });
   };
   add('处子', p.是否为处女);
-  add('性格倾向', p.性格倾向);
+  add('性癖', p.性格倾向);
   add('性取向', p.性取向);
   add('经验', p.性经验等级);
   add('当前状态', p.当前性状态);
-  add('渴望程度', p.性渴望程度);
   add('次数', p.性交总次数);
   add('伴侣', p.性伴侣名单);
   add('癖好', p.性癖好);
@@ -1597,7 +1583,11 @@ const removeNpc = async () => {
   padding: 1rem 1.25rem 1.25rem;
 }
 
+/* 私密信息按「标签 / 值 / 标签 / 值」排布，一行放两项，减少纵向占用 */
 .nd-kv {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.5rem 1.25rem;
   margin-bottom: 1.1rem;
 }
 
@@ -1940,6 +1930,11 @@ const removeNpc = async () => {
 
   .bag-ops .cc-btn span {
     display: none;
+  }
+
+  /* 窄屏放不下两项，退回一行一项 */
+  .nd-kv {
+    grid-template-columns: auto minmax(0, 1fr);
   }
 }
 

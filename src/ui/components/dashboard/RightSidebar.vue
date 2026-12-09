@@ -38,20 +38,14 @@
         <div class="vitals">
           <div v-for="v in vitalRows" :key="v.key" class="gm-meter" :style="{ '--meter': v.tone }">
             <div class="gm-meter-row">
-              <span>
-                <img class="status-icon-image" :src="v.icon" alt="" aria-hidden="true" draggable="false" />
-                {{ t(v.key) }}
-              </span>
+              <span class="meter-label">{{ t(v.key) }}</span>
+              <div v-if="v.showBar" class="gm-meter-track"><span :style="{ width: v.percent + '%' }"></span></div>
               <b :class="{ low: v.low }">{{ v.cur }}<i v-if="v.max"> / {{ v.max }}</i></b>
             </div>
-            <div v-if="v.showBar" class="gm-meter-track"><span :style="{ width: v.percent + '%' }"></span></div>
           </div>
         </div>
         <div class="reputation">
-          <span class="reputation-label">
-            <img class="status-icon-image reputation-icon" :src="reputationIcon" alt="" aria-hidden="true" draggable="false" />
-            {{ t('声望') }}
-          </span>
+          <span class="reputation-label">{{ t('声望') }}</span>
           <strong :class="getReputationClass()">{{ reputationTitle }}</strong>
           <i v-if="reputationValue !== null">{{ reputationValue }}</i>
         </div>
@@ -132,11 +126,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { ChevronDown } from 'lucide-vue-next';
-import bloodIcon from '@/ui/assets/status-icons/blood.png';
-import spiritIcon from '@/ui/assets/status-icons/spirit.png';
-import senseIcon from '@/ui/assets/status-icons/sense.png';
-import lifespanIcon from '@/ui/assets/status-icons/lifespan.png';
-import reputationIcon from '@/ui/assets/status-icons/reputation.png';
 import { LOCAL_TALENTS } from '@/shared/data/creationData';
 import StatusDetailCard from '@/ui/components/dashboard/components/StatusDetailCard.vue';
 import { useGameStateStore } from '@/app/stores/gameStateStore';
@@ -243,11 +232,11 @@ const vitalRows = computed(() => {
   // 用叠过功法的快照，别读存档裸值
   const s = shownStatus.value as any;
   const rows = [
-    { key: '血量', icon: bloodIcon, tone: 'var(--gm-hp)', cur: Number(s?.血量?.当前 ?? (s as any)?.气血?.当前 ?? 0), max: Number(s?.血量?.上限 ?? (s as any)?.气血?.上限 ?? 0) },
-    { key: '法力', icon: spiritIcon, tone: 'var(--gm-mp)', cur: Number(s?.法力?.当前 ?? (s as any)?.灵气?.当前 ?? 0), max: Number(s?.法力?.上限 ?? (s as any)?.灵气?.上限 ?? 0) },
-    { key: '神识', icon: senseIcon, tone: 'var(--gm-sense)', cur: Number(s?.神识?.当前 ?? 0), max: Number(s?.神识?.上限 ?? 0) },
+    { key: '血量', tone: 'var(--gm-hp)', cur: Number(s?.血量?.当前 ?? (s as any)?.气血?.当前 ?? 0), max: Number(s?.血量?.上限 ?? (s as any)?.气血?.上限 ?? 0) },
+    { key: '法力', tone: 'var(--gm-mp)', cur: Number(s?.法力?.当前 ?? (s as any)?.灵气?.当前 ?? 0), max: Number(s?.法力?.上限 ?? (s as any)?.灵气?.上限 ?? 0) },
+    { key: '神识', tone: 'var(--gm-sense)', cur: Number(s?.神识?.当前 ?? 0), max: Number(s?.神识?.上限 ?? 0) },
     // 寿元上限过一道天花板：丹药能顶，顶不过该境理论值
-    { key: '寿元', icon: lifespanIcon, tone: 'var(--gm-life)', cur: Number(currentAge.value ?? 0), max: effectiveLifespan(s?.寿命?.上限, s?.境界) },
+    { key: '寿元', tone: 'var(--gm-life)', cur: Number(currentAge.value ?? 0), max: effectiveLifespan(s?.寿命?.上限, s?.境界) },
   ];
   return rows.map((r) => {
     const showBar = r.max > 1;
@@ -545,25 +534,34 @@ const getReputationClass = (): string => {
 }
 
 .vitals {
-  --icon-slot: calc(28px + 0.45rem);
-
   display: flex;
   flex-direction: column;
-  gap: 0.72rem;
+  gap: 0.55rem;
 }
 
+/* 标签在左、数据条居中、数值在右，单排摆完 */
 .vitals .gm-meter-row {
   align-items: center;
-  margin-bottom: 0.28rem;
+  margin-bottom: 0;
+  gap: 0.55rem;
 }
 
-.vitals .gm-meter-row > span {
-  gap: 0.45rem;
+.vitals .meter-label {
+  flex: none;
+  min-width: 2.8em;
+  letter-spacing: 0.15em;
+}
+
+.vitals .gm-meter-row b {
+  flex: none;
+  white-space: nowrap;
 }
 
 .vitals .gm-meter-track {
+  flex: 1;
+  min-width: 0;
   height: 4px;
-  margin-left: var(--icon-slot);
+  margin-left: 0;
   border-radius: 2px;
   background: color-mix(in srgb, var(--cc-text) 14%, transparent);
 }
@@ -582,7 +580,7 @@ const getReputationClass = (): string => {
 }
 
 .reputation-label {
-  gap: 0.45rem;
+  gap: 0;
 }
 
 .reputation strong {

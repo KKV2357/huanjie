@@ -1,15 +1,14 @@
 /**
  * 生图渠道选择：从 API 管理里挑一条可用的 NAI / GPT 图片渠道。
  *
- * 三类生图（肖像 / 正文 / 隐私）各自有独立指派，但共用同一批生图渠道：
+ * 两类生图（肖像 / 正文）各自有独立指派，但共用同一批生图渠道：
  *   - 肖像：玩家点按钮才出图，未指派时用第一条可用渠道；
- *   - 正文：每回合后台出图，必须走自己的指派，避免和肖像互相抢渠道；
- *   - 隐私：同样只在玩家点按钮时出图，但可单独指定渠道。
+ *   - 正文：每回合后台出图，必须走自己的指派，避免和肖像互相抢渠道。
  */
 import { useAPIManagementStore, type APIConfig, type APIUsageType } from '@/app/stores/apiManagementStore'
 import { isImageProvider } from '@/shared/data/apiProviders'
 
-export type ImageUsageType = Extract<APIUsageType, 'image_portrait' | 'image_scene' | 'image_private'>
+export type ImageUsageType = Extract<APIUsageType, 'image_portrait' | 'image_scene'>
 
 /** 所有「已启用且是生图类型」的渠道 */
 export function listEnabledImageApis(): APIConfig[] {
@@ -35,7 +34,7 @@ export function resolveImageApi(type: ImageUsageType = 'image_portrait'): APICon
 
 /**
  * 实际出图用的渠道：先看自己的指派，再退回肖像渠道，最后取第一条可用渠道。
- * 肖像 / 隐私是用户主动点击的行为，不跟随「功能开关」，避免开关没开就点不动。
+ * 肖像是用户主动点击的行为，不跟随「功能开关」，避免开关没开就点不动。
  */
 export function pickImageApi(type: ImageUsageType = 'image_portrait'): APIConfig | null {
   return resolveImageApi(type)
@@ -48,7 +47,7 @@ export function pickImageApi(type: ImageUsageType = 'image_portrait'): APIConfig
 export function enableImageChannel(type: ImageUsageType, preferredApiId?: string): { ok: boolean; message: string; api: APIConfig | null } {
   const store = useAPIManagementStore()
   const imageApis = listEnabledImageApis()
-  const label = type === 'image_scene' ? '正文生图' : type === 'image_private' ? '隐私生图' : '肖像生图'
+  const label = type === 'image_scene' ? '正文生图' : '肖像生图'
   if (!imageApis.length) {
     store.setFunctionEnabled(type, false)
     return { ok: false, message: '请先新增并启用一个生图渠道（NAI / GPT 生图 / ComfyUI）', api: null }

@@ -29,7 +29,7 @@
 
         <section class="card">
           <h4 class="c-name">界面缩放</h4>
-          <p class="c-desc">按钮、菜单、面板和文字一起放大缩小；只想调正文请到「阅读 → 正文字号」</p>
+          <p class="c-desc">按钮、菜单、面板和文字一起放大缩小；只想调正文请到「显示 → 正文字号」</p>
           <div class="range">
             <RangeSlider v-model="set.uiScale" :min="80" :max="130" :step="5" aria-label="界面缩放" @dragstart="beginUIScaleGesture" @commit="endUIScaleGesture(set.uiScale)" />
             <output>{{ set.uiScale }}%</output>
@@ -131,8 +131,8 @@
         </template>
       </div>
 
-      <!-- 阅读 -->
-      <div v-else-if="tab === 'reading'" class="reading">
+      <!-- 显示（续）：阅读偏好并入显示页 -->
+      <div v-if="tab === 'display'" class="reading">
         <div class="cards">
           <section class="card wide">
             <h4 class="c-name">字体</h4>
@@ -215,8 +215,8 @@
         </figure>
       </div>
 
-      <!-- 游戏 -->
-      <div v-else-if="tab === 'game'" class="cards">
+      <!-- 账号（续）：游戏偏好并入账号页 -->
+      <div v-if="tab === 'account'" class="cards">
         <section v-if="s.playerName.value" class="card">
           <h4 class="c-name">道号</h4>
           <p class="c-desc">修改当前角色的名字，保存后写入当前存档</p>
@@ -337,13 +337,13 @@
         <ReviewPanel />
       </div>
 
-      <!-- 酒馆脚本库 -->
-      <div v-else-if="tab === 'scripts'" class="cards">
+      <!-- 酒馆兼容（续）：脚本库并入酒馆兼容页 -->
+      <div v-if="tab === 'tavern'" class="cards">
         <ScriptLibraryPanel />
       </div>
 
       <!-- 高级 -->
-      <div v-else class="cards">
+      <div v-else-if="tab === 'advanced'" class="cards">
         <section class="card">
           <div class="c-row">
             <div>
@@ -471,26 +471,31 @@ const ui = useUIStore();
 const s = useGameSettings();
 const set = s.settings;
 
-const TAB_KEYS = ['display', 'account', 'reading', 'tavern', 'database', 'chains', 'review', 'scripts', 'game', 'advanced'] as const;
+const TAB_KEYS = ['display', 'account', 'advanced', 'tavern', 'database', 'chains', 'review'] as const;
 type TabKey = (typeof TAB_KEYS)[number];
+/** 老链接里的页签并入了新页签，跳过来时落到合并后的位置，不要白屏 */
+const LEGACY_TAB: Record<string, TabKey> = {
+  reading: 'display',
+  game: 'account',
+  scripts: 'tavern',
+};
 /** 支持外部跳转带 ?tab=account（存档页云同步、创意共享登录引导） */
 const initialTab = (): TabKey => {
   const q = route.query.tab;
-  return typeof q === 'string' && (TAB_KEYS as readonly string[]).includes(q) ? (q as TabKey) : 'display';
+  if (typeof q !== 'string') return 'display';
+  if ((TAB_KEYS as readonly string[]).includes(q)) return q as TabKey;
+  return LEGACY_TAB[q] || 'display';
 };
 
 const tab = ref<TabKey>(initialTab());
 const tabs = computed(() => [
   { key: 'display', label: '显示' },
   { key: 'account', label: '账号' },
-  { key: 'reading', label: '阅读' },
+  { key: 'advanced', label: '高级', count: s.enabledRuleCount.value || null },
   { key: 'tavern', label: '酒馆兼容' },
   { key: 'database', label: '剧情数据库' },
   { key: 'chains', label: '提示词链路' },
   { key: 'review', label: '一致性与锚点' },
-  { key: 'scripts', label: '脚本库' },
-  { key: 'game', label: '游戏' },
-  { key: 'advanced', label: '高级', count: s.enabledRuleCount.value || null },
 ]);
 
 // ---------------- 账号面板 ----------------

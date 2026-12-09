@@ -13,23 +13,23 @@
       <label class="pp-field">
         <span class="pp-lab">生图描述（${portrait_prompt}，最高优先级）</span>
         <textarea v-model="detail" class="cc-input pp-detail" rows="4" placeholder="描述这个人物的长相、衣着、气质；留空则只用角色资料生成"></textarea>
-        <em class="pp-tip">会自动拼上「生图管理 → 生图模板」里的主模板与所选子画风。</em>
+        <em class="pp-tip">会自动拼上「生图管理 → 生图模板」里这套模板的风格段与主体段。</em>
       </label>
 
-      <div class="pp-styles" role="radiogroup" aria-label="子画风">
+      <div class="pp-styles" role="radiogroup" aria-label="生图模板">
         <button
-          v-for="s in styleOptions"
-          :key="s.key"
+          v-for="t in templateList"
+          :key="t.id"
           type="button"
           role="radio"
-          :aria-checked="s.key === styleKey"
+          :aria-checked="t.id === templateId"
           class="pp-style"
-          :class="{ active: s.key === styleKey }"
-          :title="s.hint"
+          :class="{ active: t.id === templateId }"
+          :title="`${t.genreLabel} · 模板可在「生图管理 → 生图模板」里管理`"
           :disabled="generating"
-          @click="pickStyle(s.key)"
+          @click="pickStyle(t.id)"
         >
-          {{ s.label }}
+          {{ t.name }}
         </button>
       </div>
 
@@ -99,9 +99,8 @@ import { toast } from '@/shared/utils/toast';
 import { confirmDialog } from '@/app/composables/useDialog';
 import { listLibraryImages, type LibraryImage } from '@/engine/rules/image/imageLibrary';
 import {
-  PORTRAIT_STYLE_OPTIONS,
   loadPortraitTemplates,
-  type PortraitStyleKey,
+  templateOptions,
 } from '@/engine/rules/image/imageTemplates';
 import {
   bindPortraitFromLibrary, clearPortraitFor, describeCharacter, getPortraitId,
@@ -118,7 +117,21 @@ const props = defineProps<{
 
 const emit = defineEmits<{ (e: 'change', dataUrl: string): void }>();
 
-const styleOptions = PORTRAIT_STYLE_OPTIONS;
+const templateSet = loadPortraitTemplates();
+const templateList = templateOptions(templateSet);
+// 默认跟随「生图模板」里启用的那套，可以在面板上临时换
+// 记住本次会话内选过的模板：生成后面板会重新挂载，避免回落到默认
+let lastPickedTemplate: string | null = null;
+const templateId = ref<string>(lastPickedTemplate || templateSet.activeId);
+watch(templateId, (value) => {
+  lastPickedTemplate = value;
+});
+const pickStyle = (id: string) => {
+  templateId.value = id;
+};
+const currentStyleLabel = computed(
+  () => templateList.find((t) => t.id === templateId.value)?.name || '延续人物形象',
+);
 const holder = computed(() => resolveHolder(props.target));
 const dataUrl = ref('');
 const detail = ref('');
@@ -131,20 +144,6 @@ const fileInput = ref<HTMLInputElement | null>(null);
  */
 const portraitTask = computed(() => findPortraitTask(props.target));
 const generating = computed(() => portraitTask.value?.status === 'running');
-
-// 默认跟随「生图模板」里设置的默认画风，可以在面板上临时切换
-// 记住本次会话内选过的画风：生成后面板会重新挂载，避免回落到默认仙侠
-let lastPickedStyle: PortraitStyleKey | null = null;
-const styleKey = ref<PortraitStyleKey>(lastPickedStyle || loadPortraitTemplates().active);
-watch(styleKey, (value) => {
-  lastPickedStyle = value;
-});
-const pickStyle = (key: PortraitStyleKey) => {
-  styleKey.value = key;
-};
-const currentStyleLabel = computed(
-  () => styleOptions.find((option) => option.key === styleKey.value)?.label || '肖像',
-);
 
 const resetDetail = () => {
   detail.value = describeCharacter(holder.value);
@@ -179,7 +178,7 @@ onMounted(() => {
 const onGenerate = () => {
   if (generating.value) return;
   const { promise } = startPortraitTask(props.target, props.displayName, {
-    style: styleKey.value,
+    style: templateId.value,
     detail: detail.value,
   });
   // 失败的 rejection 由任务中心的 error 状态交给小窗展示，这里只兜住未捕获告警
