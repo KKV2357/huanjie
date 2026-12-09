@@ -1,5 +1,17 @@
 # 更新日志
 
+## 未发布（2.2.2 之后开发中）
+
+### Android 适配本地 / 内网 API 地址
+
+填 `http://192.168.2.13:8080/v1` 这类自建模型服务时，获取模型列表报 `Cleartext HTTP traffic to 192.168.2.13 not permitted`。
+
+- **根因**：工程 targetSdk 36（Android 16），`android:usesCleartextTraffic="true"` 已被标记废弃，在部分机型上不再放行明文 HTTP；CapacitorHttp 走的原生请求被系统拦下，请求根本没发出去。
+- **修复**：新增显式 Network Security Configuration（`cleartextTrafficPermitted="true"`），并在 `AndroidManifest.xml` 引用；同时保留 `usesCleartextTraffic` 给 API 23 兜底。配置里信任用户证书，自签证书的本地 HTTPS 也能连。
+- **不丢配置**：`android/` 是 `npx cap add android` 生成的、被 `.gitignore` 排除的目录，所以补丁写成 `scripts/patch-android-local-network.mjs`（幂等，已有别的 NSC 时拒绝覆盖），登记为 `npm run mobile:patch-network`。重新生成 Android 工程或打包 APK 前跑一次即可。**此改动需重新打包 APK 才生效。**
+- **报错不再是一句天书**：明文被拦时补上可操作的中文提示；API 地址框在识别到私网 / localhost / `.local` 的 http 地址时，提前提示「手机需同网段」与「旧版 App 会被拦」。
+- 新增 `test:localapi`（45 项：NSC 内容、manifest 引用、补丁幂等、私网段与 IPv4-mapped IPv6 识别、报错文案、编辑器提示）。
+
 ## V2.2.2 (2026-12-08)
 
 2.2.1 打包之后的改动汇总：第四套「档案」主题、正文对白逐句成框、人物页关系栏与两层称呼、NAI 生图改英文标签与画师串、生图地址防错与模型下拉。存档格式未动，老档直接读。

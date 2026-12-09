@@ -75,6 +75,7 @@
     "probe:theme": "node scripts/probe-theme.mjs",
     "shot:theme": "node scripts/shot-theme.mjs",
     "dist:portable": "npm run build && electron-builder --win portable --x64",
+    "mobile:patch-network": "node scripts/patch-android-local-network.mjs",
     "test:kernel": "node scripts/test-command-kernel.mjs",
     "test:all": "node scripts/runAllTests.mjs",
     "test:realm": "node scripts/test-realm-progress.mjs",
@@ -88,7 +89,8 @@
     "test:runtimelogs": "node scripts/test-runtime-logs.mjs",
     "test:proxyguard": "node scripts/test-proxy-guard.mjs",
     "test:naiprompt": "node scripts/test-nai-prompt.mjs",
-    "test:regressions": "node scripts/test-regressions-1208.mjs"
+    "test:regressions": "node scripts/test-regressions-1208.mjs",
+    "test:localapi": "node scripts/test-local-api.mjs"
   },
   "build": {
     "appId": "local.huanjie.portable",

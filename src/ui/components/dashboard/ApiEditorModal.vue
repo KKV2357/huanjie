@@ -52,7 +52,11 @@
             </div>
           </div>
 
-          <label class="cc-field"><span class="cc-field-label">API 地址</span><input v-model="draft.url" class="cc-input" :placeholder="providerPreset(draft.provider as APIProvider)?.url" /></label>
+          <label class="cc-field"><span class="cc-field-label">API 地址</span><input v-model="draft.url" class="cc-input" :placeholder="providerPreset(draft.provider as APIProvider)?.url" />
+            <em v-if="isLocalHttpUrl" class="tip local-tip">
+              本地 / 局域网地址：手机需与服务所在电脑连同一个网络；若提示 Cleartext HTTP traffic not permitted，说明 App 版本过旧，请重新安装已放行本地地址的新版。
+            </em>
+          </label>
 
           <div v-if="showImageFields && draft.provider !== 'comfyui'" class="cc-field path-fields">
             <span class="cc-field-label">
@@ -232,6 +236,7 @@ import { providerName, providerPreset } from '@/app/composables/useApiManager';
 import { parseComfyWorkflow, resolvePromptNodes, sampleComfyWorkflow } from '@/engine/rules/image/comfyWorkflow';
 import { estimateNaiBaseline, estimateT5Tokens, NAI_T5_TOKEN_LIMIT, parseArtistTags } from '@/engine/rules/image/naiPrompt';
 import { previewApiRequest } from '@/engine/ai/apiEndpoint';
+import { isLocalHttpApiUrl } from '@/shared/utils/localAddress';
 import { toast } from '@/shared/utils/toast';
 
 defineOptions({ name: 'ApiEditorModal' });
@@ -310,6 +315,8 @@ const artistTokenState = computed(() => {
 const isChatProvider = (provider?: APIProvider) => !isEmbeddingProvider(provider) && !isImageProvider(provider);
 const channelKind = (provider?: APIProvider) => (isImageProvider(provider) ? '生图渠道' : isEmbeddingProvider(provider) ? '向量模型' : '对话模型');
 const showImageFields = computed(() => props.mode === 'image' || isImageProvider(draft.value.provider as APIProvider));
+/** 本地 / 局域网 http 地址：提前告诉玩家要同网段，以及旧版 App 会被明文策略拦 */
+const isLocalHttpUrl = computed(() => isLocalHttpApiUrl(String(draft.value.url || '')));
 
 // ---------- ComfyUI 工作流 ----------
 const fillSampleWorkflow = () => {
@@ -550,6 +557,7 @@ const saveEditor = () => {
 .artist-tip { display: block; margin-top: 0.35rem; font-size: 11px; font-style: normal; line-height: 1.6; color: var(--cc-text-3); }
 .artist-tip b { font-weight: 600; color: var(--cc-text-2); }
 .artist-tip b.over { color: var(--cc-warning); }
+.local-tip { display: block; margin-top: 0.35rem; font-size: 11px; font-style: normal; line-height: 1.6; color: var(--cc-text-3); }
 @media (max-width: 768px) {
   .providers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .two { grid-template-columns: minmax(0, 1fr); }

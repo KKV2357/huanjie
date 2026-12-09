@@ -21,6 +21,8 @@ import {
 } from '@/engine/ai/generationCancelGate';
 import { chatRequestPath, geminiStreamPath, joinApiUrl, modelsRequestPath } from '@/engine/ai/apiEndpoint';
 import { JSON_CAPABLE, findModelPreset } from '@/shared/data/apiProviders';
+// [本地 API] cleartext 被 Android 拦下时给玩家可操作的提示，不让原生报错原文糊在脸上
+import { LOCAL_HTTP_HINT, isCleartextError } from '@/shared/utils/localAddress';
 import { readNsfwModeFromStorage } from '@/engine/prompt/adultContent';
 import { estimateCost } from '@/engine/ai/tokenMeter';
 import { guardClaudePayload, guardGeminiPayload, guardOpenAIPayload, guardResponseText, createStreamRestorer, shouldRaiseMaxTokens, MAX_TOKENS_FLOOR } from '@/engine/ai/promptGuard';
@@ -117,6 +119,12 @@ class ModelFetchError extends Error {
   }
 }
 
+/** 只在确实是明文被拦时追加提示，别把普通网络错误也解释成 Android 策略问题 */
+function withCleartextHint(message: string): string {
+  const text = typeof message === 'string' ? message : String(message ?? '');
+  return isCleartextError(text) ? `${text}。${LOCAL_HTTP_HINT}` : text;
+}
+
 /**
  * 统一解析各家的模型列表返回：
  * - OpenAI 兼容：{ data: [{ id }] }
@@ -185,6 +193,7 @@ async function requestModelsText(
       snippet = sanitizeModelErrorText(r.text);
       if (snippet) msg = `${msg}：${snippet}`;
     }
+    msg = withCleartextHint(msg);
     console.warn('[AI服务] 模型列表请求失败', { url: target, status: r.status, via: r.via, message: msg });
     throw new ModelFetchError(typeof msg === 'string' ? msg : JSON.stringify(msg).slice(0, 160), r.status);
   };
@@ -984,9 +993,10 @@ class AIService {
       }
     } catch (error) {
       // 明确原因直接透传给界面，不再套一层笼统的「请检查网络和API配置」
-      if (error instanceof ModelFetchError) throw error;
+      // 唯一的例外：Android 明文被拦时补一句能操作的提示，原生报错原文玩家看不懂
+      if (error instanceof ModelFetchError) throw new ModelFetchError(withCleartextHint(error.message), error.status);
       console.error('[AI服务] 获取模型列表失败:', error);
-      const message = error instanceof Error ? error.message : String(error);
+      const message = withCleartextHint(error instanceof Error ? error.message : String(error));
       if (/timeout|timed?\s*out|aborted|ECONNABORTED/i.test(message)) {
         throw new Error('请求超时，请检查网络连接');
       }
